@@ -79,6 +79,7 @@ export class Viewport {
     this.bloom = new Bloom(this.renderer)
     this.host.append(this.renderer.domElement)
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
+    suppressOrbitContextMenu(this.renderer.domElement)
     this.camera.position.copy(defaultDirection).multiplyScalar(12)
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.enableDamping = true
@@ -264,4 +265,19 @@ export class Viewport {
       text.style.transform = 'translate(' + (point.x * 25) + 'px,' + (-point.y * 25) + 'px)'
     })
   }
+}
+
+function suppressOrbitContextMenu(canvas: HTMLCanvasElement) {
+  const owner = canvas.ownerDocument
+  let sceneGesture = false
+  owner.addEventListener('mousedown', event => {
+    if (event.button === 2) sceneGesture = event.target === canvas
+  }, { capture: true })
+  owner.addEventListener('contextmenu', event => {
+    if (sceneGesture && event.button === 2) {
+      event.preventDefault()
+      sceneGesture = false
+    }
+  }, { capture: true })
+  owner.addEventListener('keydown', () => { sceneGesture = false }, { capture: true })
 }
