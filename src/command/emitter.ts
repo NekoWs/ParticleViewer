@@ -100,7 +100,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>): Emitte
         if (input.take('preserve')) input.flag()
         warnings.add('warning.worldLook')
         break
-      case 'follow': command.follow = input.choice(['true', 'false'], 'value') === 'true'; break
+      case 'follow': command.follow = input.choice(['true', 'false']) === 'true'; break
       case 'collide':
         if (input.choice(['none', 'solid', 'liquid', 'both', 'entity', 'all']) !== 'none') {
           input.fail('issue.worldCommand', { token: field }, offset, 'unsupported')

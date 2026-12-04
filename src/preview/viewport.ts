@@ -115,7 +115,7 @@ const textureStyle = (look: Look) => {
   const texture = look.texture?.split(/[:/]/).at(-1)
   return texture && Object.hasOwn(styleCodes, texture) ? styleCodes[texture as keyof typeof styleCodes] : styleCodes[look.style ?? 'soft_dot']
 }
-const defaultDirection = new THREE.Vector3(0.66, 0.44, 1).normalize()
+const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export class Viewport {
@@ -193,7 +193,7 @@ export class Viewport {
 
   setPreview(preview: Preview | undefined, fit = false) {
     this.preview = preview
-    if (preview && (fit || !this.hasFramed)) this.fit(false)
+    if (preview && (fit || !this.hasFramed)) this.fit(false, false)
   }
 
   setFrame(frame: Frame) {
@@ -207,17 +207,24 @@ export class Viewport {
     this.dirty = true
   }
 
-  fit(reset: boolean) {
+  fit(reset: boolean, includeFrame = true) {
     if (!this.preview) return
     const { bounds, anchor } = this.preview
     const box = new THREE.Box3()
     for (const point of bounds) box.expandByPoint(new THREE.Vector3(...point))
+    if (includeFrame) {
+      for (const { position } of this.frame.points) box.expandByPoint(new THREE.Vector3(...position))
+      for (const { from, to } of this.frame.segments) {
+        box.expandByPoint(new THREE.Vector3(...from.position))
+        box.expandByPoint(new THREE.Vector3(...to.position))
+      }
+    }
     if (box.isEmpty()) box.expandByPoint(new THREE.Vector3(...anchor))
     const sphere = box.getBoundingSphere(new THREE.Sphere())
     const direction = reset || !this.hasFramed ? defaultDirection.clone() : this.camera.position.clone().sub(this.controls.target).normalize()
     const halfAngle = THREE.MathUtils.degToRad(this.camera.fov / 2)
     const visibleAngle = Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * this.camera.aspect))
-    const distance = Math.max(4.8, Math.min(1500, sphere.radius * 1.21 / Math.sin(visibleAngle)))
+    const distance = Math.max(4.8, Math.min(1500, sphere.radius * 1.10 / Math.sin(visibleAngle)))
     const camera = sphere.center.clone().addScaledVector(direction, distance)
     const scale = Math.max(13, sphere.radius * 4)
     this.gridTarget.set(sphere.center.x, Math.min(0, box.min.y - Math.max(.18, sphere.radius * .1)), sphere.center.z)

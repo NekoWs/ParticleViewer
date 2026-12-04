@@ -28,8 +28,8 @@ export const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
 export const mixColor = (a: RGBA, b: RGBA, t: number) => a.map((v, i) => mix(v, b[i], t)) as RGBA
 
-export function ease(input: CommandInput, fallback: string) {
-  if (!input.take('ease')) return fallback
+export function ease(input: CommandInput, fallback: string, acceptsAlias = true) {
+  if (!input.take('ease') && !(acceptsAlias && input.take('easing'))) return fallback
   const mode = normalizeEase(input.value('arg.easing'))
   if (!validEase(mode)) input.fail('issue.easing', { token: mode })
   return mode
@@ -55,12 +55,14 @@ export function easeAt(mode: string, time: number) {
 
 export function curveAt(curve: Curve | undefined, tick: number, fallback = 1) {
   if (!curve?.length) return fallback
-  const next = curve.findIndex(frame => frame.tick > tick)
+  if (tick <= curve[0].tick) return curve[0].value
+  if (tick >= curve.at(-1)!.tick) return curve.at(-1)!.value
+  const next = curve.findIndex(frame => frame.tick >= tick)
   if (next === 0) return curve[0].value
   if (next === -1) return curve.at(-1)!.value
   const a = curve[next - 1]
   const b = curve[next]
-  return mix(a.value, b.value, easeAt(a.ease, (tick - a.tick) / (b.tick - a.tick)))
+  return mix(a.value, b.value, easeAt(b.ease, (tick - a.tick) / (b.tick - a.tick)))
 }
 
 function readCurve(input: CommandInput, key: string): Curve {
@@ -71,7 +73,7 @@ function readCurve(input: CommandInput, key: string): Curve {
       Number(tick) < 0 || !Number.isFinite(Number(tick)) || !Number.isFinite(Number(value))) input.fail('issue.curve', { label: key })
     return { tick: Number(tick), value: Number(value), ease: easing }
   }).sort((a, b) => a.tick - b.tick)
-  if (points.some((point, i) => i > 0 && points[i - 1].tick === point.tick)) input.fail('issue.curve', { label: key })
+  if (points.length > 256) input.fail('issue.curve', { label: key })
   return points
 }
 
@@ -121,17 +123,17 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
     else if (curve) look[curve] = readCurve(input, curve)
     else if (number) {
       const [min, max] = numeric[number]
-      look[number] = number.startsWith('trail') ? input.integer(key, min, max) : input.number(key, min, max)
+      look[number] = number.startsWith('trail') ? input.integer(key, min, max, 'value') : input.number(key, min, max, 'value')
       if (number === 'trail_sides' && [1, 2].includes(look[number]!)) input.fail('issue.option', { label: key })
     } else if (Object.hasOwn(worldNumeric, key)) {
       const [min, max] = worldNumeric[key]
-      if (key === 'light') input.integer(key, min, max)
-      else input.number(key, min, max)
+      if (key === 'light') input.integer(key, min, max, 'value')
+      else input.number(key, min, max, 'value')
       warnings.add('warning.worldLook')
     } else {
       switch (key) {
         case 'color':
-          if (input.take('expr')) look.colorFormula = readFormula(input, 'arg.formula', names ?? drawingVariables)
+          if (input.take('expr')) look.colorFormula = readFormula(input, 'arg.formula', names ?? (context === 'emitter' ? undefined : drawingVariables))
           else look.color = color(input)
           break
         case 'gradient': look.gradient = [color(input), color(input)]; break
@@ -144,9 +146,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
           break
         }
         case 'style': {
-          const style = input.value('arg.style').toLowerCase()
-          if (!['soft_dot', 'softdot', 'dot', 'line', 'square'].includes(style)) input.fail('issue.option', { label: key })
-          look.style = style === 'softdot' || style === 'dot' ? 'soft_dot' : style as Style
+          look.style = input.choice<Style>(['square', 'soft_dot', 'line'])
           break
         }
         case 'texture':
@@ -159,7 +159,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
           break
         case 'uv': look.uv = [0, 0, 0, 0].map(() => input.number(key, 0, 1)); break
         case 'spin': look.spin = input.vector(key); break
-        case 'spin_space': look.spin_space = input.choice(['world', 'local'], 'value'); break
+        case 'spin_space': look.spin_space = input.choice(['world', 'local']); break
         case 'trail_width': look.trail_width = [input.number(key, 0), input.number(key, 0)]; break
         case 'trail_color': {
           const stop = () => { const raw = input.value('arg.color'); return raw === 'inherit' ? null : color(input, raw) }

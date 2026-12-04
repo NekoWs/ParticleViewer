@@ -192,8 +192,8 @@ svg { display: block; flex: none; }
 .editor-metric { color: var(--muted); font: .73rem var(--mono); white-space: nowrap; }
 .diagnostics { display: grid; grid-template-rows: 0fr; background: #1b1d24; transition: grid-template-rows var(--transition); }
 .diagnostics[data-open=true] { grid-template-rows: 1fr; }
-.diagnostic-content { overflow: hidden; font-size: .78rem; line-height: 1.55; color: #c7cad5; padding: 0 14px; overflow-wrap: anywhere; }
-.diagnostics[data-open=true] .diagnostic-content { padding-top: 6px; padding-bottom: 9px; }
+.diagnostic-content { min-height: 0; overflow: hidden; font-size: .78rem; line-height: 1.55; color: #c7cad5; padding: 0 14px; overflow-wrap: anywhere; }
+.diagnostic-content:not(:empty)::before, .diagnostic-content:not(:empty)::after { content: ''; display: block; height: 7px; }
 
 .example-panel .panel-heading { min-height: 48px; }
 .example-list { display: grid; gap: 5px; padding: 9px; }

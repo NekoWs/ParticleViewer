@@ -54,7 +54,7 @@ export function drawing(command: DrawCommand): Preview {
           if (age < 0 || figure.life >= 0 && age >= Math.max(1, figure.life)) continue
           const sample = animatePoint(figure, point, age)
           for (const transform of timeline.transforms) sample.position = transform(sample.position)
-          if (timeline.recolor) sample.color = mixColor(sample.color, timeline.recolor.color, timeline.recolor.amount)
+          for (const recolor of timeline.recolors) sample.color = mixColor(sample.color, recolor.color, recolor.amount)
           sample.color[3] *= timeline.alpha
           sample.scale *= timeline.scale
           active.push(sample)
@@ -76,9 +76,9 @@ function animatePoint(figure: Figure, point: DrawPoint, age: number): Point {
   const { look, entrance } = figure
   const entranceMix = entrance ? easeAt(entrance.ease, age / entrance.ticks) : 1
   const color: RGBA = [
-    clamp01(curveAt(look.red_curve, age, point.color[0])), clamp01(curveAt(look.green_curve, age, point.color[1])),
-    clamp01(curveAt(look.blue_curve, age, point.color[2])),
-    clamp01(curveAt(look.alpha_curve, age, point.color[3])) * (entrance?.mode !== 'grow' ? entranceMix : 1),
+    clamp01(point.color[0] * curveAt(look.red_curve, age)), clamp01(point.color[1] * curveAt(look.green_curve, age)),
+    clamp01(point.color[2] * curveAt(look.blue_curve, age)),
+    clamp01(point.color[3] * curveAt(look.alpha_curve, age)) * (entrance?.mode !== 'grow' ? entranceMix : 1),
   ]
   const taper = figure.taper ? .2 + .8 * Math.sin(Math.PI * point.u) : 1
   const scale = taper * (look.scale ?? 1) * curveAt(look.size_curve, age) * (entrance?.mode !== 'fade' ? entranceMix : 1)
@@ -101,9 +101,12 @@ function rotate(point: Vec3, pivot: Vec3, direction: Vec3, angle: number): Vec3 
 
 function groupTimeline(actions: Action[], tick: number, initial: Vec3) {
   let pivot = initial
-  let alpha = 1
+  let fadeIn = 1
+  let fadeOut = 0
   let scale = 1
-  let recolor: { color: RGBA; amount: number } | undefined
+  let pulse = 1
+  let drift = 0
+  const recolors: { color: RGBA; amount: number }[] = []
   const transforms: ((point: Vec3) => Vec3)[] = []
   for (let i = 0; i < actions.length; i++) {
     const action = actions[i]
@@ -122,12 +125,12 @@ function groupTimeline(actions: Action[], tick: number, initial: Vec3) {
       case 'move_path': {
         const u = clamp01(t) * (action.points.length - 1)
         const i = Math.min(Math.floor(u), action.points.length - 2)
-        const delta = mixPosition(action.points[i], action.points[i + 1], u - i)
+        const delta = subtract(mixPosition(action.points[i], action.points[i + 1], u - i), action.points[0])
         transforms.push(point => add(point, delta))
         pivot = add(pivot, delta)
         break
       }
-      case 'move_offset': transforms.push(point => mixPosition(point, add(center, multiply(subtract(point, center), action.ratio + 1)), t)); break
+      case 'move_offset': drift += action.ratio * t; break
       case 'rotate': transforms.push(point => rotate(point, center, action.axis, action.angle * t)); break
       case 'spin':
       case 'pulse': {
@@ -136,24 +139,22 @@ function groupTimeline(actions: Action[], tick: number, initial: Vec3) {
         if (action.type === 'spin') transforms.push(point => rotate(point, center, action.axis, action.angle * age))
         else if (!(stop && tick >= stop.tick) && (action.cycles < 0 || age < action.period * 2 * action.cycles)) {
           const wave = 1 - Math.abs((age / action.period % 2) - 1)
-          const factor = mix(1, action.peak, wave)
-          scale *= factor
-          transforms.push(point => mixPosition(center, point, factor))
+          pulse = mix(1, action.peak, wave)
         }
         break
       }
       case 'scale_by':
       case 'scale_to': {
-        const factor = mix(1, action.type === 'scale_by' ? action.ratio : action.ratio / scale, t)
-        scale *= factor
-        transforms.push(point => mixPosition(center, point, factor))
+        scale = mix(scale, action.type === 'scale_by' ? scale * action.ratio : action.ratio, t)
         break
       }
-      case 'recolor': recolor = { color: action.color, amount: t }; break
-      case 'fade_in': alpha = t; break
+      case 'recolor': recolors.push({ color: action.color, amount: t }); break
+      case 'fade_in': fadeIn = t; break
       case 'fade_out':
-      case 'fade_out_keep': alpha = 1 - t; break
+      case 'fade_out_keep': fadeOut = t; break
     }
   }
-  return { transforms, scale, recolor, alpha }
+  const size = scale * pulse
+  if (size + drift !== 1) transforms.push(point => mixPosition(pivot, point, size + drift))
+  return { transforms, scale: size, recolors, alpha: fadeIn * (1 - fadeOut) }
 }

@@ -7,11 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test",
+    "test": "node --test",
     "typecheck": "tsc --noEmit"
   },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=22.18.0"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

@@ -34,6 +34,7 @@ export interface DrawCommand {
 }
 
 const planeFigures = new Set<Shape>(['circle', 'disc', 'triangle', 'hexagram', 'rect', 'sin'])
+const MAX_ACTION_TICK = Math.floor(MAX_TICK / 50)
 const geometry: Partial<Record<Shape, [string, number, ('count' | 'signed')?][]>> = {
   field: [['count', 1, 'count']], line: [['count', 24, 'count']],
   helix: [['radius', 1], ['height', 2], ['turns', 2, 'signed'], ['count', 64, 'count']],
@@ -112,7 +113,7 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
   if (stagger && ['field', 'dot'].includes(shape)) input.fail('issue.option', { label: 'stagger' })
   let entrance: Entrance | undefined
   if (input.take('enter')) {
-    entrance = { mode: input.choice(['fade', 'grow', 'fade_grow']), ticks: input.integer('arg.ticks', 1), ease: ease(input, 'ease_out_quad') }
+    entrance = { mode: input.choice(['fade', 'grow', 'fade_grow']), ticks: input.integer('arg.ticks', 1), ease: ease(input, 'ease_out_quad', false) }
   }
   const height = planeFigures.has(shape) && plane !== 'xz' || ['sphere', 'cuboid', 'helix', 'text'].includes(shape) ? 1.6 : .3
   const origin = position ?? (segment ? [1.5, 1, 4] : [0, height, 4])
@@ -130,15 +131,15 @@ function readActions(input: CommandInput): Action[] {
       'expression', 'entity', 'variable', 'stop_continuous', 'destroy_after', 'retire', 'morph', 'if', 'repeat', 'call'])
     const offset = input.last
     const timed = (fallback = 'linear'): Timed => {
-      const duration = input.integer('arg.ticks')
-      if (tick + duration > MAX_TICK) input.fail('issue.timeLimit')
+      const duration = input.integer('arg.ticks', 0, MAX_ACTION_TICK)
+      if (tick + duration > MAX_ACTION_TICK) input.fail('issue.timeLimit')
       return { tick, duration, ease: ease(input, fallback) }
     }
     const instant = { tick, duration: 0, ease: 'linear' }
     switch (type) {
       case 'delay':
-        tick += input.integer('arg.ticks')
-        if (tick > MAX_TICK) input.fail('issue.timeLimit')
+        tick += input.integer('arg.ticks', 0, MAX_ACTION_TICK)
+        if (tick > MAX_ACTION_TICK) input.fail('issue.timeLimit')
         break
       case 'pivot':
       case 'anchor':
@@ -153,13 +154,13 @@ function readActions(input: CommandInput): Action[] {
       case 'move_offset':
       case 'scale_by':
       case 'scale_to': {
-        const ratio = input.number(type, type === 'move_offset' ? -Infinity : Number.MIN_VALUE)
+        const ratio = input.number(type, type === 'move_offset' ? -Infinity : 0)
         actions.push({ ...timed(), type, ratio })
         break
       }
       case 'move_path': {
-        const duration = input.integer('arg.ticks')
-        if (tick + duration > MAX_TICK) input.fail('issue.timeLimit')
+        const duration = input.integer('arg.ticks', 0, MAX_ACTION_TICK)
+        if (tick + duration > MAX_ACTION_TICK) input.fail('issue.timeLimit')
         const points = input.value('arg.path').split(';').map(point => {
           const parts = point.split(',')
           if (parts.length !== 3 || parts.some(part => !decimal.test(part) || !Number.isFinite(Number(part)))) input.fail('issue.path')
@@ -188,18 +189,18 @@ function readActions(input: CommandInput): Action[] {
         actions.push({ ...timed(type === 'fade_in' ? 'ease_out' : 'ease_in'), type })
         break
       case 'pulse': {
-        const peak = input.number(type, Number.MIN_VALUE)
+        const peak = input.number(type, 0)
         const period = input.integer('arg.ticks', 1)
         const cycles = input.take('cycles') ? input.integer('cycles', -1) : -1
-        if (cycles === 0 || cycles > 0 && tick + period * 2 * cycles > MAX_TICK) input.fail('issue.timeLimit')
+        if (cycles === 0 || cycles > 0 && tick + period * 2 * cycles > MAX_ACTION_TICK) input.fail('issue.timeLimit')
         actions.push({ ...instant, type, peak, period, cycles })
         break
       }
       case 'stop_continuous': actions.push({ ...instant, type }); break
       case 'destroy_after':
       case 'retire': {
-        const duration = type === 'destroy_after' || input.take('grace') ? input.integer('arg.ticks') : 2
-        if (tick + duration > MAX_TICK) input.fail('issue.timeLimit')
+        const duration = type === 'destroy_after' || input.take('grace') ? input.integer('arg.ticks', 0, MAX_ACTION_TICK) : 2
+        if (tick + duration > MAX_ACTION_TICK) input.fail('issue.timeLimit')
         actions.push({ ...instant, type, duration })
         break
       }

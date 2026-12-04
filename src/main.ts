@@ -1,7 +1,7 @@
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './style.css'
-import { CommandIssue } from './command/input.ts'
+import { chatCommand, CommandIssue } from './command/input.ts'
 import { parseCommand } from './command/parse.ts'
 import { language, localize, setLanguage, t } from './i18n/locale.ts'
 import { createPreview } from './preview/create-preview.ts'
@@ -51,7 +51,12 @@ let toastKey = ''
 let toastTimeout = 0
 let copiedTimeout = 0
 const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source })
-const number = (value: number) => new Intl.NumberFormat(language()).format(value)
+let formatter = new Intl.NumberFormat(language())
+const number = (value: number) => formatter.format(value)
+function write(id: string, value: string) {
+  const element = get(id)
+  if (element.textContent !== value) element.textContent = value
+}
 
 function refreshCommand(source: string, reset = false) {
   const parsed = parseCommand(source)
@@ -138,13 +143,13 @@ function updateFrame() {
   slider.style.setProperty('--progress', (progress * 100) + '%')
   slider.setAttribute('aria-valuetext', t('timeline.seconds', { value: (tick / TICKS_PER_SECOND).toFixed(2) }))
   const now = timecode(player.frame)
-  if (get('timecode').textContent !== now) get('timecode').textContent = now
-  get('frame-index').textContent = t('timeline.frame', { current: number(tick), total: number(player.duration) })
-  get('particle-count').textContent = t('viewport.particleCount', { count: number(frame.count) })
+  write('timecode', now)
+  write('frame-index', t('timeline.frame', { current: number(tick), total: number(player.duration) }))
+  write('particle-count', t('viewport.particleCount', { count: number(frame.count) }))
   const empty = get('viewport-empty')
   empty.dataset.visible = String(!viewport || frame.count === 0)
   const message = !viewport ? 'viewport.webgl' : preview ? 'viewport.none' : 'viewport.empty'
-  get('viewport-message').textContent = t(message)
+  write('viewport-message', t(message))
   playButton.disabled = disabled
   if (playShown !== player.playing) {
     playShown = player.playing
@@ -176,6 +181,7 @@ function chooseExample(id: string) {
 }
 
 function refreshLocale() {
+  formatter = new Intl.NumberFormat(language())
   localize(root)
   document.title = t('app.title')
   languagePicker.value = language()
@@ -190,7 +196,7 @@ languagePicker.addEventListener('change', () => { setLanguage(languagePicker.val
 get('clear').addEventListener('click', () => editor.replace('', true))
 get('copy').addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(editor.source)
+    await navigator.clipboard.writeText(chatCommand(editor.source))
     const copyButton = get('copy')
     copyButton.replaceChildren(icon('check'))
     copyButton.dataset.tip = 'editor.copied'

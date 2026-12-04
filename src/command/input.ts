@@ -20,6 +20,12 @@ export const MAX_PARTICLES = 8192
 export const MAX_TICK = 2147483647
 export const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
 
+export function chatCommand(source: string) {
+  const command = source.trim().replace(/"(?:\\[\s\S]|[^"\\])*"|\s+/g, token =>
+    token.startsWith('"') ? token.replace(/\r\n?|\n/g, '\\n') : ' ')
+  return command && !command.startsWith('/') ? '/' + command : command
+}
+
 export class CommandInput {
   spans: Span[] = []
   cursor = 0
@@ -123,16 +129,16 @@ export class CommandInput {
     return name
   }
 
-  number(label: string, min = -Infinity, max = Infinity) {
-    return this.numeric(label, decimal, min, max)
+  number(label: string, min = -Infinity, max = Infinity, kind: SyntaxKind = 'number') {
+    return this.numeric(label, decimal, min, max, kind)
   }
 
-  integer(label: string, min = 0, max = MAX_TICK) {
-    return this.numeric(label, /^[+-]?\d+$/, min, max)
+  integer(label: string, min = 0, max = MAX_TICK, kind: SyntaxKind = 'number') {
+    return this.numeric(label, /^[+-]?\d+$/, min, max, kind)
   }
 
-  numeric(label: string, pattern: RegExp, min: number, max: number) {
-    const raw = this.value(label, 'number')
+  private numeric(label: string, pattern: RegExp, min: number, max: number, kind: SyntaxKind) {
+    const raw = this.value(label, kind)
     const number = Number(raw)
     if (!pattern.test(raw) || !Number.isFinite(number)) this.fail('issue.number', { label })
     if (number < min || number > max) this.fail('issue.range', { label, min, max })
@@ -161,7 +167,7 @@ export class CommandInput {
 
   flag() {
     const value = this.peek()
-    return ['true', 'false'].includes(value) ? this.choice(['true', 'false'], 'value') === 'true' : true
+    return ['true', 'false'].includes(value) ? this.choice(['true', 'false']) === 'true' : true
   }
 
   finish() {

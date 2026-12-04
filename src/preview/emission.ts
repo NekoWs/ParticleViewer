@@ -2,7 +2,7 @@ import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearanc
 import type { EmitterCommand, Sample } from '../command/emitter.ts'
 import { evaluateFormula, type Formula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
-import { add, mixPosition, progress, subtract, textPoints } from './geometry.ts'
+import { add, mixPosition, multiply, progress, subtract, textPoints } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
 
 type Seed = { pos: Vec3; u: number; i: number; n: number }
@@ -104,8 +104,11 @@ export function emission(command: EmitterCommand): Preview {
   const bounds = Array.from({ length: Math.min(48, seeds.count) }, (_, i) => {
     const seed = seeds.get(Math.floor(progress(i, Math.min(48, seeds.count)) * (seeds.count - 1)))
     const particle = birth(command, first, seed, initialAnchor, i)
-    return add(particle.anchor, particle.position)
-  })
+    const atBirth = add(particle.anchor, particle.position)
+    const age = Math.min(40, command.life > 0 ? command.life : 40)
+    return [atBirth, ...[age / 4, age / 2, age * .75, age].map(tick => add(atBirth,
+      add(multiply(particle.velocity, tick), multiply(particle.acceleration, tick * (tick + 1) / 2))))]
+  }).flat()
   if (first.tick === 0) step(before())
   return {
     duration, anchor: command.origin, bounds, warnings,
@@ -123,10 +126,10 @@ export function emission(command: EmitterCommand): Preview {
         const b = advanced?.get(p.serial) ?? p
         const age = tick - p.born
         const color = mixColor(p.color, b.color, fraction)
-        color[0] = clamp01(curveAt(look.red_curve, age, color[0]))
-        color[1] = clamp01(curveAt(look.green_curve, age, color[1]))
-        color[2] = clamp01(curveAt(look.blue_curve, age, color[2]))
-        color[3] = clamp01(curveAt(look.alpha_curve, age, color[3]))
+        color[0] = clamp01(color[0] * curveAt(look.red_curve, age))
+        color[1] = clamp01(color[1] * curveAt(look.green_curve, age))
+        color[2] = clamp01(color[2] * curveAt(look.blue_curve, age))
+        color[3] = clamp01(color[3] * curveAt(look.alpha_curve, age))
         const view: Point = {
           position: mixPosition(add(p.anchor, p.position), add(b.anchor, b.position), fraction), color,
           look, scale: mix(p.scale, b.scale, fraction) * curveAt(look.size_curve, age), velocity: p.velocity,
