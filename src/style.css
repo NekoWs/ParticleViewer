@@ -158,6 +158,13 @@ svg { display: block; flex: none; }
 .cm-tooltip.cm-tooltip-autocomplete { z-index: 20; background: #1d202a; border: 1px solid #3c4150; color: var(--text); }
 .cm-tooltip-autocomplete .cm-completionDetail { color: var(--muted); }
 .cm-tooltip-autocomplete ul li[aria-selected=true] { background: #343e28; color: var(--accent); }
+.cm-tooltip.cm-tooltip-hover, .completion-hint { z-index: 32; border: 1px solid #42495b; border-radius: 8px; background: #20242e; color: var(--text); box-shadow: 0 7px 20px #05060977; }
+.cm-tooltip.cm-tooltip-hover .cm-tooltip-arrow::before { border-top-color: #42495b; border-bottom-color: #42495b; }
+.cm-tooltip.cm-tooltip-hover .cm-tooltip-arrow::after { border-top-color: #20242e; border-bottom-color: #20242e; }
+.command-hint { display: grid; gap: 4px; max-width: min(310px, calc(100vw - 20px)); padding: 8px 11px; }
+.command-hint code { color: var(--accent); font: 600 .77rem var(--mono); overflow-wrap: anywhere; }
+.command-hint span { font: .81rem/1.4 'Inter Variable', 'Microsoft YaHei UI', sans-serif; color: #d8dce7; white-space: normal; overflow-wrap: anywhere; }
+.completion-hint { position: fixed; pointer-events: none; }
 
 .workspace {
   --workspace-pad-x: clamp(16px, 2.2vw, 36px);

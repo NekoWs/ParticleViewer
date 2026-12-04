@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { commandHintAt, completionHint, hintText } from '../src/command/hints.ts'
 import { commandCompletion, isPendingCompletion } from '../src/command/completion.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { gameError } from '../src/i18n/diagnostics.ts'
@@ -46,4 +47,20 @@ test('numeric diagnostics use the game translations and an unfinished keyword st
   const partial = '/pdraw draw circle then mo'
   assert.equal(isPendingCompletion(partial, parseCommand(partial).issue!), true)
   assert.equal(parseCommand('/pdraw draw circle radius -').issue?.kind, 'incomplete')
+})
+test('command hints follow parsed token ranges and use the same translations for completions', () => {
+  const source = '# radius\n/pdraw draw circle at ~ ~ ~ radius 5 count 8\nthen expression local 4 "pos=vec3(sin(PI*t),0,0)"'
+  const at = source.lastIndexOf('radius')
+  const radius = commandHintAt(source, at + 'radius'.length, -1)!
+  assert.equal(radius.from, at)
+  assert.equal(radius.to, at + 'radius'.length)
+  assert.equal(hintText(radius, 'zh-CN'), '以方块为单位设置半径')
+  assert.equal(commandHintAt(source, source.indexOf('radius'), 1), undefined)
+  assert.equal(commandHintAt(source, source.indexOf('5'), 1), undefined)
+  const partial = '/pdraw draw circle at ~ ~ ~ rad'
+  const candidates = commandCompletion(partial, partial.length)?.options ?? []
+  const suggestion = candidates.find(item => item.label === 'radius')!
+  assert.equal(hintText(completionHint(suggestion)!, 'en'), hintText(radius, 'en'))
+  assert.equal(hintText(commandHintAt(source, source.indexOf('sin'), 1)!, 'en'), 'Call the sin function')
+  assert.equal(hintText(commandHintAt(source, source.indexOf('PI'), 1)!, 'zh-CN'), '使用数学常量 PI')
 })

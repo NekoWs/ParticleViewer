@@ -78,6 +78,12 @@ const numberToken = /^(?:\d|\.\d)/
 const identifier = /^[A-Za-z_]\w*$/
 const components: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
 
+export function formulaNameKind(name: string) {
+  if (Object.hasOwn(functions, name)) return 'function'
+  if (Object.hasOwn(constants, name)) return 'constant'
+  return 'variable'
+}
+
 function combine(a: Value, b: Value, op: NumericOperation): Value {
   if (Array.isArray(a)) return a.map((x, i) => Number(op(x, Array.isArray(b) ? b[i] : Number(b))))
   if (Array.isArray(b)) return b.map(y => Number(op(Number(a), y)))

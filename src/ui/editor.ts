@@ -5,6 +5,8 @@ import { acceptCompletion, autocompletion, completionStatus, type Completion } f
 import type { CommandIssue, Span } from '../command/input.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
+import { completionHint, hintText } from '../command/hints.ts'
+import { completionHintData, editorHints } from './editor-hints.ts'
 
 const highlight = StateEffect.define<{ spans: Span[]; formulas: FormulaInspection[]; issue?: CommandIssue }>()
 const colors = StateField.define({
@@ -43,6 +45,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   }
   const extensions: Extension[] = [
     colors,
+    editorHints,
     lineNumbers(),
     EditorView.lineWrapping,
     copy.of([]),
@@ -58,11 +61,17 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       return true
     } }),
     tooltips({ parent: window.document.body }),
-    autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, override: [context => {
+    autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12,
+      addToOptions: [{ position: 100, render(option, _, view) {
+        const item = (option as Completion & { candidate?: Candidate }).candidate
+        const hint = item && completionHint(item)
+        return hint ? completionHintData(hint.label, hintText(hint), view.dom.ownerDocument) : null
+      } }], override: [context => {
       const result = commandCompletion(context.state.doc.toString(), context.pos, catalog())
       if (!result) return null
-      const options: Completion[] = result.options.map(item => ({
+      const options: (Completion & { candidate: Candidate })[] = result.options.map(item => ({
         label: item.label, detail: item.frames === undefined ? undefined : describe(item.frames),
+        candidate: item,
         type: item.kind === 'texture' ? 'constant' : item.kind,
         apply: (view, _completion, from, to) => insert(view, from, to, item),
       }))
