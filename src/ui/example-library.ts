@@ -1,10 +1,11 @@
 import { Box3, Euler, Matrix4, PerspectiveCamera, Sphere, Vector3 } from 'three'
-import type { RGBA } from '../command/appearance.ts'
+import { hidesTrailHead, mixColor, type RGBA } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
 import { parseCommand } from '../command/parse.ts'
 import { createPreview } from '../preview/create-preview.ts'
 import type { Frame, Point, Preview } from '../preview/model.ts'
 import { particleDimensions } from '../preview/sprites.ts'
+import { trailPath, trailSegments } from '../preview/trails.ts'
 import { examples, type ExampleId } from './examples.ts'
 import { popupSpace } from './visual-viewport.ts'
 import { touchActivation } from './touch.ts'
@@ -254,7 +255,7 @@ class Thumbnail {
     const { width, height } = ctx.canvas
     ctx.clearRect(0, 0, width, height)
     const frame = this.model.frame(tick)
-    for (const path of previewPaths(frame)) {
+    for (const path of previewPaths(frame, this.camera.position)) {
       if (path.opacity <= .025) continue
       ctx.beginPath()
       for (const [i, position] of path.vertices.entries()) {
@@ -277,7 +278,7 @@ class Thumbnail {
     }
     for (const point of frame.points) {
       const [r, g, b, a] = point.color
-      if (a <= .025 || point.scale <= 0 || elongated(point)) continue
+      if (a <= .025 || point.scale <= 0 || hidesTrailHead(point.look) || elongated(point)) continue
       const { x, y, z } = this.vector.fromArray(point.position).applyMatrix4(this.projection)
       if (z > 1 || z < -1 || Math.abs(x) > 1.04 || Math.abs(y) > 1.04) continue
       const color = [r, g, b].map(channel => Math.round(channel * 255)).join(',')
@@ -297,19 +298,32 @@ class Thumbnail {
 
 type Path = { vertices: Vec3[]; color: RGBA; opacity: number; width: number; surface?: boolean }
 
-function* previewPaths(frame: Frame): Iterable<Path> {
+function* previewPaths(frame: Frame, camera?: Vector3): Iterable<Path> {
   for (const segment of frame.segments) {
     const { from, to } = segment
     const vertices = [from.position, to.position]
     if ('edge' in segment) vertices.push(segment.edge[1].position, segment.edge[0].position)
     yield { vertices, color: from.color, opacity: from.color[3], width: from.look.size?.[0] ?? .12, surface: 'edge' in segment }
   }
+  let remaining = 512
   for (const trail of frame.trails ?? []) {
-    const color = trail.point.look.trail_color?.[0] ?? trail.point.color
-    yield { vertices: trail.history, color, opacity: color[3] * trail.opacity * .58, width: trail.point.look.trail_width?.[0] ?? .08 }
+    const { point } = trail
+    const { look } = point
+    if (camera && remaining > 0 && (look.trail_profile || look.trail_twist)) {
+      const segments = trailSegments(trail, particleDimensions(point, 1)[1] / 2, camera, remaining)
+      remaining -= segments.length
+      for (const segment of segments) if ('edge' in segment) {
+        const color = mixColor(segment.from.color, segment.to.color, .5)
+        yield { vertices: [segment.from.position, segment.to.position, segment.edge[1].position, segment.edge[0].position],
+          color, opacity: color[3], width: 0, surface: true }
+      }
+    } else {
+      const color = look.trail_color?.[1] ?? point.color
+      yield { vertices: trailPath(trail), color, opacity: color[3] * trail.opacity * .58, width: look.trail_width?.[1] ?? .08 }
+    }
   }
   for (const point of frame.points) {
-    if (!elongated(point) || point.scale <= 0) continue
+    if (hidesTrailHead(point.look) || !elongated(point) || point.scale <= 0) continue
     const [width, height] = particleDimensions(point, 1)
     const [pitch, yaw, roll] = point.look.spin!
     const angle = Math.PI / 180

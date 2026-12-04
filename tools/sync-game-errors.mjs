@@ -11,6 +11,9 @@ const keys = [
   'error.command.v2.timeline_limit', 'error.command.v2.live_cursor', 'error.command.curve_format',
   'error.command.color_format', 'error.command.color_digits', 'error.group.morph_position',
   'error.texture.fps', 'error.texture.frame_nonnegative',
+  'error.command.exact_components', 'error.command.finite', 'error.visual.trail_profile_count',
+  'error.visual.trail_profile_coordinate', 'error.visual.trail_profile_edge', 'error.visual.trail_twist',
+  'error.visual.trail_length',
 ]
 const locales = await Promise.all(Object.entries({ en: 'en_us', 'zh-CN': 'zh_cn' }).map(async ([language, filename]) => {
   const translations = JSON.parse(await readFile(resolve(source, filename + '.json'), 'utf8'))

@@ -7,6 +7,7 @@ import { Sprites } from './sprites.ts'
 import { Bloom } from './bloom.ts'
 import { Transparency } from './transparency.ts'
 import { Strands } from './strands.ts'
+import { trailPath } from './trails.ts'
 import { EMPTY_FRAME, type Frame, type Preview } from './model.ts'
 
 const gridVertex = `
@@ -157,7 +158,7 @@ export class Viewport {
     for (const point of bounds) box.expandByPoint(new THREE.Vector3(...point))
     if (includeFrame) {
       for (const { position } of this.frame.points) box.expandByPoint(new THREE.Vector3(...position))
-      for (const trail of this.frame.trails ?? []) for (const position of trail.history) {
+      for (const trail of this.frame.trails ?? []) for (const position of trailPath(trail)) {
         box.expandByPoint(new THREE.Vector3(...position))
       }
       for (const segment of this.frame.segments) {

@@ -16,7 +16,14 @@
     "error.command.color_digits": "Use hexadecimal digits in %1$s.",
     "error.group.morph_position": "Use a separate group for morph.",
     "error.texture.fps": "Use a frame rate in (0,120].",
-    "error.texture.frame_nonnegative": "Use a nonnegative frame index."
+    "error.texture.frame_nonnegative": "Use a nonnegative frame index.",
+    "error.command.exact_components": "Use %2$s comma-separated numbers for %1$s.",
+    "error.command.finite": "Use a finite number for %1$s.",
+    "error.visual.trail_profile_count": "The trail profile needs %1$s..%2$s points.",
+    "error.visual.trail_profile_coordinate": "Trail profile coordinates must be between -%1$s and %1$s.",
+    "error.visual.trail_profile_edge": "Every trail profile edge must connect two distinct points.",
+    "error.visual.trail_twist": "Trail twist must be between -%1$s and %1$s degrees.",
+    "error.visual.trail_length": "Trail length must be a finite, nonnegative number of blocks."
   },
   "zh-CN": {
     "command.preview.expected": "需要 %1$s",
@@ -35,6 +42,13 @@
     "error.command.color_digits": "颜色 %1$s 需要十六进制数字。",
     "error.group.morph_position": "请在独立粒子组使用 morph。",
     "error.texture.fps": "贴图帧率需要在 (0,120]。",
-    "error.texture.frame_nonnegative": "贴图帧号不能为负。"
+    "error.texture.frame_nonnegative": "贴图帧号不能为负。",
+    "error.command.exact_components": "%1$s 需要 %2$s 个逗号分隔的数字。",
+    "error.command.finite": "%1$s 需要有限数。",
+    "error.visual.trail_profile_count": "拖尾截面需要 %1$s..%2$s 个点。",
+    "error.visual.trail_profile_coordinate": "拖尾截面坐标必须在 -%1$s 到 %1$s 之间。",
+    "error.visual.trail_profile_edge": "拖尾截面的每条边必须连接两个不同的点。",
+    "error.visual.trail_twist": "拖尾扭转角必须在 -%1$s 到 %1$s 度之间。",
+    "error.visual.trail_length": "拖尾长度必须是有限的非负格数。"
   }
 }

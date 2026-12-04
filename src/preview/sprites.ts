@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { ParticleAssets, type TextureSample } from '../assets/particle-assets.ts'
+import { hidesTrailHead } from '../command/appearance.ts'
 import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import type { Point } from './model.ts'
 import { transparencyShader, type Transparency, type TransparencyPass } from './transparency.ts'
@@ -109,7 +110,7 @@ export class Sprites {
     const matrix = camera.matrixWorldInverse.elements
     for (const point of points.slice(0, MAX_PARTICLES)) {
       const { look, position, scale, color } = point
-      if (look.light_only || (point.morphSize ?? scale) <= 0 || color[3] <= 0) continue
+      if (look.light_only || hidesTrailHead(look) || (point.morphSize ?? scale) <= 0 || color[3] <= 0) continue
       const texture = this.assets.sample(look.texture, look.style, point.age ?? 0, point.life ?? -1, look.uv)
       const model = look.model === 'particledrawing:builtin/cube' ? cube : look.model === 'particledrawing:builtin/octahedron' ? octahedron : plane
       const additive = Boolean(look.additive)

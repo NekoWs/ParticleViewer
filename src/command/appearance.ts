@@ -6,6 +6,7 @@ import { normalizeRef } from '../assets/texture-reference.ts'
 export type { RGBA } from './colors.ts'
 export type Curve = { tick: number; value: number; ease: string }[]
 export type Style = 'soft_dot' | 'square' | 'line'
+export type TrailProfile = { closed: boolean; points: [number, number][] }
 export type Look = {
   color?: RGBA; gradient?: [RGBA, RGBA]; colorFormula?: Formula
   size?: [number, number]; relativeSize?: boolean; scale?: number; style?: Style
@@ -13,7 +14,9 @@ export type Look = {
   spin?: Vec3; spin_space?: string; uv?: number[]; align_velocity?: boolean; stretch?: number
   emission?: number; alpha_curve?: Curve; size_curve?: Curve; red_curve?: Curve; green_curve?: Curve; blue_curve?: Curve
   trail?: number; trail_width?: number[]; trail_color?: [RGBA | null, RGBA | null]
-  trail_linger?: number; trail_sides?: number; light_only?: boolean; through_blocks?: boolean
+  trail_linger?: number; trail_sides?: number; trail_profile?: TrailProfile
+  trail_twist?: number; trail_length?: number; trail_head?: boolean
+  light_only?: boolean; through_blocks?: boolean
 }
 
 const bezier: Record<string, [number, number, number, number]> = {
@@ -28,6 +31,7 @@ const validEase = (key: string) => ['linear', 'none', 'step'].includes(key) || O
 export const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
 export const mixColor = (a: RGBA, b: RGBA, t: number) => a.map((v, i) => mix(v, b[i], t)) as RGBA
+export const hidesTrailHead = (look: Look) => (look.trail ?? 0) > 0 && look.trail_head === false
 
 export function ease(input: CommandInput, fallback: string, acceptsAlias = true) {
   if (!input.take('ease') && !(acceptsAlias && input.take('easing'))) return fallback
@@ -86,7 +90,7 @@ export function color(input: CommandInput, value?: string): RGBA {
 }
 
 const alias: Record<string, string> = { glowing: 'glow', intensity: 'light_intensity' }
-const flags = ['glow', 'additive', 'billboard', 'light_only', 'align_velocity', 'through_blocks'] as const
+const flags = ['glow', 'additive', 'billboard', 'light_only', 'align_velocity', 'through_blocks', 'trail_head'] as const
 const curves = ['alpha_curve', 'size_curve', 'red_curve', 'green_curve', 'blue_curve'] as const
 const numeric = {
   scale: [0, Infinity], stretch: [0, 10], emission: [0, 8],
@@ -98,7 +102,7 @@ const worldNumeric: Record<string, [number, number]> = {
 }
 const otherLookFields = [
   'color', 'gradient', 'style', 'texture', 'model', 'size', 'size_world', 'size_relative', 'uv', 'spin', 'spin_space',
-  'trail_width', 'trail_color', 'spot', 'light_dir', 'light_falloff', 'light_curve',
+  'trail_width', 'trail_color', 'trail_profile', 'trail_twist', 'trail_length', 'spot', 'light_dir', 'light_falloff', 'light_curve',
 ]
 const fields = new Set([...flags, ...curves, ...Object.keys(numeric), ...Object.keys(worldNumeric), ...otherLookFields, ...Object.keys(alias)])
 const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 'through_blocks', ...curves, 'light_curve'])
@@ -176,6 +180,19 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
           look.trail_color = [stop(), stop()]
           break
         }
+        case 'trail_profile': look.trail_profile = readTrailProfile(input); break
+        case 'trail_twist': {
+          const twist = readTrailFloat(input, key)
+          if (Math.abs(twist) > 3600) input.fail('issue.trailTwist', { max: 3600 })
+          look.trail_twist = twist
+          break
+        }
+        case 'trail_length': {
+          const length = readTrailFloat(input, key)
+          if (length < 0) input.fail('issue.trailLength')
+          look.trail_length = length
+          break
+        }
         case 'light_dir': input.number(key); input.number(key); warnings.add('warning.worldLook'); break
         case 'light_curve': readCurve(input, key); warnings.add('warning.worldLook'); break
         case 'spot':
@@ -187,4 +204,33 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
   if (!seen.size) input.want('arg.look')
   if (look.spin_space && !look.spin) input.fail('issue.option', { label: 'spin_space' })
   return look
+}
+
+function readTrailFloat(input: CommandInput, label: string) {
+  const value = Math.fround(input.number(label))
+  if (!Number.isFinite(value)) input.fail('issue.trailNumber', { label })
+  return value
+}
+
+function readTrailProfile(input: CommandInput): TrailProfile {
+  const closed = input.choice(['open', 'closed']) === 'closed'
+  const parts = input.value('trail_profile').split(':', 17)
+  const min = closed ? 3 : 2
+  if (parts.length < min || parts.length > 16) input.fail('issue.trailProfileCount', { min, max: 16 })
+  const points = parts.map((part): [number, number] => {
+    const pair = part.split(',')
+    if (pair.length !== 2) input.fail('issue.trailProfilePair')
+    const [x, y] = pair.map(value => Math.fround(Number(value)))
+    if (!pair.every(value => decimal.test(value)) || !Number.isFinite(x) || !Number.isFinite(y)) {
+      input.fail('issue.trailNumber', { label: 'trail_profile' })
+    }
+    if (Math.abs(x) > 4 || Math.abs(y) > 4) input.fail('issue.trailProfileCoordinate', { max: 4 })
+    return [x, y]
+  })
+  for (let index = 0; index < points.length - Number(!closed); index++) {
+    const [x, y] = points[index]
+    const [nextX, nextY] = points[(index + 1) % points.length]
+    if (x === nextX && y === nextY) input.fail('issue.trailProfileEdge')
+  }
+  return { closed, points }
 }

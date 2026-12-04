@@ -36,6 +36,8 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const strand = command.strand < 0 ? seeds.count : command.strand
   const trail = look.trail ?? 0
   const linger = trail ? (look.trail_linger ?? 0) : 0
+  const childLife = subemit?.lifetime ?? 0
+  const childLinger = childLife > 1 ? linger : 0
   if (subemit && (strand || command.mode !== 'standard')) throw new CommandIssue('issue.option', 0, { label: 'subemit' })
   if (strand && (trail || strand < 2 || seeds.count % strand || command.edgePairs && (strand < 4 || strand % 2))) {
     throw new CommandIssue('issue.option', 0, { label: 'strand' })
@@ -43,7 +45,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const theoreticalBirths = Math.ceil(seeds.count / rate) * command.interval
   const lastEmission = command.action === 'burst' && maximum >= Math.min(rate, seeds.count)
     ? Math.min(command.until, command.from + theoreticalBirths) : command.until
-  const finish = (curve ? curve.duration : lastEmission + Math.max(0, command.life)) + Math.max(subemit?.lifetime ?? 0, linger)
+  const finish = (curve ? curve.duration : lastEmission + Math.max(0, command.life)) + Math.max(childLife + childLinger, linger)
   if (operations.length) warnings.push('warning.scriptEdits')
   const duration = Math.max(1, Math.min(finish, command.from + MAX_SIMULATION_TICKS))
   if (!Number.isFinite(finish) || finish > duration || command.life < 0 && !curve) warnings.push('warning.emitterWindow')
@@ -65,8 +67,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     const updates = command.updates.size ? withLets(command, oldValues) : oldValues
     const variables: Variables = { ...state.variables }
     for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar')
+    const children = state.children.filter(child => tick - child.born < childLife)
+    const childTails = childLinger ? state.children.filter(child => tick - child.born >= childLife &&
+      tick - child.born < childLife + childLinger).slice(-64) : []
     const next: State = { tick, cursor: state.cursor, variables, particles: [],
-      children: subemit ? state.children.filter(child => tick - child.born < subemit.lifetime) : [],
+      children: [...childTails, ...children],
       detached: linger ? state.detached.filter(item => tick - item.ended < linger) : [] }
     const removed: Particle[] = []
     const anchor = anchorAt(next)
@@ -123,7 +128,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       if ((particle.history?.length ?? 0) > 1) next.detached.push({ particle, ended: tick })
     }
     if (subemit) {
-      let remaining = Math.min(4096, MAX_PARTICLES - next.particles.length - next.children.length)
+      let remaining = Math.min(4096, MAX_PARTICLES - next.particles.length - children.length)
       for (const parent of removed) {
         if (remaining <= 0) break
         const random = mulberry(31 * parent.serial + tick + 1)
@@ -167,7 +172,24 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     return [atBirth, ...[age / 4, age / 2, age * .75, age].map(tick => add(atBirth,
       add(multiply(particle.velocity, tick), multiply(particle.acceleration, tick * (tick + 1) / 2))))]
   }).flat()
-  if (first.tick === 0) step(before())
+  let sampleState = first.tick === 0 ? step(before()) : before()
+  const sampleLimit = command.action === 'burst' || curve ? Math.min(maximum, seeds.count) : maximum
+  if (trail && !subemit && sampleLimit <= 48 && sampleState.tick >= first.tick - 1) {
+    const lastSample = Math.min(first.tick + 40, duration - 1)
+    try {
+      // Motion can first set velocity after birth, so the spawn bounds can miss the entire visible trail.
+      while (sampleState.tick < lastSample) {
+        sampleState = step(sampleState)
+        if ((sampleState.tick - first.tick) % 4 !== 0 && sampleState.tick !== lastSample) continue
+        for (const p of sampleState.particles) bounds.push(add(p.anchor, p.position))
+        for (const { particle, ended } of sampleState.detached) {
+          if (ended > sampleState.tick - 4) bounds.push(add(particle.anchor, particle.position))
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof CommandIssue)) throw error
+    }
+  }
   return {
     duration, anchor: command.origin, bounds, warnings, textures: look.texture ? [look.texture] : [],
     frame(tick) {
@@ -179,7 +201,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       const advanced = next === a ? undefined : new Map(next.particles.map(particle => [particle.serial, particle]))
       const points: Point[] = []
       const keyed = new Map<number, Point>()
-      const frame: Frame = { points, segments: [], count: a.particles.length + a.children.length }
+      const frame: Frame = { points, segments: [], count: a.particles.length }
       for (const p of a.particles) {
         const b = advanced?.get(p.serial) ?? p
         const age = tick - p.born
@@ -217,8 +239,24 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       }
       if (subemit) for (const child of a.children) {
         const age = tick - child.born
-        points.push({ position: add(child.position, multiply(child.velocity, age)), color: child.color,
-          velocity: child.velocity, scale: child.scale, age, life: subemit.lifetime, look: { ...look, glow: false } })
+        const alive = age < childLife
+        const visualAge = alive ? age : childLife - 1
+        const position = add(child.position, multiply(child.velocity, visualAge))
+        const point: Point = { position, color: child.color, velocity: child.velocity, scale: child.scale,
+          age: visualAge, life: childLife, look: { ...look, glow: false } }
+        if (alive) {
+          points.push(point)
+          frame.count++
+        }
+        const historyLength = Math.min(trail, Math.ceil(visualAge))
+        if (historyLength > 0) {
+          const history = [position]
+          for (let i = 1; i <= historyLength; i++) {
+            history.push(add(child.position, multiply(child.velocity, Math.ceil(visualAge) - i)))
+          }
+          (frame.trails ??= []).push({ point, history, partial: visualAge % 1 || 1,
+            opacity: alive ? 1 : 1 - (age - childLife) / childLinger })
+        }
       }
       for (const { particle, ended } of a.detached) {
         const age = ended - 1 - particle.born

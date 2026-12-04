@@ -4,9 +4,12 @@ import { strToU8 } from 'fflate'
 import { Vector3 } from 'three'
 import { imageSample, meshSample, readObj } from '../src/assets/point-assets.ts'
 import { normalizeRef, textureCandidates, textureFrame, textureFrameRect, vanillaTextureCounts } from '../src/assets/texture-reference.ts'
+import { hidesTrailHead } from '../src/command/appearance.ts'
+import { commandCompletion } from '../src/command/completion.ts'
 import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
-import { trailSegments } from '../src/preview/trails.ts'
+import type { Trail } from '../src/preview/model.ts'
+import { trailPath, trailSegments } from '../src/preview/trails.ts'
 
 function preview(...lines: string[]) {
   const result = parseCommand(lines.join('\n'))
@@ -147,6 +150,76 @@ test('historical particle trails seek deterministically, form tubes, and fade af
     assert.equal(model.frame(7).trails?.length ?? 0, 0)
     assert.deepEqual(model.frame(3.5), frame)
   }
+})
+
+test('trail geometry fields complete and validate like the game', () => {
+  const start = '/pdraw draw dot look trail 8 '
+  const completion = (suffix: string) => commandCompletion(start + suffix, start.length + suffix.length)?.options.map(option => option.label)
+  assert.ok(completion('trail_p')?.includes('trail_profile'))
+  assert.deepEqual(completion('trail_profile '), ['open', 'closed'])
+  assert.ok(completion('trail_head ')?.includes('false'))
+  const invalid = [
+    ['trail_profile closed -1,0:1,0', 'issue.trailProfileCount'],
+    ['trail_profile open -1:1,0', 'issue.trailProfilePair'],
+    ['trail_profile open NaN,0:1,0', 'issue.trailNumber'],
+    ['trail_profile open -5,0:1,0', 'issue.trailProfileCoordinate'],
+    ['trail_profile closed -1,0:1,0:0,1:-1,0', 'issue.trailProfileEdge'],
+    ['trail_twist 3601', 'issue.trailTwist'],
+    ['trail_length -1', 'issue.trailLength'],
+    ['trail_length 1e100', 'issue.trailNumber'],
+  ]
+  for (const [suffix, issue] of invalid) assert.equal(parseCommand(start + suffix).issue?.key, issue, suffix)
+  assert.equal(hidesTrailHead({ trail_head: false }), false)
+  assert.equal(hidesTrailHead({ trail: 8, trail_head: false }), true)
+})
+
+test('open trail profiles override tube sides, twist and clip in block units with proportional UVs', () => {
+  const model = preview('/pdraw draw dot at ~ ~ ~ look trail 8 trail_sides 6 trail_profile open -1,0:0,1:2,0 trail_twist 90 trail_length 3.5 trail_width 1 1 trail_head false')
+  const trail: Trail = {
+    point: { ...model.frame(0).points[0], position: [0, 0, 4] },
+    history: [[0, 0, 4], [0, 0, 1], [0, 0, 0]], partial: 1, opacity: 1,
+  }
+  assert.deepEqual(trailPath(trail), [[0, 0, 4], [0, 0, 1], [0, 0, .5]])
+  const segments = trailSegments(trail, 1, new Vector3(0, 0, 10), 20)
+  assert.equal(segments.length, 4)
+  const [first, , last] = segments
+  assert.ok('edge' in first && 'edge' in last)
+  assert.deepEqual(first.edge[0].position, [1, 0, 4])
+  assert.ok(Math.abs(last.edge[1].position[0]) < 1e-9)
+  assert.deepEqual(last.edge[1].position.slice(1), [1, .5])
+  assert.deepEqual(first.across, [0, Math.sqrt(2) / (Math.sqrt(2) + Math.sqrt(5))])
+  assert.equal(last.range[1], 0)
+  const twistedStrip = { ...trail, point: { ...trail.point, look: { trail: 8, trail_twist: 90 } } }
+  assert.deepEqual(trailSegments(twistedStrip, 1, new Vector3(0, 0, 10), 20),
+    trailSegments(twistedStrip, 1, new Vector3(10, 0, 0), 20))
+})
+
+test('emitter trail edits apply to children, including head visibility and fading after expiry', () => {
+  const model = preview(
+    '/pdraw particle emitter waterfall at ~ ~ ~ sample count 1 move vec3(0,0,1) life 3 ' +
+      'subemit count 1 life 4 speed 1 scale 1 look trail 5 trail_linger 2 burst',
+    '/pdraw particle emitter edit waterfall look trail_profile closed -1,0:0,1:1,0 trail_head false',
+  )
+  const frame = model.frame(4.5)
+  assert.equal(frame.count, 1)
+  assert.ok(hidesTrailHead(frame.points[0].look))
+  assert.equal(frame.trails?.at(-1)?.point.look.trail_profile?.closed, true)
+  assert.equal(frame.trails?.at(-1)?.history.length, 3)
+  const faded = model.frame(7.5)
+  assert.equal(faded.count, 0)
+  assert.equal(faded.trails?.length, 1)
+  assert.equal(faded.trails?.[0].opacity, .75)
+  assert.equal(model.frame(9).trails?.length ?? 0, 0)
+})
+
+test('trail emitters frame the path when motion starts after spawn', () => {
+  const model = preview('/pdraw particle emitter twist at ~ ~1 ~ sample count 1 move vec3(0,0.4,0) life 24 ' +
+    'look size 0.32 glow additive trail 24 trail_profile open -1,0:0,1:1,0 trail_twist 180 trail_length 6 ' +
+    'trail_head false trail_width 0.25 1 trail_color #22AAFF00 aqua trail_linger 12 burst')
+  const path = model.frame(20).trails?.[0]
+  assert.ok(path)
+  assert.ok(Math.max(...model.bounds.map(([, y]) => y)) >= path.point.position[1])
+  assert.equal(model.frame(27).trails?.[0].opacity, .75)
 })
 
 test('child bursts preserve the game seed, speed, count, and lifetime when seeking', () => {
