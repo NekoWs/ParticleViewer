@@ -1,5 +1,5 @@
 import {
-  Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard,
+  Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
   Crosshair, Globe, Grid2X2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
@@ -16,7 +16,7 @@ const icons = {
   texture: Image, folder: FolderOpen, close: X,
   dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
-  chart: ChartSpline,
+  chart: ChartSpline, code: Code, hash: Hash,
 }
 type IconName = keyof typeof icons
 

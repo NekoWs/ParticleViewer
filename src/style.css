@@ -11,6 +11,8 @@
   --dim: #777f90;
   --accent: #dcf58a;
   --mono: 'JetBrains Mono Variable', 'Cascadia Code', monospace;
+  --popup-surface: #1c1e26;
+  --popup-border: #393d4a;
   --transition: 160ms cubic-bezier(.22, .61, .36, 1);
   color: var(--text);
   background: var(--page);
@@ -89,6 +91,12 @@ svg { display: block; flex: none; }
 .language-trigger .language-chevron { margin-left: auto; transition: transform var(--transition); }
 .language-control .language-chevron svg { width: 13px; height: 13px; }
 .language-trigger[aria-expanded=true] .language-chevron { transform: rotate(180deg); }
+.popup, .cm-tooltip.cm-tooltip-autocomplete, .cm-tooltip.cm-tooltip-hover, .completion-hint {
+  border: 1px solid var(--popup-border);
+  border-radius: 9px;
+  background: var(--popup-surface);
+  box-shadow: 0 12px 30px #0008;
+}
 .popup {
   position: absolute;
   z-index: 25;
@@ -97,10 +105,6 @@ svg { display: block; flex: none; }
   transform: translateY(-4px);
   pointer-events: none;
   transition: opacity var(--transition), transform var(--transition), visibility var(--transition);
-  border: 1px solid #393d4a;
-  background: #1c1e26;
-  border-radius: 9px;
-  box-shadow: 0 12px 30px #0008;
 }
 .popup:not([inert]) { visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto; }
 .language-options { top: calc(100% + 6px); right: 0; min-width: 146px; padding: 4px; }
@@ -155,12 +159,50 @@ svg { display: block; flex: none; }
   .texture-preview { grid-row: 1; border-left: 0; border-bottom: 1px solid var(--edge); }
   .texture-list { max-height: min(220px, 30dvh); }
 }
-.cm-tooltip.cm-tooltip-autocomplete { z-index: 20; background: #1d202a; border: 1px solid #3c4150; color: var(--text); }
-.cm-tooltip-autocomplete .cm-completionDetail { color: var(--muted); }
-.cm-tooltip-autocomplete ul li[aria-selected=true] { background: #343e28; color: var(--accent); }
-.cm-tooltip.cm-tooltip-hover, .completion-hint { z-index: 32; border: 1px solid #42495b; border-radius: 8px; background: #20242e; color: var(--text); box-shadow: 0 7px 20px #05060977; }
-.cm-tooltip.cm-tooltip-hover .cm-tooltip-arrow::before { border-top-color: #42495b; border-bottom-color: #42495b; }
-.cm-tooltip.cm-tooltip-hover .cm-tooltip-arrow::after { border-top-color: #20242e; border-bottom-color: #20242e; }
+.cm-tooltip.cm-tooltip-autocomplete { z-index: 25; color: var(--text); }
+.cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] {
+  min-width: 12rem;
+  max-width: min(32rem, calc(100vw - 24px));
+  max-height: min(18rem, 46dvh);
+  padding: 4px;
+  font: .81rem/1.4 var(--mono);
+  scrollbar-width: thin;
+  scrollbar-color: #515768 transparent;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] > li[role=option] {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] > li[role=option]:hover {
+  border-color: var(--popup-border);
+  background: #2a2e39;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] > li[aria-selected=true] {
+  border-color: #4b5a37;
+  background: #30392a;
+  color: var(--accent);
+}
+.cm-tooltip-autocomplete .cm-completionLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cm-tooltip-autocomplete .cm-completionDetail { margin: 0 0 0 5px; color: var(--muted); font: .72rem 'Inter Variable', 'Microsoft YaHei UI', sans-serif; }
+.command-completion-icon {
+  display: grid;
+  place-items: center;
+  height: 23px;
+  border-radius: 4px;
+  color: #b3bacb;
+  background: #ffffff0b;
+}
+.command-completion-icon svg { width: 14px; height: 14px; }
+[aria-selected=true] > .command-completion-icon { color: var(--accent); background: #d5f08717; }
+.cm-tooltip.cm-tooltip-hover, .completion-hint { z-index: 32; color: var(--text); }
+.cm-tooltip.cm-tooltip-hover .cm-tooltip-arrow::before { border-top-color: var(--popup-border); border-bottom-color: var(--popup-border); }
+.cm-tooltip.cm-tooltip-hover .cm-tooltip-arrow::after { border-top-color: var(--popup-surface); border-bottom-color: var(--popup-surface); }
 .command-hint { display: grid; gap: 4px; max-width: min(310px, calc(100vw - 20px)); padding: 8px 11px; }
 .command-hint code { color: var(--accent); font: 600 .77rem var(--mono); overflow-wrap: anywhere; }
 .command-hint span { font: .81rem/1.4 'Inter Variable', 'Microsoft YaHei UI', sans-serif; color: #d8dce7; white-space: normal; overflow-wrap: anywhere; }

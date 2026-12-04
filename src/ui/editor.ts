@@ -7,6 +7,11 @@ import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
 import { completionHint, hintText } from '../command/hints.ts'
 import { completionHintData, editorHints } from './editor-hints.ts'
+import { icon } from './layout.ts'
+
+type CommandOption = Completion & { candidate: Candidate }
+const completionIcons = { keyword: 'terminal', formula: 'chart', number: 'hash', texture: 'texture', value: 'code' } as const
+const candidateOf = (option: Completion) => (option as Partial<CommandOption>).candidate
 
 const highlight = StateEffect.define<{ spans: Span[]; formulas: FormulaInspection[]; issue?: CommandIssue }>()
 const colors = StateField.define({
@@ -61,18 +66,27 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       return true
     } }),
     tooltips({ parent: window.document.body }),
-    autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12,
-      addToOptions: [{ position: 100, render(option, _, view) {
-        const item = (option as Completion & { candidate?: Candidate }).candidate
-        const hint = item && completionHint(item)
-        return hint ? completionHintData(hint.label, hintText(hint), view.dom.ownerDocument) : null
-      } }], override: [context => {
+    autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, icons: false,
+      addToOptions: [
+        { position: 10, render(option, _, view) {
+          const item = candidateOf(option)
+          if (!item) return null
+          const glyph = view.dom.ownerDocument.createElement('span')
+          glyph.className = 'command-completion-icon'
+          glyph.append(icon(completionIcons[item.kind]))
+          return glyph
+        } },
+        { position: 100, render(option, _, view) {
+          const item = candidateOf(option)
+          const hint = item && completionHint(item)
+          return hint ? completionHintData(hint.label, hintText(hint), view.dom.ownerDocument) : null
+        } },
+      ], override: [context => {
       const result = commandCompletion(context.state.doc.toString(), context.pos, catalog())
       if (!result) return null
-      const options: (Completion & { candidate: Candidate })[] = result.options.map(item => ({
+      const options: CommandOption[] = result.options.map(item => ({
         label: item.label, detail: item.frames === undefined ? undefined : describe(item.frames),
         candidate: item,
-        type: item.kind === 'texture' ? 'constant' : item.kind,
         apply: (view, _completion, from, to) => insert(view, from, to, item),
       }))
       return { ...result, options, filter: false }
