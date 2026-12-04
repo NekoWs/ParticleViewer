@@ -1,0 +1,126 @@
+# Particle Viewer
+
+[English](README.md) · 简体中文
+
+Particle Viewer 是面向 Minecraft ParticleDrawing 命令的浏览器 3D 预览器，支持实时编辑、交互播放、嵌入场景，以及通过命令行导出 PNG、MP4 和胶片条。
+
+[ParticleDrawing 模组](https://github.com/NekoWs/ParticleDrawing) · [命令参考](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
+
+## 功能
+
+- 编辑 `/pdraw` 命令和多命令 `.mcfunction` 片段，支持语法高亮、上下文补全和命令诊断。
+- 查看公式曲线，使用 HSV、RGBA 或 HEX 控件编辑颜色。
+- 在 3D 场景中旋转、平移和缩放视角。使用时间轴播放、拖动进度，或按帧和按秒跳转。
+- 吸附和调整编辑器的大小，或将 3D 场景浮动显示。可浏览动画粒子贴图并导入本地资源包。
+- 把当前命令分享为链接或 iframe，或用命令行导出静态图、视频和带时间标记的胶片条。
+
+## 快速开始
+
+需要 Node.js 22.18 或更高版本、npm，以及支持 WebGL 2 的浏览器。
+
+```sh
+git clone https://github.com/NekoWs/ParticleViewer.git
+cd ParticleViewer
+npm ci
+npm run dev
+```
+
+打开 Vite 打印的地址，通常是 [http://localhost:5173](http://localhost:5173)，然后将命令粘贴到编辑器。
+
+```mcfunction
+pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
+  look gradient #47dfd0 #c6f985 style soft_dot size 0.13 glow additive emission 2 \
+  life 240 stagger 1 enter fade_grow 12 \
+  then spin 0 1 0 2
+```
+
+每条命令可以用 `pdraw` 或 `/pdraw` 开头。行尾的 `\` 会把下一行接到当前命令，也可以直接换行书写同一条命令。「复制命令」会把每条命令整理成带前导斜杠的一行，方便粘贴到游戏聊天框。
+
+### 编辑器与播放操作
+
+| 操作 | 快捷方式 |
+| --- | --- |
+| 浏览并确认补全 | 上下方向键切换候选，Tab 确认 |
+| 查看和编辑公式 | 在公式中按住 Ctrl 点击，或按 Ctrl+Enter |
+| 打开取色器 | Ctrl 点击命名颜色、HEX 值或使用固定数值的 `color(...)` |
+| 播放或暂停 | 单击场景且不拖动，或按空格 |
+| 跳转一秒 | 左右方向键 |
+| 逐帧查看 | Shift 加左右方向键 |
+
+## 分享和嵌入场景
+
+点击场景工具栏的 **复制预览链接**，选择是否显示时间轴，再复制链接或 iframe 代码。两种方式都会带上编辑器当前的内容。
+
+| URL 参数 | 行为 |
+| --- | --- |
+| `preview=1` | 让 3D 场景填满页面或 iframe |
+| `timeline=0` | 在预览模式下隐藏播放条，使用 `timeline=1` 显示 |
+| `autoplay=0` | 初始暂停。省略时纯场景预览自动循环播放 |
+| `command` | 经 URL 编码的命令或脚本。省略时加载默认示例 |
+
+```html
+<iframe
+  src="http://localhost:5173/?preview=1&amp;timeline=0&amp;command=%2Fpdraw%20draw%20circle%20radius%203%20count%2096"
+  title="ParticleDrawing 粒子预览"
+  width="640"
+  height="360"
+  allowfullscreen
+></iframe>
+```
+
+嵌入远程页面时，将本地域名换成站点的部署地址。
+
+## 命令行渲染
+
+命令行工具和网页工作区使用同一个场景渲染器。可用 `npx playwright install chromium` 安装 Chromium，或用 `--channel chrome`、`--channel msedge` 指定已安装的浏览器。MP4 导出需要 PATH 上带 libx264 的 FFmpeg。
+
+```sh
+npm run --silent render -- --command "/pdraw draw circle radius 3 count 96" --output scene.png
+npm run --silent render -- --command-file demo.mcfunction --output scene.mp4 --filmstrip strip.png --seconds 4 --samples 8
+npm run --silent render -- --help
+```
+
+用 `--stdin` 从管道读取命令，`--start` 指定起始时间，`--fps`、`--width` 和 `--height` 控制视频输出。可重复使用 `--asset` 载入本地 ZIP、JAR、PNG 或 OBJ。工具通过一行 JSON 返回输出路径和采样时间信息。
+
+## 兼容性
+
+- 浏览器可模拟图元、发射器、点集、粒子组、模板，以及 `then morph` 和 `then expression` 等组动作。同一脚本中的命令共用起始刻。
+- 贴图库支持 Minecraft 26.3 原版粒子贴图和自定义资源包。应用按需下载原版客户端并在本地缓存，导入的 ZIP、JAR、PNG 和 OBJ 在当前浏览器会话中可用。
+- `/pdraw animation`、实体绑定、世界碰撞与探测、服务器持久化和部分运行时分支依赖游戏或服务器。场景光照、遮挡、折射和字体渲染可能与 Minecraft 有差异。
+
+预览实现参考 ParticleDrawing 提交 [`aabbeb6`](https://github.com/NekoWs/ParticleDrawing/commit/aabbeb66b0bf93d78732a71661c3b49cad8c424c) 的命令与渲染行为。
+
+## 开发
+
+工作区使用 TypeScript、Vite、Three.js 和 CodeMirror。
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npm run preview
+```
+
+将构建生成的 `dist/` 部署到静态站点即可。命令解析与场景渲染在浏览器中执行。
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/command/` | 命令解析、诊断和公式求值 |
+| `src/preview/` | 粒子模拟与 Three.js 渲染 |
+| `src/assets/` | 贴图索引、资源包和点采样素材 |
+| `src/ui/` 和 `src/i18n/` | 编辑器、播放、工作区布局和翻译 |
+| `tools/` | 渲染 CLI 与上游数据同步脚本 |
+
+新增语言时，复制 `src/i18n/en.json`，保留文案键和占位符，并在 `src/i18n/locale.ts` 注册译文。
+
+更新上游模组或客户端时，可按需重新生成诊断、提示和贴图索引。
+
+```sh
+node tools/sync-game-errors.mjs /path/to/ParticleDrawing
+node tools/sync-game-tooltips.mjs /path/to/ParticleDrawing
+node tools/update-texture-index.mjs /path/to/26.3-client.jar
+```
+
+## 许可证
+
+GNU 通用公共许可证 v3.0。详见 [LICENSE](LICENSE)。
