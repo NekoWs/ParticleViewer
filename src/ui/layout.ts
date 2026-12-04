@@ -142,7 +142,7 @@ export function mountLayout(root: HTMLElement) {
       </div>
       <div class="texture-tools">
         <input id="texture-search" type="search" data-tip="textures.search" />
-        <button id="texture-import" class="docs-button" type="button"><i data-icon="folder"></i><span data-i18n="textures.import"></span></button>
+        <button id="texture-import" class="docs-button" type="button" data-tip="textures.import"><i data-icon="folder"></i><span data-i18n="textures.import"></span></button>
         <input id="texture-files" type="file" hidden multiple accept=".zip,.jar,.png,.obj" />
       </div>
       <div class="texture-intro"><span data-i18n="textures.summary"></span><span id="texture-import-status" aria-live="polite"></span></div>

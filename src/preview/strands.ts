@@ -1,0 +1,149 @@
+import * as THREE from 'three'
+import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts'
+import { MAX_PARTICLES } from '../command/input.ts'
+import type { Point, Segment } from './model.ts'
+import { particleDimensions, particleMaterials } from './sprites.ts'
+import type { Transparency, TransparencyPass } from './transparency.ts'
+
+const vertex = `
+  attribute vec4 tint;
+  attribute float power;
+  varying vec4 pColor;
+  varying vec2 pUv;
+  varying float emission;
+  varying float viewDepth;
+  void main() {
+    vec4 view = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * view;
+    pColor = tint;
+    pUv = uv;
+    emission = power;
+    viewDepth = -view.z;
+  }
+`
+
+type Sample = { segment: Segment; texture: TextureSample }
+type StrandBatch = ReturnType<typeof makeBatch>
+const vector = (point: Point) => new THREE.Vector3(...point.position)
+
+export class Strands {
+  private batches = new Map<string, StrandBatch>()
+  private frame = 0
+  hasEmission = false
+  hasTranslucency = false
+
+  constructor(private scene: THREE.Scene, private assets: ParticleAssets, private transparency: Transparency) {}
+
+  write(segments: Segment[], camera: THREE.Vector3) {
+    const groups = new Map<string, Sample[]>()
+    this.frame++
+    this.hasEmission = false
+    this.hasTranslucency = false
+    for (const segment of segments.slice(0, MAX_PARTICLES)) {
+      const { look, age, life } = segment.from
+      if (look.light_only) continue
+      const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
+      const key = [texture.image.texture.id, Number(Boolean(look.additive)), Number(Boolean(look.through_blocks))].join('/')
+      const list = groups.get(key) ?? []
+      list.push({ segment, texture })
+      groups.set(key, list)
+      this.hasEmission ||= (look.emission ?? 0) > 0
+      this.hasTranslucency ||= !look.through_blocks && !look.additive
+    }
+    for (const [key, samples] of groups) {
+      let batch = this.batches.get(key)
+      if (!batch || batch.capacity < samples.length) {
+        if (batch) this.dispose(batch)
+        batch = makeBatch(samples[0], Math.min(MAX_PARTICLES, 2 ** Math.ceil(Math.log2(Math.max(8, samples.length)))), this.transparency)
+        this.batches.set(key, batch)
+        this.scene.add(batch.object)
+      }
+      batch.frame = this.frame
+      batch.emission = samples.some(({ segment }) => (segment.from.look.emission ?? 0) > 0)
+      batch.object.position.copy(vector(samples[0].segment.from))
+      batch.geometry.setDrawRange(0, writeVertices(samples, batch, camera))
+      for (const attribute of [batch.position, batch.tint, batch.uv, batch.power]) attribute.needsUpdate = true
+    }
+    for (const [key, batch] of this.batches) {
+      if (this.frame - batch.frame <= 90) continue
+      this.dispose(batch)
+      this.batches.delete(key)
+    }
+    this.draw('normal')
+  }
+
+  draw(pass: 'normal' | 'emission' | 'through' | 'hidden' | TransparencyPass) {
+    for (const batch of this.batches.values()) {
+      const material = pass === 'normal' ? batch.material : pass === 'emission' ? (batch.emission ? batch.emitter : undefined)
+        : pass === 'through' ? (batch.through ? batch.material : undefined) : pass === 'hidden' ? undefined : batch.oit?.[pass]
+      batch.object.visible = batch.frame === this.frame && Boolean(material)
+      if (material) batch.object.material = material
+    }
+  }
+
+  private dispose(batch: StrandBatch) {
+    this.scene.remove(batch.object)
+    batch.geometry.dispose()
+    batch.material.dispose()
+    batch.emitter.dispose()
+    if (batch.oit) for (const material of Object.values(batch.oit)) material.dispose()
+  }
+}
+
+function makeBatch({ segment, texture }: Sample, capacity: number, transparency: Transparency) {
+  const geometry = new THREE.BufferGeometry()
+  const attribute = (size: number) => new THREE.BufferAttribute(new Float32Array(capacity * 6 * size), size).setUsage(THREE.DynamicDrawUsage)
+  const position = attribute(3), tint = attribute(4), uv = attribute(2), power = attribute(1)
+  geometry.setAttribute('position', position).setAttribute('tint', tint).setAttribute('uv', uv).setAttribute('power', power)
+  const { look } = segment.from
+  const through = Boolean(look.through_blocks)
+  const shading = particleMaterials(texture.image.texture, vertex, Boolean(look.additive), false, through, transparency)
+  const object = new THREE.Mesh(geometry, shading.material)
+  object.frustumCulled = false
+  object.renderOrder = through ? 4 : look.additive ? 3 : 2
+  return { ...shading, object, geometry, position, tint, uv, power, capacity, through, frame: 0, emission: false }
+}
+
+function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vector3) {
+  let i = 0
+  for (const { segment, texture } of samples) {
+    const { from, to } = segment
+    const [u0, v0, u1, v1] = texture.uv
+    const a = vector(from), b = vector(to)
+    let left = (u0 + u1) * .5, right = left
+    let corners: THREE.Vector3[]
+    let colors: Point[]
+    if ('edge' in segment) {
+      corners = [a, vector(segment.edge[0]), b, vector(segment.edge[1])]
+      colors = [from, segment.edge[0], to, segment.edge[1]]
+      left = THREE.MathUtils.lerp(u0, u1, segment.range[0])
+      right = THREE.MathUtils.lerp(u0, u1, segment.range[1])
+    } else {
+      if (a.distanceToSquared(b) < 1e-8) continue
+      const axisA = side(segment.before ? new THREE.Vector3(...segment.before) : a, a, b, camera)
+        .multiplyScalar(particleDimensions(from, texture.sizeFactor)[1] * .5)
+      const axisB = side(a, b, segment.after ? new THREE.Vector3(...segment.after) : b, camera)
+        .multiplyScalar(particleDimensions(to, texture.sizeFactor)[1] * .5)
+      corners = [a.clone().add(axisA), a.clone().sub(axisA), b.clone().add(axisB), b.clone().sub(axisB)]
+      colors = [from, from, to, to]
+    }
+    for (const index of [0, 1, 2, 2, 1, 3]) {
+      const { x, y, z } = corners[index]
+      const [r, g, b, alpha] = colors[index].color
+      const light = colors[index].look.glow ? 1 : .92
+      batch.position.setXYZ(i, x - batch.object.position.x, y - batch.object.position.y, z - batch.object.position.z)
+      batch.tint.setXYZW(i, r * light, g * light, b * light, alpha)
+      batch.uv.setXY(i, index < 2 ? left : right, index % 2 === 0 ? v1 : v0)
+      batch.power.setX(i++, colors[index].look.emission ?? 0)
+    }
+  }
+  return i
+}
+
+function side(before: THREE.Vector3, center: THREE.Vector3, after: THREE.Vector3, camera: THREE.Vector3) {
+  const tangent = after.clone().sub(before)
+  if (tangent.lengthSq() < 1e-8) tangent.copy(center).sub(before)
+  const across = tangent.clone().cross(camera.clone().sub(center)).normalize()
+  if (across.lengthSq() > 0) return across
+  return tangent.cross(Math.abs(tangent.y) < Math.abs(tangent.x) ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize()
+}

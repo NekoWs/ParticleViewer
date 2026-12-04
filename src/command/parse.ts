@@ -1,8 +1,11 @@
-import { CommandInput, CommandIssue, type Span } from './input.ts'
+import { chatCommand, CommandInput, CommandIssue, type Span } from './input.ts'
 import { parseDraw, type DrawCommand } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
+import { emitterControls, localVerbs, parseCamera, parseEmitterControl, parseLocal, parseRuntime, type LocalOperation, type LocalVerb } from './local.ts'
 
-export type ParsedCommand = DrawCommand | EmitterCommand
+export type Command = DrawCommand | EmitterCommand | LocalOperation
+export type ParsedCommand = Command | { kind: 'sequence'; commands: CommandEntry[] }
+export type CommandEntry = { command: Command; start: number }
 export interface ParseResult {
   command?: ParsedCommand
   issue?: CommandIssue
@@ -11,6 +14,54 @@ export interface ParseResult {
 }
 
 export function parseCommand(source: string): ParseResult {
+  const chunks = splitCommands(source)
+  if (chunks.length === 1) return parseSingle(chunks[0].source)
+  const spans: Span[] = []
+  const warnings = new Set<string>()
+  const commands: CommandEntry[] = []
+  for (const chunk of chunks) {
+    const parsed = parseSingle(chunk.source)
+    spans.push(...parsed.spans.map(span => ({ ...span, from: span.from + chunk.start, to: span.to + chunk.start })))
+    parsed.warnings.forEach(warning => warnings.add(warning))
+    if (parsed.issue) {
+      const issue = new CommandIssue(parsed.issue.key, parsed.issue.offset + chunk.start, parsed.issue.args, parsed.issue.kind)
+      return { spans, issue, warnings: [...warnings] }
+    }
+    if (parsed.command) commands.push({ command: parsed.command, start: chunk.start })
+  }
+  return { spans, warnings: [...warnings], command: { kind: 'sequence', commands } }
+}
+
+function splitCommands(source: string) {
+  const starts = [0]
+  let quoted = false
+  let line = 0
+  const input = source.split('')
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i]
+    if (i === line && !quoted) {
+      const text = source.slice(i, source.indexOf('\n', i) < 0 ? source.length : source.indexOf('\n', i))
+      if (/^\s*#/.test(text)) {
+        for (let j = i; j < i + text.length; j++) input[j] = ' '
+        i += text.length - 1
+        continue
+      }
+      if (i > 0 && /^\s*\/?pdraw(?:\s|$)/.test(text)) starts.push(i)
+    }
+    if (char === '\\' && quoted && i + 1 < source.length && source[i + 1] !== '\n') i++
+    else if (char === '"') quoted = !quoted
+    else if (char === '\n') line = i + 1
+  }
+  const masked = input.join('')
+  if (!masked.slice(0, starts[1] ?? masked.length).trim() && starts.length > 1) starts.splice(1, 1)
+  return starts.map((start, i) => ({ start, source: masked.slice(start, starts[i + 1]) }))
+}
+
+export function copyCommands(source: string) {
+  return splitCommands(source).map(chunk => chatCommand(chunk.source)).filter(Boolean).join('\n')
+}
+
+function parseSingle(source: string): Omit<ParseResult, 'command'> & { command?: Command } {
   const input = new CommandInput(source)
   const warnings = new Set<string>()
   try {
@@ -20,13 +71,24 @@ export function parseCommand(source: string): ParseResult {
       input.fail('issue.root', {}, input.cursor)
     }
     if (input.take('animation')) input.fail('issue.animation', {}, input.last, 'unsupported')
-    let command: ParsedCommand
+    let command: Command
     if (input.take('draw')) command = parseDraw(input, true, warnings)
+    else if (input.take('camera')) command = parseCamera(input)
+    else if (input.take('runtime')) command = parseRuntime(input)
+    else if (input.take('texture')) {
+      input.expect('reload')
+      command = { kind: 'textureReload', offset: input.last, dryrun: input.finish() }
+    } else if (input.take('help')) {
+      const offset = input.last
+      while (!input.done) input.value('arg.name')
+      command = { kind: 'help', offset, dryrun: false }
+    }
     else if (input.take('particle')) {
       if (input.take('draw')) command = parseDraw(input, false, warnings)
       else if (input.take('emitter')) {
-        if (['edit', 'list', 'inspect'].includes(input.peek())) input.fail('issue.worldCommand', { token: 'emitter ' + input.peek() }, input.cursor, 'unsupported')
-        command = parseEmitter(input, warnings)
+        command = emitterControls.some(control => control === input.peek()) ? parseEmitterControl(input) : parseEmitter(input, warnings)
+      } else if (localVerbs.includes(input.peek() as LocalVerb)) {
+        command = parseLocal(input, input.choice(localVerbs), warnings)
       } else if (input.done) return input.expectMore('draw | emitter')
       else return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
     } else if (input.done) return { spans: input.spans, warnings: [], issue: new CommandIssue('issue.empty', source.length, {}, 'incomplete') }

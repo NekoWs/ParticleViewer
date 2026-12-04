@@ -1,40 +1,53 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
-import type { EmitterCommand, Sample } from '../command/emitter.ts'
+import type { EmitterCommand, ParticleOperation, Sample } from '../command/emitter.ts'
 import { evaluateFormula, type Formula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import { mulberry } from '../command/noise.ts'
+import type { PointCloud, PointResolver } from '../command/morph.ts'
 import { add, mixPosition, multiply, progress, subtract, textPoints } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
+import type { ForceQuery } from './fields.ts'
 
-type Seed = { pos: Vec3; u: number; i: number; n: number }
+type Seed = { pos: Vec3; u: number; i: number; n: number; asset?: NonNullable<PointCloud['metadata']>[number] }
 type Particle = {
   seed: Seed; born: number; serial: number; initial: Vec3; anchor: Vec3
   position: Vec3; velocity: Vec3; acceleration: Vec3; color: RGBA; scale: number; glow: number; light: number
+  values: Record<string, number>; motion?: { rules: Map<string, Formula>; variables: Variables }
 }
-type State = { tick: number; cursor: number; variables: Variables; particles: Particle[] }
+type Child = { born: number; position: Vec3; velocity: Vec3; color: RGBA; scale: number }
+type State = { tick: number; cursor: number; variables: Variables; particles: Particle[]; children: Child[] }
 const zero: Vec3 = [0, 0, 0]
 const axes = new Map([['x', 0], ['y', 1], ['z', 2], ['r', 0], ['g', 1], ['b', 2], ['a', 3]])
 const MAX_SIMULATION_TICKS = 400
 
-export function emission(command: EmitterCommand): Preview {
-  const { sample, look } = command
+export function emission(command: EmitterCommand, resolve?: PointResolver, fieldQuery?: ForceQuery, operations: ParticleOperation[] = []): Preview {
+  const { sample, look, subemit } = command
   const warnings: string[] = []
   if (command.dryrun || !command.action) {
     return { anchor: command.origin, duration: 1, bounds: [command.origin], frame: () => EMPTY_FRAME,
       warnings: [command.dryrun ? 'warning.dryrun' : 'warning.emitterInactive'] }
   }
   const curve = sample.kind === 'curve' ? sample : undefined
-  const seeds = makeSeedReader(sample)
-  const theoreticalBirths = Math.ceil(seeds.count / command.rate) * command.interval
-  const lastEmission = command.action === 'burst' && command.maximum >= Math.min(command.rate, seeds.count)
+  const seeds = makeSeedReader(sample, resolve)
+  const rate = command.rate < 0 ? seeds.count : command.rate
+  const maximum = command.maximum < 0 ? seeds.count : command.maximum
+  const strand = command.strand < 0 ? seeds.count : command.strand
+  if (subemit && (strand || command.mode !== 'standard')) throw new CommandIssue('issue.option', 0, { label: 'subemit' })
+  if (strand && (strand < 2 || seeds.count % strand || command.edgePairs && (strand < 4 || strand % 2))) {
+    throw new CommandIssue('issue.option', 0, { label: 'strand' })
+  }
+  const theoreticalBirths = Math.ceil(seeds.count / rate) * command.interval
+  const lastEmission = command.action === 'burst' && maximum >= Math.min(rate, seeds.count)
     ? Math.min(command.until, command.from + theoreticalBirths) : command.until
-  const finish = curve ? curve.duration : lastEmission + Math.max(0, command.life)
+  const finish = (curve ? curve.duration : lastEmission + Math.max(0, command.life)) + (subemit?.lifetime ?? 0)
+  if (operations.length) warnings.push('warning.scriptEdits')
   const duration = Math.max(1, Math.min(finish, command.from + MAX_SIMULATION_TICKS))
   if (!Number.isFinite(finish) || finish > duration || command.life < 0 && !curve) warnings.push('warning.emitterWindow')
-  if (command.maximum > MAX_PARTICLES || command.rate > MAX_PARTICLES) warnings.push('warning.emitterCapacity')
+  if (maximum > MAX_PARTICLES || rate > MAX_PARTICLES) warnings.push('warning.emitterCapacity')
   if (command.updates.size && command.from > MAX_SIMULATION_TICKS) throw new CommandIssue('issue.emitterWindow', 0, {}, 'unsupported')
   const before = (): State => ({
     tick: !curve && !command.updates.size ? command.from - 1 : -1, cursor: 0,
-    variables: Object.fromEntries(command.variables), particles: [],
+    variables: Object.fromEntries(command.variables), particles: [], children: [],
   })
   let current = before()
   let previous = current
@@ -48,36 +61,69 @@ export function emission(command: EmitterCommand): Preview {
     const updates = command.updates.size ? withLets(command, oldValues) : oldValues
     const variables: Variables = { ...state.variables }
     for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar')
-    const next: State = { tick, cursor: state.cursor, variables, particles: [] }
+    const next: State = { tick, cursor: state.cursor, variables, particles: [],
+      children: subemit ? state.children.filter(child => tick - child.born < subemit.lifetime) : [] }
+    const removed: Particle[] = []
     const anchor = anchorAt(next)
-    const limit = Math.min(command.maximum, MAX_PARTICLES)
+    const limit = Math.min(maximum, MAX_PARTICLES)
     for (const old of state.particles) {
       const age = tick - old.born
-      if (curve ? tick >= curve.duration : command.life >= 0 && age >= command.life) continue
+      if (curve ? tick >= curve.duration : command.life >= 0 && age >= command.life) {
+        if (subemit) removed.push(old)
+        continue
+      }
       const particle = { ...old }
       if (curve?.live) {
         const u = old.seed.u
         const at = (time: number) => evaluateFormula(curve.formula, { u, t: time * 50 }, 'vector')
         particle.position = add(old.position, subtract(at(tick), at(tick - 1)))
       }
-      const vars = particleVars(command, next, particle, age)
-      if (command.kill && evaluateFormula(command.kill, vars, 'boolean')) continue
-      applyWrites(particle, command.motion, vars)
+      const vars = particleVars(command, next, particle, age, fieldQuery)
+      if (command.kill && evaluateFormula(command.kill, vars, 'boolean')) {
+        if (subemit) removed.push(old)
+        continue
+      }
+      if (particle.motion) {
+        const override = { ...next, variables: particle.motion.variables }
+        applyWrites(particle, particle.motion.rules, particleVars(command, override, particle, age, fieldQuery))
+      } else applyWrites(particle, command.motion, vars)
       particle.velocity = add(particle.velocity, particle.acceleration)
       particle.position = add(particle.position, particle.velocity)
       if (command.follow) particle.anchor = anchor
       next.particles.push(particle)
     }
     const emits = curve ? tick === 0 : tick >= command.from && tick < command.until && (tick - command.from) % command.interval === 0
-    if (!emits) return next
-    const rate = curve ? seeds.count : Math.min(command.rate, MAX_PARTICLES)
-    for (let i = 0; i < rate && next.particles.length < limit; i++) {
+    const attempts = curve ? seeds.count : Math.min(rate, MAX_PARTICLES)
+    for (let i = 0; emits && i < attempts && next.particles.length < limit; i++) {
       if ((command.action === 'burst' || curve) && next.cursor >= seeds.count) break
       const seed = seeds.get(next.cursor % seeds.count)
-      const particle = birth(command, next, seed, anchor, next.cursor++)
-      const vars = particleVars(command, next, particle, 0)
+      const particle = birth(command, next, seed, anchor, next.cursor++, fieldQuery)
+      const vars = particleVars(command, next, particle, 0, fieldQuery)
       if (command.filter && !evaluateFormula(command.filter, vars, 'boolean') || command.kill && evaluateFormula(command.kill, vars, 'boolean')) continue
       next.particles.push(particle)
+    }
+    if (tick === 0) for (const operation of operations) next.particles = next.particles.filter(particle => {
+      const vars = particleVars(command, next, particle, 0, fieldQuery)
+      if (operation.where && !evaluateFormula(operation.where, vars, 'boolean')) return true
+      if (operation.op === 'remove_selected') return false
+      if (operation.op === 'apply' && operation.rules) applyWrites(particle, operation.rules, vars)
+      if (operation.op === 'motion') particle.motion = operation.rules && { rules: operation.rules, variables: next.variables }
+      return true
+    })
+    if (subemit) {
+      let remaining = Math.min(4096, MAX_PARTICLES - next.particles.length - next.children.length)
+      for (const parent of removed) {
+        if (remaining <= 0) break
+        const random = mulberry(31 * parent.serial + tick + 1)
+        const position = add(parent.anchor, parent.position)
+        const color: RGBA = [parent.color[0], parent.color[1], parent.color[2], 1]
+        for (let i = 0; i < subemit.count && remaining > 0; i++, remaining--) {
+          const y = random() * 2 - 1, angle = random() * Math.PI * 2
+          const ring = Math.sqrt(1 - y * y)
+          const velocity = multiply([ring * Math.cos(angle), y, ring * Math.sin(angle)], subemit.speed)
+          next.children.push({ born: tick, position, color, velocity, scale: parent.scale * subemit.scale })
+        }
+      }
     }
     return next
   }
@@ -103,7 +149,7 @@ export function emission(command: EmitterCommand): Preview {
   const initialAnchor = anchorAt(first)
   const bounds = Array.from({ length: Math.min(48, seeds.count) }, (_, i) => {
     const seed = seeds.get(Math.floor(progress(i, Math.min(48, seeds.count)) * (seeds.count - 1)))
-    const particle = birth(command, first, seed, initialAnchor, i)
+    const particle = birth(command, first, seed, initialAnchor, i, fieldQuery)
     const atBirth = add(particle.anchor, particle.position)
     const age = Math.min(40, command.life > 0 ? command.life : 40)
     return [atBirth, ...[age / 4, age / 2, age * .75, age].map(tick => add(atBirth,
@@ -111,9 +157,9 @@ export function emission(command: EmitterCommand): Preview {
   }).flat()
   if (first.tick === 0) step(before())
   return {
-    duration, anchor: command.origin, bounds, warnings,
+    duration, anchor: command.origin, bounds, warnings, textures: look.texture ? [look.texture] : [],
     frame(tick) {
-      if (!curve && tick < command.from || curve && tick >= curve.duration) return EMPTY_FRAME
+      if (!curve && tick < command.from || curve && tick >= finish) return EMPTY_FRAME
       const baseTick = Math.floor(tick)
       const a = at(baseTick)
       const next = tick > baseTick && tick < duration - 1 ? at(baseTick + 1) : a
@@ -121,7 +167,7 @@ export function emission(command: EmitterCommand): Preview {
       const advanced = next === a ? undefined : new Map(next.particles.map(particle => [particle.serial, particle]))
       const points: Point[] = []
       const keyed = new Map<number, Point>()
-      const frame: Frame = { points, segments: [], count: a.particles.length }
+      const frame: Frame = { points, segments: [], count: a.particles.length + a.children.length }
       for (const p of a.particles) {
         const b = advanced?.get(p.serial) ?? p
         const age = tick - p.born
@@ -136,26 +182,47 @@ export function emission(command: EmitterCommand): Preview {
           scale: mix(p.scale, b.scale, fraction) * curveAt(look.size_curve, age), velocity: p.velocity,
           age, life: curve ? curve.duration - p.born : command.life,
         }
-        if (command.strand) keyed.set(p.serial, view)
+        if (strand) keyed.set(p.serial, view)
         else points.push(view)
       }
-      if (command.strand) {
+      if (strand) {
         for (const [index, from] of keyed) {
+          const local = index % strand
           const step = command.edgePairs ? 2 : 1
-          if (index % command.strand + step >= command.strand) continue
+          if (local + step >= strand || command.edgePairs && local % 2 !== 0) continue
           const to = keyed.get(index + step)
-          if (to) frame.segments.push({ from, to, width: (look.size?.[0] ?? .1) * from.scale })
+          if (!to) continue
+          if (command.edgePairs) {
+            const left = keyed.get(index + 1), right = keyed.get(index + 3)
+            if (left && right) frame.segments.push({ from, to, edge: [left, right], range: [local / (strand - 2), (local + 2) / (strand - 2)] })
+          } else frame.segments.push({ from, to,
+            before: local > 0 ? keyed.get(index - 1)?.position : undefined,
+            after: local < strand - 2 ? keyed.get(index + 2)?.position : undefined,
+          })
         }
+      }
+      if (subemit) for (const child of a.children) {
+        const age = tick - child.born
+        points.push({ position: add(child.position, multiply(child.velocity, age)), color: child.color,
+          velocity: child.velocity, scale: child.scale, age, life: subemit.lifetime, look: { ...look, glow: false } })
       }
       return frame
     },
   }
 }
 
-function makeSeedReader(sample: Sample): { count: number; get(i: number): Seed } {
+function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: number; get(i: number): Seed } {
   let count = sample.count
   const text = sample.kind === 'text' ? textPoints(sample.text, sample.height, count) : undefined
   if (text) count = text.length
+  const local = sample.kind === 'asset' ? resolve?.(sample.target, count) : undefined
+  if (sample.kind === 'asset') {
+    if (!local?.length) {
+      throw new CommandIssue('issue.pointSource', 0, { token: 'name' in sample.target ? sample.target.name
+        : 'asset' in sample.target ? sample.target.asset : sample.target.kind })
+    }
+    count = local.length
+  }
   let params: number[] | undefined
   if (sample.kind === 'curve' && sample.gap !== undefined) {
     const { formula, gap } = sample
@@ -182,19 +249,21 @@ function makeSeedReader(sample: Sample): { count: number; get(i: number): Seed }
         const [, y, z] = sample.cells
         pos = add(sample.from, [Math.floor(i / (y * z)) * sample.step, Math.floor(i / z) % y * sample.step, i % z * sample.step])
       } else if (sample.kind === 'text') pos = text![i]
+      else if (sample.kind === 'asset') pos = local![i]
       else if (sample.kind === 'curve') pos = evaluateFormula(sample.formula, { u, t: 0 }, 'vector')
-      return { i, n: count, u, pos }
+      const asset = local?.metadata?.[i]
+      return { i, n: count, u: asset?.u ?? u, pos, asset }
     },
   }
 }
 
-function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, serial: number): Particle {
+function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, serial: number, fieldQuery?: ForceQuery): Particle {
   const p: Particle = {
     seed, born: state.tick, serial, initial: seed.pos, anchor, position: seed.pos, velocity: zero,
-    acceleration: zero, color: command.look.color ?? WHITE, scale: command.look.scale ?? 1,
-    glow: Number(command.look.glow ?? false), light: 0,
+    acceleration: zero, color: command.look.color ?? seed.asset?.color ?? WHITE, scale: command.look.scale ?? 1,
+    glow: Number(command.look.glow ?? false), light: 0, values: Object.fromEntries(command.state),
   }
-  const vars = particleVars(command, state, p, 0)
+  const vars = particleVars(command, state, p, 0, fieldQuery)
   if (command.look.colorFormula) {
     const rgb = evaluateFormula(command.look.colorFormula, vars, 'vector')
     if (rgb.some(n => n < 0 || n > 1)) throw new CommandIssue('issue.formulaColor', command.look.colorFormula.offset ?? 0)
@@ -212,18 +281,26 @@ function withLets(command: EmitterCommand, vars: Variables) {
   return scope
 }
 
-function particleVars(command: EmitterCommand, state: State, p: Particle, age: number) {
-  const { i, n, u, pos } = p.seed
+function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery) {
+  const { i, n, u, pos, asset } = p.seed
+  const position = add(p.anchor, p.position)
   return withLets(command, {
-    ...state.variables, i, n, u, t: state.tick * 50, dt: 1, age, life: command.life,
+    ...state.variables, ...p.values, i, n, u, t: state.tick * 50, dt: 1, age, life: command.life,
     progress: command.life > 0 ? age / command.life : 0, pos: p.position, initial: { pos: p.initial },
     seed: { pos }, velocity: p.velocity, acceleration: p.acceleration, color: p.color, scale: p.scale,
-    glow: p.glow, light: p.light, sx: pos[0], sy: pos[1], sz: pos[2], world: { pos: add(p.anchor, p.position) },
+    glow: p.glow, light: p.light, sx: pos[0], sy: pos[1], sz: pos[2], world: { pos: position },
+    field: { acceleration: fieldQuery?.(position, state.tick) ?? zero },
+    sample: { localIndex: i, normal: asset?.normal ?? zero, uv: { u: asset?.uv?.[0] ?? 0, v: asset?.uv?.[1] ?? 0 },
+      hasUv: Boolean(asset?.uv), face: asset?.face ?? -1, area: asset?.area ?? 0 },
   })
 }
 
 function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Variables) {
   for (const [field, fn] of rules) {
+    if (Object.hasOwn(particle.values, field)) {
+      particle.values = { ...particle.values, [field]: evaluateFormula(fn, vars, 'scalar') }
+      continue
+    }
     const [key, component] = field.split('.')
     if (key === 'scale' || key === 'glow' || key === 'light') {
       particle[key] = evaluateFormula(fn, vars, 'scalar')
@@ -232,12 +309,12 @@ function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Vari
       if (component) color[axes.get(component)!] = clamp01(evaluateFormula(fn, vars, 'scalar'))
       else color.splice(0, 3, ...evaluateFormula(fn, vars, 'vector').map(clamp01))
       particle.color = color
-    } else {
+    } else if (key === 'pos' || key === 'velocity' || key === 'acceleration') {
       const target = key === 'pos' ? 'position' : key === 'velocity' ? 'velocity' : 'acceleration'
       const value: Vec3 = [...particle[target]]
       if (component) value[axes.get(component)!] = evaluateFormula(fn, vars, 'scalar')
       else value.splice(0, 3, ...evaluateFormula(fn, vars, 'vector'))
       particle[target] = value
-    }
+    } else throw new CommandIssue('issue.output', fn.offset ?? 0, { token: field })
   }
 }

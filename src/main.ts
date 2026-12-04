@@ -1,9 +1,10 @@
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './style.css'
-import { chatCommand, CommandIssue } from './command/input.ts'
+import { CommandIssue } from './command/input.ts'
 import { ParticleAssets } from './assets/particle-assets.ts'
-import { parseCommand } from './command/parse.ts'
+import { pointAssets } from './assets/point-assets.ts'
+import { copyCommands, parseCommand } from './command/parse.ts'
 import { language, localize, setLanguage, t } from './i18n/locale.ts'
 import { createPreview } from './preview/create-preview.ts'
 import { EMPTY_FRAME, TICKS_PER_SECOND, type Frame, type Preview } from './preview/model.ts'
@@ -52,12 +53,14 @@ let selected: ExampleId | undefined = examples[0].id
 let issue: CommandIssue | undefined
 let warnings: string[] = []
 let presentingStale = false
+let lastReload = ''
 let playShown: boolean | undefined
 let toastKey = ''
 let toastTimeout = 0
 let copiedTimeout = 0
 const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source },
   () => assets.catalog, frames => t('textures.frames', { count: frames }))
+const loadPoints = pointAssets(assets, () => { pendingSource = editor.source })
 const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
 let formatter = new Intl.NumberFormat(language())
 const number = (value: number) => formatter.format(value)
@@ -73,10 +76,13 @@ function refreshCommand(source: string, reset = false) {
   presentingStale = false
   if (parsed.command) {
     try {
-      const model = createPreview(parsed.command)
+      const model = createPreview(parsed.command, loadPoints)
       preview = model
-      const looks = parsed.command.kind === 'draw' ? parsed.command.figures.map(figure => figure.look) : [parsed.command.look]
-      assets.setActive(looks.flatMap(look => look.texture ? [look.texture] : []))
+      assets.setActive(model.textures ?? [])
+      if (model.reloadTextures && source !== lastReload) {
+        lastReload = source
+        assets.reload()
+      } else if (!model.reloadTextures) lastReload = ''
       warnings = [...new Set([...warnings, ...model.warnings])]
       player.replace(model.duration, reset)
       viewport?.setPreview(model, reset)
@@ -113,7 +119,10 @@ function refreshReadouts() {
     parts.push(t(issue.key, issue.args))
     if (issue.kind === 'error') parts.push(t('editor.lineColumn', { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 }))
     if (presentingStale) parts.push(t('editor.stale'))
-  } else parts.push(...warnings.map(warning => t(warning)))
+  } else {
+    parts.push(...warnings.map(warning => t(warning)))
+    parts.push(...(preview?.notes?.map(note => t(note.key, note.args)) ?? []))
+  }
   const description = parts.join(' · ')
   if (diagnostic.textContent !== description) diagnostic.textContent = description
   diagnostic.parentElement!.dataset.open = String(Boolean(description))
@@ -217,7 +226,7 @@ languagePicker.addEventListener('change', () => { setLanguage(languagePicker.val
 get('clear').addEventListener('click', () => editor.replace('', true))
 get('copy').addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(chatCommand(editor.source))
+    await navigator.clipboard.writeText(copyCommands(editor.source))
     const copyButton = get('copy')
     copyButton.replaceChildren(icon('check'))
     copyButton.dataset.tip = 'editor.copied'

@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { strToU8 } from 'fflate'
+import { imageSample, meshSample, readObj } from '../src/assets/point-assets.ts'
+import { normalizeRef, textureCandidates, textureFrame, vanillaTextureCounts } from '../src/assets/texture-reference.ts'
+import { copyCommands, parseCommand } from '../src/command/parse.ts'
+import { createPreview } from '../src/preview/create-preview.ts'
+
+function preview(...lines: string[]) {
+  const result = parseCommand(lines.join('\n'))
+  assert.ok(result.command, result.issue?.key + ':' + result.issue?.offset)
+  return createPreview(result.command)
+}
+
+test('local point sets preserve authored order through transform, filter, draw and morph', () => {
+  const model = preview(
+    '# shared point set',
+    '/pdraw particle pointset define points formula 4 "vec3(i,0,0)"',
+    'pdraw particle pointset transform points translate 0 2 0 mirror z into raised',
+    '/pdraw particle pointset filter raised "i>0" into sample',
+    '/pdraw particle draw pointset as test sample at ~ ~ ~ life 50',
+    '/pdraw particle group test program then morph target pointset points allocation index ticks 5',
+  )
+  assert.equal(model.frame(0).count, 3)
+  assert.deepEqual(model.frame(6).points.map(point => point.position), [[0, 0, 0], [1, 0, 0], [2, 0, 0]])
+})
+
+test('if, repeat, and parameterized templates share the delay cursor and member count', () => {
+  const model = preview(
+    '/pdraw particle program define lift with step 2 then move 0 {step} 0 2 then delay 2',
+    '/pdraw draw circle at ~ ~ ~ count 3 life 30',
+    'then if n > 2 then repeat 2 then call lift step 3 end else then delay 8 end',
+  )
+  assert.deepEqual(model.frame(2).points[0].position, [1.5, 3, 0])
+  assert.deepEqual(model.frame(3).points[0].position, [1.5, 4.5, 0])
+  assert.deepEqual(model.frame(4).points[0].position, [1.5, 6, 0])
+})
+
+test('emitter templates expand parameters and use named anchors and point-set sampling', () => {
+  const model = preview(
+    '/pdraw particle emitter base at ~ ~4 ~',
+    '/pdraw particle pointset define seeds formula 3 vec3(i,0,0)',
+    '/pdraw particle template launch param lift 1 at emitter base sample pointset seeds move vec3(0,{lift},0) rate all max all life 5',
+    '/pdraw particle use launch as running arg lift 2 burst',
+  )
+  assert.deepEqual(model.frame(0).points.map(point => point.position), [[0, 4, 0], [1, 4, 0], [2, 4, 0]])
+  assert.deepEqual(model.frame(1).points[0].position, [0, 6, 0])
+})
+
+test('named control commands, camera and texture reload use the in-script state', () => {
+  const model = preview(
+    '/pdraw draw circle as first count 4',
+    '/pdraw draw circle as second count 8',
+    '/pdraw particle delete group fir*',
+    '/pdraw camera pos ~ ~2 ~ 90 0 75 0',
+    '/pdraw texture reload',
+  )
+  assert.equal(model.frame(0).count, 8)
+  assert.equal(model.camera?.fov, 75)
+  assert.equal(model.camera?.target[0], -1)
+  assert.equal(model.reloadTextures, true)
+})
+
+test('copy keeps continuation lines and removes comments while retaining quoted hashes', () => {
+  assert.equal(copyCommands('# header\npdraw draw text "#tag"\n at 0 0 0\n# next\n/pdraw texture reload'),
+    '/pdraw draw text "#tag" at 0 0 0\n/pdraw texture reload')
+})
+
+test('fixed force fields and coverage sampling use in-script coordinates and limits', () => {
+  const model = preview('/pdraw particle field wind studio:breeze 10 0.02 1,0,0',
+    '/pdraw particle emitter wind move set acceleration field.acceleration life 4 burst')
+  assert.deepEqual(model.frame(1).points[0].position, [.02, 0, 0])
+  const probe = preview('/pdraw runtime sample coverage line 0 0 0 to 10 0 0 max_gap 1 limit 3')
+  assert.equal(probe.frame(0).count, 3)
+  assert.ok(probe.warnings.includes('warning.coverageLimit'))
+})
+
+test('paired strands construct one quad per pair interval with continuous texture coordinates', () => {
+  const band = preview('/pdraw particle emitter ribbon sample count 6 spawn vec3(i%2,floor(i/2),0) strand all edge_pairs rate all max all life 10 burst')
+  const frame = band.frame(0)
+  assert.equal(frame.segments.length, 2)
+  const [first, second] = frame.segments
+  assert.ok('edge' in first && 'edge' in second)
+  assert.deepEqual(first.edge.map(point => point.position), [[1, 0, 0], [1, 1, 0]])
+  assert.deepEqual(first.range, [0, .5])
+  assert.deepEqual(second.range, [.5, 1])
+})
+
+test('child bursts preserve the game seed, speed, count, and lifetime when seeking', () => {
+  const model = preview('/pdraw particle emitter spark life 2 subemit count 4 life 3 speed 1 scale 0.5 burst')
+  assert.equal(model.frame(0).count, 1)
+  assert.equal(model.frame(2).count, 4)
+  const result = model.frame(3)
+  assert.equal(result.points[0].scale, .5)
+  assert.ok(result.points.every(point => Math.abs(Math.hypot(...point.position) - 1) < 1e-12))
+  assert.equal(model.frame(5).count, 0)
+  assert.deepEqual(model.frame(3), result)
+})
+
+test('named emitter selections edit born particles before stopping future births', () => {
+  const model = preview(
+    '/pdraw particle emitter spark sample count 4 rate 2 with group warm with state charge 2 with select "i==0" with change scale charge life 8 start',
+    '/pdraw particle emitter apply group warm',
+    '/pdraw particle emitter motion group warm set velocity vec3(0,charge,0) where "i==0"',
+    '/pdraw particle emitter remove_selected spark where "i==1"',
+    '/pdraw particle stop spark',
+  )
+  assert.equal(model.frame(0).count, 1)
+  assert.equal(model.frame(0).points[0].scale, 2)
+  assert.deepEqual(model.frame(1).points.map(point => point.position), [[0, 2, 0]])
+  assert.deepEqual(model.frame(2).points.map(point => point.position), [[0, 4, 0]])
+})
+
+test('26.3 texture completions use official frame counts and timing rules', () => {
+  assert.equal(vanillaTextureCounts.size, 115)
+  assert.equal(textureCandidates('end_rod')[0].label, 'particle:minecraft:end_rod')
+  const frames = textureCandidates('"particle:minecraft:end_rod#')
+  assert.equal(frames.length, 8)
+  assert.equal(frames.at(-1)?.apply, '"particle:minecraft:end_rod#7"')
+  assert.equal(textureCandidates('particle:end_rod@')[2].apply, 'particle:minecraft:end_rod@20')
+  assert.deepEqual(normalizeRef('particle:end_rod#0'), { id: 'minecraft:end_rod', kind: 'particle', frame: 0 })
+  assert.equal(normalizeRef('particle:end_rod@121'), undefined)
+  assert.equal(textureFrame(39, 40, 8), 6)
+  assert.equal(textureFrame(40, 40, 8), 7)
+  assert.equal(textureFrame(20, 40, 8, 20), 4)
+  assert.equal(textureFrame(59, -1, 8), 7)
+  assert.equal(textureFrame(60, -1, 8), 0)
+})
+
+test('image points use pixel centers and alpha, and OBJ points preserve deterministic area sampling', () => {
+  const data = new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 255, 255, 255, 255])
+  const image = imageSample({ width: 2, height: 2, data }, { kind: 'image', asset: 'tiny.png',
+    resource: false, spacing: 1, alpha: .6, plane: 'yz', stride: 1 })
+  assert.deepEqual(Array.from(image), [[0, -.5, .5], [0, .5, -.5]])
+  assert.deepEqual(image.metadata?.map(sample => sample.color), [[1, 0, 0, 1], [1, 1, 1, 1]])
+  const mesh = readObj(strToU8('v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf -3/1 -2/2 -1/3\n'))
+  const target = { kind: 'mesh', asset: 'triangle.obj', resource: false, count: 4, seed: 42 } as const
+  const samples = meshSample(mesh, target)
+  assert.deepEqual(meshSample(mesh, target), samples)
+  assert.equal(samples.metadata?.[0].area, .125)
+  assert.deepEqual(samples.metadata?.[0].normal, [0, 0, 1])
+})

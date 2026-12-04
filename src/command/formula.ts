@@ -1,4 +1,5 @@
 import { CommandIssue, type CommandInput, type SyntaxKind } from './input.ts'
+import { fbm, mulberry, noise3D } from './noise.ts'
 
 export type Value = number | boolean | number[] | { [key: string]: Value }
 export type Variables = Record<string, Value>
@@ -17,8 +18,33 @@ Object.assign(functions, {
   vec3: (x: number, y = x, z = x) => [x, y, z],
   vec4: (x: number, y = x, z = x, w = x) => [x, y, z, w],
   color: (r: number, g: number, b: number, a = 1) => [r, g, b, a],
+  vec: (...values: number[]) => values,
   ln: Math.log,
   random: Math.random,
+  noise: noise3D,
+  fbm: (x: number, y: number, z: number, octaves = 4, seed = 0) => fbm(x, y, z, Math.trunc(octaves), seed),
+  int: Math.trunc,
+  float: Number,
+  bool: Boolean,
+  norm: (index: number, count: number) => Math.trunc(index) < 0 || Math.trunc(count) < 0 ? NaN : Math.trunc(index) / Math.max(Math.trunc(count) - 1, 1),
+  map_range: (value: number, lo: number, hi: number, from: number, to: number) => from + (to - from) * (value - lo) / (hi - lo),
+  remap: (value: number, lo: number, hi: number, from: number, to: number) => Math.min(Math.max(from, to),
+    Math.max(Math.min(from, to), from + (to - from) * (value - lo) / (hi - lo))),
+  ease_linear: (a: number, b: number, t: number) => a + (b - a) * t,
+  ease_in_out: (a: number, b: number, raw: number) => {
+    const t = Math.min(1, Math.max(0, raw))
+    return a + (b - a) * t * t * (3 - 2 * t)
+  },
+  ease_out_back: (a: number, b: number, raw: number) => {
+    const t = Math.min(1, Math.max(0, raw)) - 1
+    return a + (b - a) * (1 + 2.70158 * t ** 3 + 1.70158 * t ** 2)
+  },
+  hash: (seed: number, salt: number) => {
+    let x = ((seed ^ salt) + 0x9e3779b9) | 0
+    x = Math.imul(x ^ x >>> 16, 0x85ebca6b)
+    x = Math.imul(x ^ x >>> 13, 0xc2b2ae35)
+    return ((x ^ x >>> 16) & 0x7fffffff) / 2147483648
+  },
   clamp: (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi),
   mix: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
   lerp: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
@@ -33,12 +59,7 @@ Object.assign(functions, {
   normalize: (v: number[]) => v.map(x => x / (Math.hypot(...v) || 1)),
   dot: (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0),
   cross: (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-  rand: (seed: number) => {
-    let x = (seed | 0) + 0x6d2b79f5
-    x = Math.imul(x ^ x >>> 15, x | 1)
-    x ^= x + Math.imul(x ^ x >>> 7, x | 61)
-    return ((x ^ x >>> 14) >>> 0) / 4294967296
-  },
+  rand: (seed: number) => mulberry(seed)(),
 })
 
 const operators: Record<string, [number, NumericOperation?]> = {
@@ -74,9 +95,11 @@ export function colorFormula(input: CommandInput, argument: ReturnType<CommandIn
     else if (numberToken.test(word) || Object.hasOwn(constants, word) && typeof constants[word] === 'number') kind = 'number'
     else if (Object.hasOwn(functions, word) && value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
     else if (identifier.test(word) || word.startsWith('{')) kind = 'variable'
-    input.mark(last, offsets[token.from], 'string')
-    input.mark(offsets[token.from], offsets[token.to], kind)
-    last = offsets[token.to]
+    const start = offsets[token.from] ?? offsets.at(-1)!
+    const end = offsets[token.to] ?? offsets.at(-1)!
+    input.mark(last, start, 'string')
+    input.mark(start, end, kind)
+    last = end
   }
   input.mark(last, to, 'string')
 }

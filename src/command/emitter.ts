@@ -1,6 +1,7 @@
 import { readLook, type Look } from './appearance.ts'
 import { readFormula, type Formula } from './formula.ts'
 import { MAX_PARTICLES, type CommandInput, type Vec3 } from './input.ts'
+import { readPointTarget, type PointTarget } from './morph.ts'
 
 export type Sample =
   | { kind: 'count'; count: number }
@@ -8,18 +9,27 @@ export type Sample =
   | { kind: 'grid'; count: number; from: Vec3; step: number; cells: Vec3 }
   | { kind: 'text'; count: number; text: string; height: number }
   | { kind: 'curve'; count: number; formula: Formula; duration: number; live: boolean; gap?: number }
+  | { kind: 'asset'; target: PointTarget; count: number }
 
 export interface EmitterCommand {
   kind: 'emitter'; name: string; origin: Vec3; sample: Sample; look: Look; dryrun: boolean
+  parent?: string
   life: number; rate: number; interval: number; maximum: number; from: number; until: number
   action?: 'start' | 'burst'; mode: string; follow: boolean; strand: number; edgePairs: boolean
   lets: Map<string, Formula>; variables: Map<string, number>; updates: Map<string, Formula>
   birth: Map<string, Formula>; motion: Map<string, Formula>; orbit?: Formula; filter?: Formula; kill?: Formula
+  subemit?: { count: number; lifetime: number; speed: number; scale: number }
+  groups: Set<string>; state: Map<string, number>; select?: Formula; change: Map<string, Formula>
+}
+
+export type ParticleOperation = {
+  op: 'apply' | 'remove_selected' | 'motion'; group: boolean; name: string
+  rules?: Map<string, Formula>; where?: Formula
 }
 
 const sections = ['at', 'sample', 'let', 'update', 'spawn', 'move', 'both', 'filter', 'kill', 'orbit', 'look',
   'life', 'rate', 'interval', 'max', 'window', 'spacing', 'sim_range', 'follow', 'collide', 'subemit', 'with',
-  'strand', 'start', 'burst'] as const
+  'strand', 'start', 'burst', 'without'] as const
 const outputs = /^(?:(?:pos|velocity|acceleration)(?:\.[xyz])?|color(?:\.[rgba])?|scale|glow|light)$/
 const aliases: Record<string, string> = {
   position: 'pos', x: 'pos.x', y: 'pos.y', z: 'pos.z', px: 'pos.x', py: 'pos.y', pz: 'pos.z',
@@ -27,14 +37,21 @@ const aliases: Record<string, string> = {
   r: 'color.r', g: 'color.g', b: 'color.b', a: 'color.a',
 }
 
-export function parseEmitter(input: CommandInput, warnings: Set<string>): EmitterCommand {
-  const name = input.name()
-  const command: EmitterCommand = {
+function defaults(name: string): EmitterCommand {
+  return {
     kind: 'emitter', name, origin: [0, 0, 0], sample: { kind: 'count', count: 1 }, look: {}, dryrun: false,
     life: 80, rate: 8, interval: 1, maximum: 4096, from: 0, until: Infinity, mode: 'standard',
     follow: false, strand: 0, edgePairs: false,
     lets: new Map(), variables: new Map(), updates: new Map(), birth: new Map(), motion: new Map(),
+    groups: new Set(), state: new Map(), change: new Map(),
   }
+}
+
+export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: EmitterCommand, name = input.name()): EmitterCommand {
+  const command: EmitterCommand = base ? { ...base, name, dryrun: false, action: undefined, look: { ...base.look },
+    lets: new Map(base.lets), variables: new Map(base.variables), updates: new Map(base.updates),
+    birth: new Map(base.birth), motion: new Map(base.motion), state: new Map(base.state),
+    groups: new Set(base.groups), change: new Map(base.change) } : defaults(name)
   const seen = new Set<string>()
   const once = (key: string) => {
     if (seen.has(key)) input.fail('issue.duplicate', { label: key })
@@ -42,12 +59,18 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>): Emitte
   }
   while (!input.done && input.peek() !== 'dryrun') {
     const field = input.choice(sections)
-    if (!['let', 'update', 'spawn', 'move', 'both', 'with'].includes(field)) once(field)
+    if (!['let', 'update', 'spawn', 'move', 'both', 'with', 'without'].includes(field)) once(field)
     const offset = input.last
     switch (field) {
       case 'at': {
-        if (input.peek() === 'emitter' || input.peek().startsWith('@')) input.fail('issue.worldCommand', { token: field }, offset, 'unsupported')
-        command.origin = input.position()
+        if (input.peek().startsWith('@')) input.fail('issue.worldCommand', { token: field }, offset, 'unsupported')
+        if (input.take('emitter')) {
+          command.parent = input.name()
+          command.origin = [0, 0, 0]
+        } else {
+          command.parent = undefined
+          command.origin = input.position()
+        }
         if (input.take('offset')) {
           const offset = input.vector('offset')
           command.origin = command.origin.map((v, i) => v + offset[i]) as Vec3
@@ -79,7 +102,15 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>): Emitte
       case 'filter':
       case 'kill':
       case 'orbit': command[field] = readFormula(input); break
-      case 'look': command.look = readLook(input, warnings, 'emitter'); break
+      case 'look': {
+        const look = readLook(input, warnings, 'emitter')
+        if (look.color || look.colorFormula) {
+          delete command.look.color
+          delete command.look.colorFormula
+        }
+        command.look = { ...command.look, ...look }
+        break
+      }
       case 'life':
         command.life = input.integer('life', -1, 1000000)
         if (command.life === 0) input.fail('issue.option', { label: field })
@@ -107,19 +138,64 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>): Emitte
         }
         break
       case 'subemit':
-        if (!input.take('off')) input.fail('issue.worldCommand', { token: field }, offset, 'unsupported')
+        if (input.take('off')) command.subemit = undefined
+        else {
+          input.expect('count')
+          const count = input.integer('count', 1, 1024)
+          const lifetime = input.take('life') ? input.integer('life', 1, 1000000) : 12
+          const speed = input.take('speed') ? input.number('speed', 0, 64) : .12
+          const scale = input.take('scale') ? input.number('scale', .001, 64) : .6
+          command.subemit = { count, lifetime, speed, scale }
+        }
         break
-      case 'with':
-        if (input.take('variable')) {
+      case 'with': {
+        const kind = input.choice(['variable', 'state', 'group', 'select', 'change', 'environment', 'probe', 'on'] as const)
+        if (kind === 'variable' || kind === 'state') {
           const key = input.name()
           once(key)
-          command.variables.set(key, input.number(key))
-        } else input.fail('issue.worldCommand', { token: 'with ' + input.peek() }, offset, 'unsupported')
+          if (kind === 'state') command.state.set(key, input.number(key))
+          else command.variables.set(key, input.number(key))
+        } else if (kind === 'group') {
+          const group = input.name()
+          once('group.' + group)
+          command.groups.add(group)
+        } else if (kind === 'select') {
+          once(kind)
+          command.select = readFormula(input)
+        } else if (kind === 'change') {
+          const field = outputName(input.value('arg.output'))
+          once('change.' + field)
+          command.change.set(field, readFormula(input))
+        } else input.fail('issue.worldCommand', { token: 'with ' + kind }, offset, 'unsupported')
         break
+      }
       case 'strand':
         command.strand = input.take('all') ? -1 : input.integer(field, 0, MAX_PARTICLES)
         command.edgePairs = input.take('edge_pairs')
         break
+      case 'without': {
+        if (!base) input.fail('issue.option', { label: field })
+        const path = input.value('arg.name')
+        once('without ' + path)
+        const fallback = defaults(name)
+        if (path.startsWith('look.')) delete command.look[path.slice(5) as keyof Look]
+        else if (path === 'at') { command.origin = fallback.origin; command.parent = undefined }
+        else if (path === 'max') command.maximum = fallback.maximum
+        else if (path === 'window') { command.from = 0; command.until = Infinity }
+        else if (path === 'look') command.look = {}
+        else if (path === 'sample') command.sample = fallback.sample
+        else if (path === 'spawn') command.birth.clear()
+        else if (path === 'move') command.motion.clear()
+        else if (path === 'group') command.groups.clear()
+        else if (path === 'change') command.change.clear()
+        else if (path === 'update') command.updates.clear()
+        else if (path.startsWith('update.')) command.updates.delete(path.slice(7))
+        else if (path === 'filter' || path === 'kill' || path === 'orbit' || path === 'subemit' || path === 'select') command[path] = undefined
+        else if (path === 'rate' || path === 'interval' || path === 'life' || path === 'strand') command[path] = fallback[path]
+        else if (path === 'follow') command.follow = false
+        else input.fail('issue.option', { label: path })
+        break
+      }
       case 'start':
       case 'burst': {
         command.action = field
@@ -131,31 +207,61 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>): Emitte
     }
   }
   for (const key of command.updates.keys()) if (!command.variables.has(key)) input.fail('issue.variable', { token: key })
+  for (const field of [...command.birth.keys(), ...command.motion.keys(), ...command.change.keys()]) {
+    if (!outputs.test(field) && !command.state.has(field)) input.fail('issue.output', { token: field })
+  }
+  if (command.subemit && (command.strand || command.mode !== 'standard')) input.fail('issue.option', { label: 'subemit' })
   const { sample: { count } } = command
-  command.rate = command.rate === -1 ? count : command.rate
-  command.maximum = command.maximum === -1 ? count : command.maximum
-  command.strand = command.strand === -1 ? count : command.strand
-  if (command.strand && (command.strand < 2 || count % command.strand || command.edgePairs && (command.strand < 4 || command.strand % 2))) {
+  const strand = command.strand < 0 ? count : command.strand
+  if (command.sample.kind !== 'asset' && strand && (strand < 2 || count % strand || command.edgePairs && (strand < 4 || strand % 2))) {
     input.fail('issue.option', { label: 'strand' })
   }
   command.dryrun ||= input.finish()
   return command
 
   function setOutput(phase: 'spawn' | 'move' | 'both', raw: string) {
-    const field = Object.hasOwn(aliases, raw) ? aliases[raw] : raw.replace(/^position\./, 'pos.')
-    if (!outputs.test(field)) input.fail('issue.output', { token: raw })
+    const field = outputName(raw)
     const formula = readFormula(input)
     const phases = phase === 'spawn' ? [command.birth] : phase === 'move' ? [command.motion] : [command.birth, command.motion]
     for (const set of phases) {
-      if ([...set.keys()].some(key => key === field || key.startsWith(field + '.') || field.startsWith(key + '.'))) {
+      const stage = set === command.birth ? 'spawn' : 'move'
+      const key = stage + '.' + field
+      if ([...seen].some(other => other === key || other.startsWith(key + '.') || key.startsWith(other + '.') && other.startsWith(stage + '.'))) {
         input.fail('issue.duplicate', { label: field })
+      }
+      seen.add(key)
+      for (const old of set.keys()) {
+        if (old !== field && (old.startsWith(field + '.') || field.startsWith(old + '.'))) set.delete(old)
       }
       set.set(field, formula)
     }
   }
 }
 
+function outputName(raw: string) {
+  return Object.hasOwn(aliases, raw) ? aliases[raw] : raw.replace(/^position\./, 'pos.')
+}
+
+export function readParticleOperation(input: CommandInput, op: ParticleOperation['op']): ParticleOperation {
+  const group = input.take('group')
+  const name = input.name()
+  let rules: Map<string, Formula> | undefined
+  if (op === 'motion' && !input.take('reset')) {
+    rules = new Map()
+    if (!input.take('none')) {
+      do {
+        input.expect('set')
+        const field = outputName(input.value('arg.output'))
+        if (rules.has(field)) input.fail('issue.duplicate', { label: field })
+        rules.set(field, readFormula(input))
+      } while (input.peek() === 'set')
+    }
+  }
+  return { op, name, group, rules, where: input.take('where') ? readFormula(input) : undefined }
+}
+
 function readSample(input: CommandInput, warnings: Set<string>): Sample {
+  const start = input.skip()
   const kind = input.choice(['count', 'range', 'grid', 'text', 'curve', 'pointset', 'mesh', 'image'])
   const offset = input.last
   switch (kind) {
@@ -201,6 +307,13 @@ function readSample(input: CommandInput, warnings: Set<string>): Sample {
       const duration = input.take('duration') ? input.integer('duration', 1, 1000000) : 80
       return { kind, count, formula, duration, live, gap }
     }
-    default: return input.fail('issue.worldCommand', { token: kind }, offset, 'unsupported')
+    case 'pointset':
+    case 'mesh':
+    case 'image': {
+      input.cursor = start
+      input.spans.pop()
+      const target = readPointTarget(input, false)
+      return { kind: 'asset', target, count: kind === 'mesh' && target.kind === 'mesh' ? target.count ?? 256 : 1 }
+    }
   }
 }

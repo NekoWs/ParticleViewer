@@ -31,9 +31,11 @@ export class CommandInput {
   cursor = 0
   last = 0
   readonly source: string
+  substitutions: Readonly<Record<string, string>>
 
-  constructor(source: string) {
+  constructor(source: string, substitutions: Readonly<Record<string, string>> = {}) {
     this.source = source
+    this.substitutions = substitutions
   }
 
   skip() {
@@ -116,7 +118,7 @@ export class CommandInput {
       this.cursor++
     }
     if (kind) this.mark(from, this.cursor, quoted && kind === 'value' ? 'string' : kind)
-    return { value, from, to: this.cursor, offsets }
+    return { value: substitute(value, this.substitutions), from, to: this.cursor, offsets }
   }
 
   value(label: string, kind: SyntaxKind = 'value') {
@@ -175,4 +177,9 @@ export class CommandInput {
     if (!this.done) this.fail('issue.unexpected', { token: this.peek() || this.source[this.cursor] }, this.cursor)
     return dryrun
   }
+}
+
+export function substitute(text: string, parameters: Readonly<Record<string, string>>) {
+  return text.replace(/\{([A-Za-z0-9_.:-]+)\}/g, (raw, key: string) =>
+    Object.hasOwn(parameters, key) ? parameters[key] : raw)
 }

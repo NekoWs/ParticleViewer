@@ -27,7 +27,9 @@ export class ParticleAssets {
   private packs = 0
   private revision = 0
 
-  constructor(private changed: () => void) {}
+  private changed: () => void
+
+  constructor(changed: () => void) { this.changed = changed }
 
   get catalog() {
     const entries = new Map<string, number>()

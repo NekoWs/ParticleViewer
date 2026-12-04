@@ -1,6 +1,6 @@
 import { color, drawingVariables, ease, readLook, type Look, type RGBA } from './appearance.ts'
-import { readFormula, type Formula } from './formula.ts'
-import { decimal, MAX_PARTICLES, MAX_TICK, type CommandInput, type Vec3 } from './input.ts'
+import { colorFormula, compileFormula, formulaTokens, readFormula, type Formula } from './formula.ts'
+import { decimal, CommandInput, CommandIssue, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
 import { readExpression, type ExpressionProgram } from './expression.ts'
 import { readMorph, type MorphOptions } from './morph.ts'
 
@@ -29,6 +29,10 @@ export type Action =
   | (Timed & { type: 'expression'; local: boolean; evaluate: ExpressionProgram; offset: number })
   | (Timed & { type: 'morph'; options: MorphOptions })
   | (Timed & { type: 'variable'; name: string; mode: 'set' | 'live' | 'ease'; value: number | Formula; offset: number })
+  | (Timed & { type: 'delay' })
+  | (Timed & { type: 'repeat'; times: number; body: string; offset: number })
+  | (Timed & { type: 'if'; condition: Formula; yes: Action[]; no: Action[]; offset: number })
+  | (Timed & { type: 'call'; name: string; arguments: Record<string, string>; offset: number })
 export interface DrawCommand {
   kind: 'draw'
   figures: Figure[]
@@ -58,11 +62,16 @@ export function parseDraw(input: CommandInput, quick: boolean, warnings: Set<str
   const shape = input.choice(shapes)
   const name = input.take('as') ? input.name() : undefined
   const explicitPivot = input.take('group_pivot') ? input.position() : undefined
-  const figures = [readFigure(input, shape, quick, warnings)]
-  while (input.take('also')) figures.push(readFigure(input, input.choice(shapes), quick, warnings))
+  const figures = readFigures(input, quick, warnings, shape)
   const pivot = explicitPivot ?? (figures[0].atAnchor ? [0, 0, 0] : figures[0].origin)
   const actions = readActions(input)
   return { kind: 'draw', figures, pivot, actions, name, dryrun: input.finish() }
+}
+
+export function readFigures(input: CommandInput, quick: boolean, warnings: Set<string>, shape = input.choice(shapes)) {
+  const figures = [readFigure(input, shape, quick, warnings)]
+  while (input.take('also')) figures.push(readFigure(input, input.choice(shapes), quick, warnings))
+  return figures
 }
 
 function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings: Set<string>): Figure {
@@ -126,7 +135,11 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     hollow, edges, edgeGap, taper, thickness, velocity, force, forceTicks, atAnchor }
 }
 
-export function readActions(input: CommandInput): Action[] {
+const programTerminators = new Set(['then', 'end', 'else', 'dryrun'])
+export type ProgramTemplate = { parameters: Record<string, string>; body: string }
+
+export function readActions(input: CommandInput, depth = 0): Action[] {
+  if (depth > 32) input.fail('issue.programLimit')
   const actions: Action[] = []
   let tick = 0
   while (input.take('then')) {
@@ -142,7 +155,8 @@ export function readActions(input: CommandInput): Action[] {
     const instant = { tick, duration: 0, ease: 'linear' }
     switch (type) {
       case 'delay':
-        tick += input.integer('arg.ticks', 0, MAX_ACTION_TICK)
+        actions.push({ ...instant, type, duration: input.integer('arg.ticks', 0, MAX_ACTION_TICK) })
+        tick += actions.at(-1)!.duration
         if (tick > MAX_ACTION_TICK) input.fail('issue.timeLimit')
         break
       case 'pivot':
@@ -227,6 +241,36 @@ export function readActions(input: CommandInput): Action[] {
         actions.push({ ...(mode === 'ease' ? timed() : instant), type, name, mode, value, offset })
         break
       }
+      case 'repeat': {
+        const times = input.integer('repeat', 1, 256)
+        const from = input.skip()
+        const before = input.substitutions
+        input.substitutions = { ...before, r: '0' }
+        try { readActions(input, depth + 1) } finally { input.substitutions = before }
+        const body = input.source.slice(from, input.skip())
+        input.expect('end')
+        actions.push({ ...instant, type, times, body, offset })
+        break
+      }
+      case 'if': {
+        const condition = readCondition(input)
+        const yes = readActions(input, depth + 1)
+        const no = input.take('else') ? readActions(input, depth + 1) : []
+        input.expect('end')
+        actions.push({ ...instant, type, condition, yes, no, offset })
+        break
+      }
+      case 'call': {
+        const name = input.name()
+        const args = Object.create(null) as Record<string, string>
+        while (!input.done && !programTerminators.has(input.peek())) {
+          const key = input.name()
+          if (Object.hasOwn(args, key)) input.fail('issue.duplicate', { label: key })
+          args[key] = input.value('arg.scalar')
+        }
+        actions.push({ ...instant, type, name, arguments: args, offset })
+        break
+      }
       case 'stop_continuous': actions.push({ ...instant, type }); break
       case 'destroy_after':
       case 'retire': {
@@ -239,4 +283,78 @@ export function readActions(input: CommandInput): Action[] {
     }
   }
   return actions
+}
+
+function readCondition(input: CommandInput) {
+  const from = input.skip()
+  if (input.source[from] === '"') return readFormula(input)
+  const offsets: number[] = []
+  let value = ''
+  while (!input.done && !programTerminators.has(input.peek())) {
+    const token = input.read('arg.formula', null)
+    if (value) { offsets.push(token.from - 1); value += ' ' }
+    for (let i = 0; i < token.value.length; i++) offsets.push(token.offsets[i] ?? token.from)
+    value += token.value
+  }
+  if (!value) input.expectMore('arg.formula')
+  offsets.push(input.skip())
+  const tokens = formulaTokens(value)
+  colorFormula(input, { value, offsets, from, to: offsets.at(-1)! }, tokens)
+  return compileFormula(value, undefined, i => offsets[i] ?? from, tokens)
+}
+
+export function expandActions(actions: Action[], members: number, templates: ReadonlyMap<string, ProgramTemplate> = new Map()) {
+  let tick = 0
+  let count = 0
+  const output: Action[] = []
+  walk(actions, Object.create(null) as Record<string, string>, 0)
+  return output
+
+  function readBody(body: string, parameters: Record<string, string>, offset: number) {
+    const reader = new CommandInput(body, parameters)
+    try {
+      const actions = readActions(reader)
+      reader.finish()
+      return actions
+    } catch (error) {
+      if (error instanceof CommandIssue) throw new CommandIssue(error.key, offset, error.args, error.kind)
+      throw error
+    }
+  }
+
+  function walk(nodes: Action[], parameters: Record<string, string>, depth: number) {
+    for (const action of nodes) {
+      if (++count > 4096) throw new CommandIssue('issue.programLimit', 'offset' in action ? action.offset : 0)
+      switch (action.type) {
+        case 'repeat':
+          for (let i = 0; i < action.times; i++) {
+            const values = { ...parameters, r: String(i) }
+            walk(readBody(action.body, values, action.offset), values, depth)
+          }
+          break
+        case 'if': {
+          const vars = Object.fromEntries(Object.entries(parameters).map(([key, value]) => [key, Number(value)]))
+          const pass = action.condition({ ...vars, n: members })
+          if (typeof pass !== 'boolean' && !Number.isFinite(pass)) throw new CommandIssue('issue.formulaResult', action.offset, { label: 'arg.boolean' })
+          walk(pass ? action.yes : action.no, parameters, depth)
+          break
+        }
+        case 'call': {
+          const template = templates.get(action.name)
+          if (!template) throw new CommandIssue('issue.localName', action.offset, { name: action.name })
+          if (depth >= 4) throw new CommandIssue('issue.programLimit', action.offset)
+          for (const name of Object.keys(action.arguments)) {
+            if (!Object.hasOwn(template.parameters, name)) throw new CommandIssue('issue.localName', action.offset, { name })
+          }
+          const values = { ...parameters, ...template.parameters, ...action.arguments }
+          walk(readBody(template.body, values, action.offset), values, depth + 1)
+          break
+        }
+        default:
+          if (tick + action.duration > MAX_ACTION_TICK) throw new CommandIssue('issue.timeLimit', 'offset' in action ? action.offset : 0)
+          output.push({ ...action, tick })
+          if (action.type === 'delay') tick += action.duration
+      }
+    }
+  }
 }

@@ -1,17 +1,22 @@
 import { clamp01, curveAt, easeAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
-import type { Action, DrawCommand, Figure } from '../command/draw.ts'
+import { expandActions, type Action, type DrawCommand, type Figure, type ProgramTemplate } from '../command/draw.ts'
 import { evaluateFormula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_PARTICLES, MAX_TICK, type Vec3 } from '../command/input.ts'
 import type { PointResolver } from '../command/morph.ts'
-import { add, mixPosition, multiply, progress, sampleFigure, subtract, type SamplePoint } from './geometry.ts'
+import { add, beamOrientation, mixPosition, multiply, progress, sampleFigure, subtract, type SamplePoint } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
 import { makeMorph } from './morph.ts'
 
 type DrawPoint = SamplePoint & { born: number; color: RGBA }
 const zero: Vec3 = [0, 0, 0]
 
-export function drawing(command: DrawCommand, resolve?: PointResolver): Preview {
-  const figures = command.figures.map(figure => {
+export function drawing(command: DrawCommand, resolve?: PointResolver, templates?: ReadonlyMap<string, ProgramTemplate>): Preview {
+  const figures = command.figures.map(original => {
+    const delta = original.shape === 'beam' ? subtract(original.end, original.origin) : undefined
+    const figure: Figure = delta ? { ...original, look: {
+      ...original.look, style: original.taper && !original.look.texture ? 'line' : original.look.style,
+      billboard: false, spin: beamOrientation(delta), size: [Math.hypot(...delta), original.thickness ?? .1], relativeSize: false,
+    } } : original
     const points: DrawPoint[] = sampleFigure(figure, command.pivot, resolve).map((point, i, all) => {
       const born = i * figure.stagger + point.edge * figure.edgeGap
       if (born > MAX_TICK) throw new CommandIssue('issue.timeLimit', figure.offset)
@@ -28,33 +33,40 @@ export function drawing(command: DrawCommand, resolve?: PointResolver): Preview 
   })
   const count = figures.reduce((n, f) => n + f.points.length, 0)
   if (count > MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', figures.at(-1)!.figure.offset)
+  const actions = expandActions(command.actions, count, templates)
   const lastBirth = figures.reduce((n, f) => Math.max(n, f.points.at(-1)!.born), 0)
   const ready = lastBirth ? lastBirth + 1 : 0
-  if (command.actions.length && figures.some(({ figure, points }) => figure.life !== -1 && figure.life <= ready - points[0].born)) {
+  if (actions.length && figures.some(({ figure, points }) => figure.life !== -1 && figure.life <= ready - points[0].born)) {
     throw new CommandIssue('issue.groupLife', figures[0].figure.offset)
   }
-  const expression = command.actions.findLast(action => action.type === 'expression')
-  const variables = prepareVariables(command.actions)
+  const expression = actions.findLast(action => action.type === 'expression')
+  const invalid = expression && actions.slice(actions.indexOf(expression) + 1).find(action => action.type === 'morph')
+  if (invalid?.type === 'morph') throw new CommandIssue('issue.morphExpression', invalid.options.offset)
+  const variables = prepareVariables(actions)
   const morphs = new Map<number, ReturnType<typeof makeMorph>>()
   const groupMembers = figures.flatMap(({ figure, points }) => points.map(point => ({ figure, point })))
-  const times = [...new Map(command.actions.filter(action => action.type === 'morph').map(action => [action.tick, action])).values()]
+  const times = [...new Map(actions.filter(action => action.type === 'morph').map(action => [action.tick, action])).values()]
   for (const action of expression ? [] : times) {
     const earlier = morphs.size ? [...morphs.entries()].at(-1) : undefined
     const time = action.tick
-    const timeline = groupTimeline(command.actions, Math.max(-1, time - 1), command.pivot)
-    const atStart = groupTimeline(command.actions, time, command.pivot)
+    const timeline = groupTimeline(actions, Math.max(-1, time - 1), command.pivot)
+    const atStart = groupTimeline(actions, time, command.pivot)
     const previously = earlier?.[1].sample(Math.max(0, time - 1 - earlier[0]), timeline.anchor)
     const start = groupMembers.map(({ figure, point }, i) => {
       const prior = previously?.(i)
       const particle = animatePoint(figure, point, Math.max(0, time + ready - point.born))
-      return prior ?? { ...particle, position: transformed(particle.position, timeline.transforms) }
+      const [pitch, yaw] = figure.look.billboard === false ? figure.look.spin ?? [0, 0, 0] : [0, 0]
+      const size = figure.look.size?.[0] ? figure.look.size[0] * particle.scale / (figure.look.relativeSize ? 1 : .2) : particle.scale
+      return prior ?? { ...particle, pitch: action.options.pitch ? pitch : undefined,
+        yaw: action.options.yaw ? yaw : undefined, size: action.options.size ? size : undefined,
+        position: transformed(particle.position, timeline.transforms) }
     })
     morphs.set(time, makeMorph(action.options, start, atStart.anchor, resolve, command.pivot))
   }
-  const lastAction = command.actions.reduce((n, action) => Math.max(n, action.tick + (action.type === 'morph' ? morphs.get(action.tick)?.duration ?? action.duration : action.duration) +
+  const lastAction = actions.reduce((n, action) => Math.max(n, action.tick + (action.type === 'morph' ? morphs.get(action.tick)?.duration ?? action.duration : action.duration) +
     (action.type === 'pulse' && action.cycles > 0 ? action.period * 2 * action.cycles : 0)), 0)
   if (lastAction + ready > MAX_TICK) throw new CommandIssue('issue.timeLimit', figures[0].figure.offset)
-  const end = command.actions.filter(action => ['fade_out', 'destroy_after', 'retire'].includes(action.type))
+  const end = actions.filter(action => ['fade_out', 'destroy_after', 'retire'].includes(action.type))
     .reduce((n, action) => Math.min(n, ready + action.tick + action.duration), Infinity)
   const lifespan = Math.max(...figures.map(({ figure, points }) => figure.life < 0 ? Infinity : points.at(-1)!.born + Math.max(1, figure.life)))
   const capped = !Number.isFinite(Math.min(end, lifespan))
@@ -64,7 +76,7 @@ export function drawing(command: DrawCommand, resolve?: PointResolver): Preview 
   for (const morph of morphs.values()) bounds.push(...morph.bounds)
   if (expression) {
     for (const tick of [0, expression.tick + Math.min(expression.duration || 40, duration)]) {
-      const { anchor } = groupTimeline(command.actions, tick, command.pivot)
+      const { anchor } = groupTimeline(actions, tick, command.pivot)
       for (let i = 0; i < count; i += Math.max(1, Math.ceil(count / 128))) {
         const result = expression.evaluate({ ...variables(tick), i, n: count, t: Math.max(0, tick - expression.tick) * 50 })
         bounds.push(expression.local ? add(result.position, anchor) : result.position)
@@ -72,6 +84,7 @@ export function drawing(command: DrawCommand, resolve?: PointResolver): Preview 
     }
   }
   return {
+    textures: command.figures.flatMap(figure => figure.look.texture ? [figure.look.texture] : []),
     duration, anchor: command.pivot, bounds, warnings,
     frame(tick) {
       if (command.dryrun) return EMPTY_FRAME
@@ -79,7 +92,7 @@ export function drawing(command: DrawCommand, resolve?: PointResolver): Preview 
       const frame: Frame = { points: [], segments: [], count: 0 }
       const time = tick - ready
       const expressionTick = expression && expression.duration > 0 ? Math.min(time, expression.tick + expression.duration) : time
-      const timeline = groupTimeline(command.actions, expressionTick, command.pivot)
+      const timeline = groupTimeline(actions, expressionTick, command.pivot)
       const activeMorph = Array.from(morphs).findLast(([start]) => start <= time)
       const morph = activeMorph?.[1].sample(time - activeMorph[0], timeline.anchor)
       const scope = expression && time >= 0 ? variables(expressionTick) : undefined
@@ -110,18 +123,14 @@ export function drawing(command: DrawCommand, resolve?: PointResolver): Preview 
               sample.velocity = pose.velocity ?? sample.velocity
             }
             for (const recolor of timeline.recolors) sample.color = mixColor(sample.color, recolor.color, recolor.amount)
-            sample.scale = pose?.size ?? sample.scale * timeline.scale
+            sample.morphSize = pose?.size
+            sample.scale *= timeline.scale
           }
           sample.color[3] *= timeline.alpha
           active.push(sample)
         }
-        if (figure.shape === 'beam' && active.length === 2) {
-          frame.segments.push({ from: active[0], to: active[1], width: figure.thickness ?? .1, taper: figure.taper })
-          frame.count++
-        } else if (figure.shape !== 'beam') {
-          frame.points.push(...active)
-          frame.count += active.length
-        }
+        frame.points.push(...active)
+        frame.count += active.length
       }
       return frame
     },
@@ -136,8 +145,8 @@ function animatePoint(figure: Figure, point: DrawPoint, age: number): Point {
     clamp01(point.color[2] * curveAt(look.blue_curve, age)),
     clamp01(point.color[3] * curveAt(look.alpha_curve, age)) * (entrance?.mode !== 'grow' ? entranceMix : 1),
   ]
-  const taper = figure.taper ? .2 + .8 * Math.sin(Math.PI * point.u) : 1
-  const scale = taper * (look.scale ?? 1) * curveAt(look.size_curve, age) * (entrance?.mode !== 'fade' ? entranceMix : 1)
+  const taper = figure.taper && figure.shape !== 'beam' ? .25 + .75 * point.u : 1
+  const scale = taper * (look.size ? 1 : look.scale ?? 1) * curveAt(look.size_curve, age) * (entrance?.mode !== 'fade' ? entranceMix : 1)
   const active = figure.forceTicks < 0 ? age : Math.min(age, figure.forceTicks)
   const velocity = add(figure.velocity ?? zero, multiply(figure.force ?? zero, active))
   const position = add(point.pos, add(multiply(figure.velocity ?? zero, age),

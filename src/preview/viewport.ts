@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import type { Vec3 } from '../command/input.ts'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { Sprites } from './sprites.ts'
 import { Bloom } from './bloom.ts'
-import { EMPTY_FRAME, type Frame, type Preview, type Segment } from './model.ts'
+import { Transparency } from './transparency.ts'
+import { Strands } from './strands.ts'
+import { EMPTY_FRAME, type Frame, type Preview } from './model.ts'
 
 const gridVertex = `
   varying vec3 world;
@@ -39,21 +41,6 @@ const gridFragment = `
   }
 `
 
-function makeStrips(additive: boolean) {
-  const geometry = new THREE.BufferGeometry()
-  const position = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES * 18), 3).setUsage(THREE.DynamicDrawUsage)
-  const tint = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES * 24), 4).setUsage(THREE.DynamicDrawUsage)
-  geometry.setAttribute('position', position).setAttribute('color', tint).setDrawRange(0, 0)
-  const material = new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-  })
-  const object = new THREE.Mesh(geometry, material)
-  object.frustumCulled = false
-  object.renderOrder = additive ? 3 : 2
-  return { object, geometry, position, tint }
-}
-
 const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -64,7 +51,8 @@ export class Viewport {
   private controls: OrbitControls
   private sprites: Sprites
   private bloom: Bloom
-  private strips = [makeStrips(false), makeStrips(true)]
+  private transparency: Transparency
+  private strands: Strands
   private grid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     vertexShader: gridVertex, fragmentShader: gridFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { focus: { value: new THREE.Vector2() }, extent: { value: 36 }, opacity: { value: 1 } },
@@ -73,8 +61,9 @@ export class Viewport {
   private gridOpacity = 1
   private focus?: { center: THREE.Vector3; camera: THREE.Vector3 }
   private preview?: Preview
+  private shot?: Preview['camera']
+  private smoothing = 13
   private frame = EMPTY_FRAME
-  private changed = true
   private dirty = true
   private hasFramed = false
   private gridEnabled = true
@@ -84,7 +73,9 @@ export class Viewport {
     this.renderer.setClearColor(0x10131c, 0)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.sprites = new Sprites(this.scene, assets)
+    this.transparency = new Transparency(this.renderer)
+    this.sprites = new Sprites(this.scene, assets, this.transparency)
+    this.strands = new Strands(this.scene, assets, this.transparency)
     this.bloom = new Bloom(this.renderer)
     this.host.append(this.renderer.domElement)
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
@@ -100,7 +91,7 @@ export class Viewport {
     this.grid.rotation.x = -Math.PI / 2
     this.grid.renderOrder = 0
     this.grid.scale.setScalar(36)
-    this.scene.add(this.grid, ...this.strips.map(strip => strip.object))
+    this.scene.add(this.grid)
     new ResizeObserver(() => this.resize()).observe(host)
     this.resize()
   }
@@ -113,17 +104,36 @@ export class Viewport {
     this.renderer.setSize(width, height, false)
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2())
     this.bloom.resize(size.x, size.y)
+    this.transparency.resize(size.x, size.y)
     this.dirty = true
   }
 
   setPreview(preview: Preview | undefined, fit = false) {
     this.preview = preview
-    if (preview && (fit || !this.hasFramed)) this.fit(false, false)
+    const shot = preview?.camera
+    if (shot && JSON.stringify(shot) !== JSON.stringify(this.shot)) {
+      this.shot = shot
+      this.camera.fov = shot.fov
+      this.camera.updateProjectionMatrix()
+      this.smoothing = shot.smooth
+      const target = new THREE.Vector3(...shot.target)
+      const camera = new THREE.Vector3(...shot.position)
+      if (!shot.smooth || reducedMotion()) {
+        this.focus = undefined
+        this.camera.position.copy(camera)
+        this.controls.target.copy(target)
+        this.controls.update()
+      } else this.focus = { center: target, camera }
+      this.hasFramed = true
+      this.dirty = true
+    } else if (!shot && (this.shot || preview && (fit || !this.hasFramed))) {
+      this.shot = undefined
+      this.fit(false, false)
+    }
   }
 
   setFrame(frame: Frame) {
     this.frame = frame
-    this.changed = true
     this.dirty = true
   }
 
@@ -135,13 +145,17 @@ export class Viewport {
   fit(reset: boolean, includeFrame = true) {
     if (!this.preview) return
     const { bounds, anchor } = this.preview
+    this.camera.fov = 38
+    this.camera.updateProjectionMatrix()
+    this.smoothing = 13
     const box = new THREE.Box3()
     for (const point of bounds) box.expandByPoint(new THREE.Vector3(...point))
     if (includeFrame) {
       for (const { position } of this.frame.points) box.expandByPoint(new THREE.Vector3(...position))
-      for (const { from, to } of this.frame.segments) {
-        box.expandByPoint(new THREE.Vector3(...from.position))
-        box.expandByPoint(new THREE.Vector3(...to.position))
+      for (const segment of this.frame.segments) {
+        for (const point of [segment.from, segment.to, ...('edge' in segment ? segment.edge : [])]) {
+          box.expandByPoint(new THREE.Vector3(...point.position))
+        }
       }
     }
     if (box.isEmpty()) box.expandByPoint(new THREE.Vector3(...anchor))
@@ -166,7 +180,7 @@ export class Viewport {
   }
 
   render(delta: number) {
-    const fraction = reducedMotion() ? 1 : 1 - Math.exp(-Math.min(.05, delta) * 13)
+    const fraction = reducedMotion() ? 1 : 1 - Math.exp(-Math.min(.05, delta) * (this.smoothing || 13))
     if (this.focus) {
       this.controls.target.lerp(this.focus.center, fraction)
       this.camera.position.lerp(this.focus.camera, fraction)
@@ -189,53 +203,48 @@ export class Viewport {
     this.grid.material.uniforms.focus.value.set(this.controls.target.x, this.controls.target.z)
     this.camera.updateMatrixWorld()
     this.sprites.write(this.frame.points, this.camera)
-    if (this.frame.segments.length || this.changed) this.updateStrips(this.frame.segments)
+    this.strands.write(this.frame.segments, this.camera.position)
     this.updateAxis()
-    if (this.sprites.hasEmission) {
-      const grid = this.grid.visible
+    const grid = this.grid.visible
+    const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
+    const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission
+    if (compositeTransparency) {
       this.grid.visible = false
-      for (const { object } of this.strips) object.visible = false
+      this.transparency.collect(this.scene, this.camera, pass => {
+        this.sprites.orderIndependentPass(pass)
+        this.strands.draw(pass)
+      })
+      this.sprites.visibility(true)
+      this.strands.draw('normal')
+    }
+    if (compositeEmission) {
+      this.grid.visible = false
       this.sprites.emissionPass(true)
+      this.strands.draw('emission')
       this.bloom.collect(this.scene, this.camera)
       this.sprites.emissionPass(false)
-      this.grid.visible = grid
-      for (const { object } of this.strips) object.visible = true
+      this.strands.draw('normal')
     }
+    if (compositeTransparency) {
+      this.sprites.visibility(false)
+      this.strands.draw('hidden')
+    }
+    this.grid.visible = grid
     this.renderer.render(this.scene, this.camera)
-    if (this.sprites.hasEmission) this.bloom.composite()
-    this.changed = false
-    this.dirty = false
-  }
-
-  private updateStrips(segments: Segment[]) {
-    const indices = [0, 0]
-    const camera = this.camera.position
-    for (const segment of segments) {
-      const { from, to, width, taper } = segment
-      const layer = Number(Boolean(from.look.additive))
-      let i = indices[layer]
-      if (i >= MAX_PARTICLES * 6) continue
-      const { position, tint } = this.strips[layer]
-      const a = new THREE.Vector3(...from.position)
-      const b = new THREE.Vector3(...to.position)
-      const side = b.clone().sub(a).cross(camera.clone().sub(a)).normalize()
-      const w = width * .5
-      const start = taper ? .24 : 1
-      const corners = [a.clone().addScaledVector(side, w * start), a.clone().addScaledVector(side, -w * start),
-        b.clone().addScaledVector(side, w), b.clone().addScaledVector(side, -w)]
-      for (const vertex of [0, 1, 2, 2, 1, 3]) {
-        const point = corners[vertex]
-        const color = vertex < 2 ? from.color : to.color
-        position.setXYZ(i, point.x, point.y, point.z)
-        tint.setXYZW(i++, ...color)
-      }
-      indices[layer] = i
+    if (compositeTransparency) {
+      this.transparency.composite()
+      this.grid.visible = false
+      this.sprites.orderIndependentPass()
+      this.strands.draw('through')
+      this.renderer.autoClear = false
+      this.renderer.render(this.scene, this.camera)
+      this.renderer.autoClear = true
+      this.sprites.visibility(true)
+      this.strands.draw('normal')
+      this.grid.visible = grid
     }
-    this.strips.forEach(({ geometry, position, tint }, i) => {
-      geometry.setDrawRange(0, indices[i])
-      position.needsUpdate = true
-      tint.needsUpdate = true
-    })
+    if (compositeEmission) this.bloom.composite()
+    this.dirty = false
   }
 
   private updateAxis() {

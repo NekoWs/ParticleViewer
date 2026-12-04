@@ -11,29 +11,64 @@ export const subtract = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a
 export const multiply = (a: Vec3, n: number): Vec3 => [a[0] * n, a[1] * n, a[2] * n]
 export const mixPosition = (a: Vec3, b: Vec3, t: number): Vec3 => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
 export const progress = (index: number, count: number) => count > 1 ? index / (count - 1) : 0
+export const cross = ([x, y, z]: Vec3, [a, b, c]: Vec3): Vec3 => [y * c - z * b, z * a - x * c, x * b - y * a]
+export const normalized = (v: Vec3) => multiply(v, 1 / (Math.hypot(...v) || 1))
+
+export function beamOrientation(vector: Vec3): Vec3 {
+  const x = normalized(vector)
+  const z = normalized(cross(x, Math.abs(x[1]) > .999 ? [0, 0, 1] : [0, 1, 0]))
+  const y = cross(z, x)
+  const sb = Math.min(1, Math.max(-1, z[0]))
+  const locked = Math.abs(sb) > .9999
+  const pitch = locked ? Math.atan2(sb > 0 ? x[1] : -x[1], y[1]) : Math.atan2(-z[1], z[2])
+  const roll = locked ? 0 : Math.atan2(-y[0], x[0])
+  return [pitch * 180 / Math.PI, Math.asin(sb) * 180 / Math.PI, roll * 180 / Math.PI]
+}
 
 export function textPoints(text: string, height: number, count: number): Vec3[] {
-  if (!text.trim()) return []
+  if (!text.trim() || text.length > 512) return []
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return []
-  const lines = text.split('\n').slice(0, 48).map(line => line.slice(0, 256))
-  const font = 'bold 40px monospace'
+  const lines = text.split('\n')
+  const font = 'bold 64px Arial, "Microsoft YaHei", sans-serif'
   ctx.font = font
-  canvas.width = Math.min(4096, Math.ceil(Math.max(...lines.map(line => ctx.measureText(line).width))) + 4)
-  canvas.height = lines.length * 48
+  const fontMetrics = ctx.measureText('Hg')
+  const lineHeight = (fontMetrics.fontBoundingBoxAscent + fontMetrics.fontBoundingBoxDescent) || 74
+  const metrics = lines.map(line => ctx.measureText(line))
+  const width = Math.ceil(Math.max(...metrics.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight))) + 4
+  const rows = Math.ceil(lines.length * lineHeight) + 12
+  if (width > 4096 || rows > 4096 || width * rows > 1_048_576) return []
+  canvas.width = width
+  canvas.height = rows
   ctx.font = font
-  ctx.textBaseline = 'middle'
-  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
   ctx.fillStyle = '#fff'
-  lines.forEach((line, i) => ctx.fillText(line, canvas.width / 2, i * 48 + 24, canvas.width))
+  lines.forEach((line, i) => ctx.fillText(line, width / 2 + (metrics[i].actualBoundingBoxLeft - metrics[i].actualBoundingBoxRight) / 2,
+    i * lineHeight + (fontMetrics.fontBoundingBoxAscent || 60) + 2))
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
-  const locations: number[] = []
-  for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 127) locations.push(i >> 2)
-  const scale = height / 48
-  return Array.from({ length: Math.min(count, locations.length) }, (_, i) => {
-    const pixel = locations[Math.floor((i + .5) * locations.length / Math.min(count, locations.length))]
-    return [(pixel % canvas.width - canvas.width / 2) * scale, -Math.floor(pixel / canvas.width) * scale + height / 2, 0]
+  let minX = width, minY = rows, maxX = -1, maxY = -1
+  for (let y = 0; y < rows; y++) for (let x = 0; x < width; x++) {
+    if (pixels[(y * width + x) * 4 + 3] < 128) continue
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+  }
+  if (maxX < 0) return []
+  const ink: number[] = []
+  for (let top = minY; top <= maxY; top += 4) for (let left = minX; left <= maxX; left += 4) {
+    for (let y = top; y <= Math.min(top + 3, maxY); y++) for (let x = left; x <= Math.min(left + 3, maxX); x++) {
+      if (pixels[(y * width + x) * 4 + 3] >= 128) ink.push(y * width + x)
+    }
+  }
+  const sub = Math.max(1, Math.ceil(Math.sqrt(count / ink.length)))
+  const area = sub * sub
+  const scale = height / (maxY + 1 - minY)
+  return Array.from({ length: count }, (_, i) => {
+    const cell = Math.floor((i + .5) * ink.length * area / count)
+    const pixel = ink[Math.floor(cell / area)]
+    const local = cell % area
+    const x = pixel % width + (local % sub + .5) / sub
+    const y = Math.floor(pixel / width) + (Math.floor(local / sub) + .5) / sub
+    return [(x - (minX + maxX + 1) / 2) * scale, ((minY + maxY + 1) / 2 - y) * scale, 0]
   })
 }
 
@@ -68,8 +103,12 @@ export function sampleFigure(f: Figure, pivot: Vec3, resolve?: PointResolver): S
     case 'line':
     case 'beam': {
       const delta = subtract(f.end, start)
-      if (f.shape === 'beam' && Math.hypot(...delta) < 1e-6) throw new CommandIssue('issue.geometry', f.offset, { token: f.shape })
-      const count = p.count ?? 2
+      if (f.shape === 'beam') {
+        if (Math.hypot(...delta) < 1e-4) throw new CommandIssue('issue.geometry', f.offset, { token: f.shape })
+        place(multiply(delta, .5), .5)
+        break
+      }
+      const count = p.count
       for (let i = 0; i < count; i++) place(multiply(delta, progress(i, count)), progress(i, count))
       break
     }
@@ -77,7 +116,7 @@ export function sampleFigure(f: Figure, pivot: Vec3, resolve?: PointResolver): S
       for (let i = 0; i < p.count; i++) {
         const u = progress(i, p.count)
         const angle = tau * p.turns * u
-        place([p.radius * Math.cos(angle), p.height * u, p.radius * Math.sin(angle)], u)
+        place([p.radius * Math.cos(angle), p.height * (u - .5), p.radius * Math.sin(angle)], u)
       }
       break
     case 'circle': ring(p.radius, p.count); break

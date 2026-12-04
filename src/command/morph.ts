@@ -1,5 +1,6 @@
 import { readFormula, type Formula } from './formula.ts'
 import { MAX_PARTICLES, type CommandInput, type Vec3 } from './input.ts'
+import type { RGBA } from './appearance.ts'
 
 export type PointTarget =
   | { kind: 'formula'; count?: number; position: Formula }
@@ -19,7 +20,8 @@ export type MorphOptions = {
   allocation: 'nearest' | 'index' | 'angle'
   dynamic: boolean; keep_velocity: boolean; attributes?: boolean; space: 'world' | 'local'
 }
-export type PointResolver = (target: PointTarget, count: number) => Vec3[]
+export type PointCloud = Vec3[] & { metadata?: { u: number; color?: RGBA; normal?: Vec3; uv?: [number, number]; face?: number; area?: number }[] }
+export type PointResolver = (target: PointTarget, count: number) => PointCloud
 const slotVars = new Set(['i', 'n', 'u', 't'])
 const fields = ['yaw', 'pitch', 'size', 'control1', 'control2', 'ticks', 'stagger', 'loop', 'max_speed', 'max_accel',
   'converge', 'path', 'easing', 'wobble', 'allocation', 'dynamic', 'keep_velocity', 'attributes', 'space'] as const
@@ -47,7 +49,7 @@ export function readPointTarget(input: CommandInput, allowAll: boolean): PointTa
       }
       const spacing = input.take('pixel_spacing') ? input.number('pixel_spacing', Number.MIN_VALUE) : .05
       const alpha = input.take('alpha') ? input.number('alpha', 0, 1) : 0
-      const stride = input.take('stride') ? input.integer('stride', 1, MAX_PARTICLES) : 1
+      const stride = input.take('stride') ? input.integer('stride', 1, 256) : 1
       const plane = input.take('plane') ? input.choice(['xy', 'xz', 'yz'] as const) : 'xy'
       return { kind, resource, asset, spacing, alpha, stride, plane }
     }

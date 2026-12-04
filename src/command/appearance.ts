@@ -178,5 +178,6 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
   }
   if (!seen.size) input.want('arg.look')
   if (look.spin_space && !look.spin) input.fail('issue.option', { label: 'spin_space' })
+  if (look.trail) warnings.add('warning.trail')
   return look
 }

@@ -1,17 +1,27 @@
 import type { Look, RGBA } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
+import type { MessageArgs } from '../command/input.ts'
+import type { CameraShot } from '../command/local.ts'
 
 export type Point = {
   position: Vec3; color: RGBA; look: Look; scale: number; velocity?: Vec3
   yaw?: number; pitch?: number; age?: number; life?: number
+  morphSize?: number
 }
-export type Segment = { from: Point; to: Point; width: number; taper?: boolean }
+export type Segment = { from: Point; to: Point } & (
+  | { edge: [Point, Point]; range: [number, number] }
+  | { before?: Vec3; after?: Vec3 }
+)
 export type Frame = { points: Point[]; segments: Segment[]; count: number }
 export interface Preview {
   duration: number
   anchor: Vec3
   bounds: Vec3[]
   warnings: string[]
+  textures?: string[]
+  notes?: { key: string; args: MessageArgs }[]
+  camera?: CameraShot
+  reloadTextures?: boolean
   frame(tick: number): Frame
 }
 

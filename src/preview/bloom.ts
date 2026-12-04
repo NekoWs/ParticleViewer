@@ -5,6 +5,10 @@ const fragment = `
   uniform vec2 stepSize;
   varying vec2 coord;
   void main() {
+    if (stepSize == vec2(0.0)) {
+      gl_FragColor = vec4(texture2D(source, coord).rgb, 0.0);
+      return;
+    }
     vec3 rgb = texture2D(source, coord).rgb * 0.227027;
     rgb += (texture2D(source, coord - stepSize * 1.384615).rgb + texture2D(source, coord + stepSize * 1.384615).rgb) * 0.276216;
     rgb += (texture2D(source, coord - stepSize * 3.230769).rgb + texture2D(source, coord + stepSize * 3.230769).rgb) * 0.085270;
@@ -19,6 +23,7 @@ export class Bloom {
   private vertical: THREE.WebGLRenderTarget
   private scene = new THREE.Scene()
   private camera = new THREE.Camera()
+  private clearColor = new THREE.Color()
   private material = new THREE.ShaderMaterial({
     uniforms: { source: { value: null }, stepSize: { value: new THREE.Vector2() } },
     vertexShader: 'varying vec2 coord; void main() { coord = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -41,11 +46,15 @@ export class Bloom {
   }
 
   collect(scene: THREE.Scene, camera: THREE.Camera) {
+    const alpha = this.renderer.getClearAlpha()
+    this.renderer.getClearColor(this.clearColor)
+    this.renderer.setClearColor(0, 0)
     this.renderer.setRenderTarget(this.source)
     this.renderer.render(scene, camera)
-    this.draw(this.source, this.horizontal, 1 / this.source.width, 0)
+    this.draw(this.source, this.horizontal, 2 / this.source.width, 0)
     this.draw(this.horizontal, this.vertical, 0, 1 / this.horizontal.height)
     this.renderer.setRenderTarget(null)
+    this.renderer.setClearColor(this.clearColor, alpha)
   }
 
   composite() {
