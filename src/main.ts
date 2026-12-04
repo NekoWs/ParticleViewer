@@ -15,6 +15,7 @@ import { Viewport } from './preview/viewport.ts'
 import { makeEditor } from './ui/editor.ts'
 import { examples, type ExampleId } from './ui/examples.ts'
 import { exampleLibrary } from './ui/example-library.ts'
+import { lessonPanel } from './ui/lesson-panel.ts'
 import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
@@ -66,7 +67,7 @@ let autoStart = locationOptions.autoplay
 let previousTick = -1
 let previousTime = performance.now()
 let pendingSource: string | undefined
-let selected: ExampleId | undefined = examples[0].id
+let selected: ExampleId | undefined
 let issue: CommandIssue | undefined
 let lastReload = ''
 let playShown: boolean | undefined
@@ -110,6 +111,15 @@ if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, playe
 const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
 const sampleLibrary = exampleLibrary(get('example-control'), chooseExample)
+const education = lessonPanel(get('lesson-panel'), source => loadExample(source),
+  tick => {
+    player.seek(tick)
+    updateFrame()
+  }, () => {
+    player.seek(0)
+    player.toggle()
+    updateFrame()
+  })
 let formatter = new Intl.NumberFormat(language())
 const number = (value: number) => formatter.format(value)
 function write(id: string, value: string) {
@@ -117,7 +127,7 @@ function write(id: string, value: string) {
   if (element.textContent !== value) element.textContent = value
 }
 
-function refreshCommand(source: string, reset = false) {
+function refreshCommand(source: string, reset = false, cue?: number) {
   const parsed = parseCommand(source)
   issue = parsed.issue
   if (issue && isPendingCompletion(source, issue)) issue.kind = 'incomplete'
@@ -131,6 +141,7 @@ function refreshCommand(source: string, reset = false) {
         assets.reload()
       } else if (!model.reloadTextures) lastReload = ''
       player.replace(model.duration, reset)
+      if (cue !== undefined) player.seek(cue)
       if (autoStart && model.duration > 0) {
         player.toggle()
         autoStart = false
@@ -152,7 +163,7 @@ function refreshCommand(source: string, reset = false) {
       previousTick = -1
     }
   }
-  selected = examples.find(example => example.command === source)?.id
+  selected = examples.find(example => example.command === source || example.comparison === source)?.id
   editor.highlight(parsed.spans, issue, parsed.formulas)
   refreshReadouts()
   updateFrame()
@@ -163,6 +174,7 @@ function refreshReadouts() {
   if (diagnostic.textContent !== description) diagnostic.textContent = description
   diagnostic.parentElement!.dataset.open = String(Boolean(description))
   sampleLibrary.select(selected)
+  education.update(editor.source)
   get<HTMLButtonElement>('copy').disabled = !editor.source
   get<HTMLButtonElement>('clear').disabled = !editor.source
   shareButton.disabled = !editor.source.trim()
@@ -227,9 +239,17 @@ function toast(key: string) {
 function chooseExample(id: string) {
   const example = examples.find(example => example.id === id)
   if (!example) return
-  editor.replace(example.command, true)
+  education.show(example)
+  loadExample(example.command, example.poster)
+}
+
+function loadExample(source: string, poster?: number) {
+  const opening = poster !== undefined
+  if (editor.source !== source) editor.replace(source, opening)
+  else if (!opening) return
   pendingSource = undefined
-  refreshCommand(example.command, true)
+  refreshCommand(source, opening, poster ?? player.frame)
+  if (opening) viewport?.fit(false)
 }
 
 function refreshLocale() {
@@ -240,6 +260,7 @@ function refreshLocale() {
   docking?.refresh()
   editor.setLanguage(t('editor.label'), t('editor.placeholder'))
   library.refreshLocale()
+  education.refreshLocale()
   formulaView.refreshLocale()
   updateTextureState()
   if (toastKey) get('viewport-toast').textContent = t(toastKey)

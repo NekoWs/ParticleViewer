@@ -15,31 +15,60 @@ function preview(source: string) {
   return createPreview(parsed.command)
 }
 
-test('the 50 presets have unique IDs, localized labels and valid editor and chat commands', () => {
+test('the 50 lessons have a localized explanation and a runnable, visible comparison', () => {
   assert.equal(examples.length, 50)
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length)
   assert.ok(exampleGroups.every(group => group.entries.length === 10))
   const locales = ['en', 'zh-CN'].map(tag =>
     JSON.parse(readFileSync(new URL('../src/i18n/' + tag + '.json', import.meta.url), 'utf8')) as Record<string, string>)
   for (const example of examples) {
-    assert.ok(locales.every(locale => locale['examples.' + example.id]), example.id)
-    const parsed = parseCommand(example.command)
-    const copied = parseCommand(copyCommands(example.command))
-    assert.ok(parsed.command && !parsed.issue, example.id + ': ' + parsed.issue?.key)
-    assert.ok(copied.command && !copied.issue, example.id + ': copied ' + copied.issue?.key)
-    // Text sampling uses the browser's canvas and fonts.
-    if (parsed.command.kind === 'draw' && parsed.command.figures.some(figure => figure.shape === 'text')) continue
-    const model = createPreview(parsed.command)
-    assert.ok(example.poster < model.duration, example.id)
-    const poster = model.frame(example.poster)
-    assert.ok(poster.points.length || poster.segments.length || poster.trails?.length, example.id)
-    const copiedPoster = createPreview(copied.command).frame(example.poster)
-    assert.equal(copiedPoster.count, poster.count, example.id)
-    assert.deepEqual(copiedPoster.points.map(({ position, color }) => [position, color]),
-      poster.points.map(({ position, color }) => [position, color]), example.id)
-    model.frame(Math.floor(model.duration * .85))
+    const key = 'examples.' + example.id
+    assert.ok(locales.every(locale => locale[key] && locale[key + '.concept'] && locale[key + '.exercise']), example.id)
+    assert.equal(example.command.split(example.before).length, 2, example.id)
+    assert.notEqual(example.command, example.comparison, example.id)
+    const frames = [example.command, example.comparison].map(source => {
+      const parsed = parseCommand(source)
+      const copied = parseCommand(copyCommands(source))
+      assert.ok(parsed.command && !parsed.issue, example.id + ': ' + parsed.issue?.key)
+      assert.ok(copied.command && !copied.issue, example.id + ': copied ' + copied.issue?.key)
+      // Text sampling uses the browser's canvas and fonts.
+      if (parsed.command.kind === 'draw' && parsed.command.figures.some(figure => figure.shape === 'text')) return
+      const model = createPreview(parsed.command)
+      assert.ok(example.poster < model.duration, example.id)
+      const poster = model.frame(example.poster)
+      assert.ok(poster.points.length || poster.segments.length || poster.trails?.length, example.id)
+      const copiedPoster = createPreview(copied.command).frame(example.poster)
+      assert.equal(copiedPoster.count, poster.count, example.id)
+      assert.deepEqual(copiedPoster.points.map(({ position, color }) => [position, color]),
+        poster.points.map(({ position, color }) => [position, color]), example.id)
+      model.frame(Math.floor(model.duration * .85))
+      return poster
+    })
+    if (frames[0]) assert.notEqual(JSON.stringify(frames[0]), JSON.stringify(frames[1]), example.id)
   }
   assert.equal(chatCommand('pdraw draw text "A  B\nC"'), '/pdraw draw text "A  B\\nC"')
+})
+
+test('tutorial comparison frames demonstrate the claimed allocation, cadence and expiry', () => {
+  const atObservation = (id: typeof examples[number]['id']) => {
+    const item = examples.find(example => example.id === id)!
+    return [item.command, item.comparison].map(source => preview(source).frame(item.poster))
+  }
+  const [nearest, index] = atObservation('allocation-map')
+  const radius = (frame: typeof nearest) => Math.max(...frame.points.slice(0, 176)
+    .map(({ position: [x, y] }) => Math.hypot(x, y - 3)))
+  assert.ok(radius(nearest) > 2.2)
+  assert.ok(radius(index) < .1)
+
+  const [pulsed, continuous] = atObservation('emission-interval')
+  const heights = (frame: typeof pulsed) => new Set(frame.points.map(({ position }) => position[1])).size
+  assert.ok(heights(pulsed) < 7)
+  assert.ok(heights(continuous) > 40)
+
+  const [retained, removed] = atObservation('trail-afterlife')
+  assert.ok(retained.trails?.length)
+  assert.equal(removed.trails?.length ?? 0, 0)
+  assert.equal(retained.count, removed.count)
 })
 
 test('syntax spans follow the game categories, including escaped formula whitespace', () => {

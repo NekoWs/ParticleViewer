@@ -88,6 +88,28 @@ export function mountLayout(root: HTMLElement) {
               ${button('clear', 'clear', 'editor.clear')}
             </div>
           </div>
+          <section class="lesson-panel" id="lesson-panel" aria-labelledby="lesson-title" hidden>
+            <details open>
+              <summary><span id="lesson-title"></span></summary>
+              <div class="lesson-body">
+                <p id="lesson-concept"></p>
+                <div class="lesson-comparison" role="group" data-label="lesson.compare">
+                  <button type="button" class="lesson-version" id="lesson-original" aria-pressed="false">
+                    <span data-i18n="lesson.original"></span><code id="lesson-before"></code>
+                  </button>
+                  <button type="button" class="lesson-version" id="lesson-comparison" aria-pressed="false">
+                    <span data-i18n="lesson.comparison"></span><code id="lesson-after"></code>
+                  </button>
+                </div>
+                <p id="lesson-exercise"></p>
+                <div class="lesson-playback">
+                  <button type="button" id="lesson-observe"></button>
+                  <button type="button" id="lesson-replay"><i data-icon="play"></i><span data-i18n="lesson.replay"></span></button>
+                </div>
+              </div>
+            </details>
+            ${button('lesson-close', 'close', 'lesson.close')}
+          </section>
           <div class="command-input" id="editor"></div>
           <div class="diagnostics" id="diagnostics" aria-live="polite">
             <div class="diagnostic-content" id="diagnostic-content"></div>
