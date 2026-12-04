@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { suppressOrbitContextMenu } from './orbit-context-menu.ts'
 import type { Vec3 } from '../command/input.ts'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { Sprites } from './sprites.ts'
@@ -265,19 +266,4 @@ export class Viewport {
       text.style.transform = 'translate(' + (point.x * 25) + 'px,' + (-point.y * 25) + 'px)'
     })
   }
-}
-
-function suppressOrbitContextMenu(canvas: HTMLCanvasElement) {
-  const owner = canvas.ownerDocument
-  let sceneGesture = false
-  owner.addEventListener('mousedown', event => {
-    if (event.button === 2) sceneGesture = event.target === canvas
-  }, { capture: true })
-  owner.addEventListener('contextmenu', event => {
-    if (sceneGesture && event.button === 2) {
-      event.preventDefault()
-      sceneGesture = false
-    }
-  }, { capture: true })
-  owner.addEventListener('keydown', () => { sceneGesture = false }, { capture: true })
 }

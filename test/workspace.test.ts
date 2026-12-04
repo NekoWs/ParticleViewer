@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { dockDirection, dockLimits, dockTarget, floatingFraction, floatingPosition, resizeFloating } from '../src/ui/dock-layout.ts'
+import { suppressOrbitContextMenu } from '../src/preview/orbit-context-menu.ts'
 
 test('editor docking picks all four edges, with a neutral center and stable corners', () => {
   const area = { x: 20, y: 100, width: 800, height: 600 }
@@ -41,4 +42,27 @@ test('floating scene edges retain the opposite side and clamp size to the worksp
     { x: 180, y: 180, width: 630, height: 490 })
   assert.deepEqual(resizeFloating(panel, area, 'e', { x: -250, y: -300 }, minimum),
     { x: 180, y: 180, width: 240, height: 350 })
+})
+
+test('a scene right drag suppresses a menu at its release point while other context menus still open', () => {
+  const owner = new EventTarget()
+  const canvas = { ownerDocument: owner }
+  const editor = {}
+  suppressOrbitContextMenu(canvas as unknown as HTMLCanvasElement)
+  function dispatch(type: string, target: object, fields: Record<string, unknown> = { button: 2 }) {
+    const event = new Event(type, { cancelable: true })
+    Object.defineProperty(event, 'target', { value: target })
+    Object.assign(event, fields)
+    owner.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  dispatch('mousedown', canvas)
+  dispatch('keydown', editor, { key: 'Control' })
+  dispatch('mouseup', editor)
+  assert.equal(dispatch('contextmenu', editor), true)
+  dispatch('mousedown', editor)
+  assert.equal(dispatch('contextmenu', editor), false)
+  dispatch('mousedown', canvas)
+  dispatch('keydown', editor, { key: 'ContextMenu' })
+  assert.equal(dispatch('contextmenu', editor), false)
 })
