@@ -1,16 +1,16 @@
 import {
-  Aperture, BookOpen, Box, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Command,
-  Crosshair, Globe, Grid2X2, Maximize, Minimize, Mouse, Orbit, Pause, Play, RotateCcw, SkipBack,
-  SkipForward, Sparkles, Terminal, Trash2, Waves, X, Image, FolderOpen, createElement,
+  Aperture, BookOpen, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard,
+  Crosshair, Globe, Grid2X2, Maximize, Minimize, Orbit, Pause, Play, RotateCcw, SkipBack,
+  SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
 } from 'lucide'
 import { examples } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
 
 const icons = {
-  aperture: Aperture, docs: BookOpen, sphere: Box, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
-  fit: Crosshair, globe: Globe, grid: Grid2X2, maximize: Maximize, minimize: Minimize, mouse: Mouse, orbit: Orbit,
+  aperture: Aperture, docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
+  fit: Crosshair, globe: Globe, grid: Grid2X2, maximize: Maximize, minimize: Minimize, orbit: Orbit,
   play: Play, pause: Pause, reset: RotateCcw, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
-  clear: Trash2, waves: Waves, previousSecond: ChevronsLeft, nextSecond: ChevronsRight, command: Command,
+  clear: Trash2, previousSecond: ChevronsLeft, nextSecond: ChevronsRight,
   texture: Image, folder: FolderOpen, close: X,
 }
 type IconName = keyof typeof icons
@@ -21,14 +21,13 @@ const button = (id: string, drawing: IconName, key: string, className = 'icon-bu
   '><i data-icon="' + drawing + '"></i></button>'
 
 export function mountLayout(root: HTMLElement) {
-  const languageOptions = Object.entries(languages).map(([value, label]) => '<option value="' + value + '">' + label + '</option>').join('')
-  const exampleOptions = examples.map(({ id, icon: name }) => `
-    <button class="example" type="button" data-example="${id}" aria-pressed="false">
-      <span class="example-icon" data-example-icon="${id}"><i data-icon="${name}"></i></span>
-      <span class="example-text">
-        <span class="example-name" data-i18n="examples.${id}"></span>
-        <span class="example-description" data-i18n="examples.${id}Description"></span>
-      </span>
+  const languageOptions = Object.entries(languages).map(([value, label]) => `
+    <button class="language-option" type="button" data-language="${value}" role="option" aria-selected="false" tabindex="-1">
+      <span lang="${value}">${label}</span><i data-icon="check"></i>
+    </button>`).join('')
+  const exampleOptions = examples.map(({ id }) => `
+    <button class="example" type="button" data-example="${id}" data-label="examples.${id}" aria-pressed="false">
+      <canvas width="300" height="168" aria-hidden="true"></canvas>
       <i class="example-check" data-icon="check"></i>
     </button>
   `).join('')
@@ -44,11 +43,12 @@ export function mountLayout(root: HTMLElement) {
         <button class="docs-button texture-button" type="button" id="textures" data-tip="textures.title">
           <i data-icon="texture"></i><span data-i18n="textures.title"></span>
         </button>
-        <label class="language-control">
-          <i data-icon="globe"></i>
-          <select id="language" data-tip="header.language">${languageOptions}</select>
-          <i class="language-chevron" data-icon="down"></i>
-        </label>
+        <div class="language-control" id="language-control">
+          <button class="language-trigger" id="language" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="language-options">
+            <i data-icon="globe"></i><span id="language-value"></span><i class="language-chevron" data-icon="down"></i>
+          </button>
+          <div class="popup language-options" id="language-options" role="listbox" data-label="header.language" inert>${languageOptions}</div>
+        </div>
         <a class="docs-button" href="https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md" target="_blank" rel="noopener noreferrer" data-tip="header.docs">
           <i data-icon="docs"></i><span data-i18n="header.docs"></span>
         </a>
@@ -60,53 +60,38 @@ export function mountLayout(root: HTMLElement) {
           <div class="panel-heading">
             <div class="heading-label"><i data-icon="terminal"></i><h2 id="command-heading" data-i18n="editor.title"></h2></div>
             <div class="button-row">
+              <div class="example-control" id="example-control">
+                ${button('examples', 'sparkles', 'examples.title', 'icon-button', ' aria-expanded="false" aria-controls="examples-panel"')}
+                <div class="popup example-popover" id="examples-panel" role="group" data-label="examples.title" inert>
+                  <div class="example-list">${exampleOptions}</div>
+                </div>
+              </div>
               ${button('copy', 'copy', 'editor.copy')}
               ${button('clear', 'clear', 'editor.clear')}
             </div>
           </div>
           <div class="command-input" id="editor"></div>
-          <div class="editor-footer">
-            <span class="command-state" id="state"><i class="status-dot"></i><span id="state-text"></span></span>
-            <span class="editor-metric" id="characters"></span>
-          </div>
           <div class="diagnostics" id="diagnostics" aria-live="polite">
             <div class="diagnostic-content" id="diagnostic-content"></div>
           </div>
         </section>
-        <section class="panel example-panel" aria-labelledby="examples-heading">
-          <div class="panel-heading">
-            <div class="heading-label"><i data-icon="sparkles"></i><h2 id="examples-heading" data-i18n="examples.title"></h2></div>
-          </div>
-          <div class="example-list">${exampleOptions}</div>
-        </section>
       </aside>
-      <section class="panel preview-panel" id="preview-panel" aria-labelledby="preview-heading">
-        <div class="panel-heading viewport-toolbar">
-          <div class="heading-label">
-            <i data-icon="sphere"></i><h2 id="preview-heading" data-i18n="viewport.title"></h2>
-          </div>
-          <div class="button-row viewport-actions">
+      <section class="panel preview-panel" id="preview-panel" data-label="viewport.title">
+        <div class="viewport-stage">
+          <div class="canvas-host" id="viewport"></div>
+          <div class="button-row viewport-actions" role="group" data-label="viewport.controls">
             ${button('grid', 'grid', 'viewport.grid', 'icon-button', ' aria-pressed="true"')}
             ${button('fit', 'fit', 'viewport.fit')}
             ${button('reset-view', 'reset', 'viewport.reset')}
             <span class="toolbar-divider"></span>
             ${button('fullscreen', 'maximize', 'viewport.fullscreen')}
           </div>
-        </div>
-        <div class="viewport-stage">
-          <div class="canvas-host" id="viewport"></div>
           <div class="viewport-info">
             <div class="view-mode"><span class="camera-dot"></span><span data-i18n="viewport.perspective"></span></div>
             <div id="particle-count" class="particle-count"></div>
             <div id="texture-state" class="texture-state" role="status"></div>
           </div>
           <div class="viewport-empty" id="viewport-empty"><i data-icon="orbit"></i><span id="viewport-message"></span></div>
-          <div class="viewport-hints">
-            <i data-icon="mouse"></i>
-            <span data-i18n="viewport.orbit"></span><b></b>
-            <span data-i18n="viewport.zoom"></span><b></b>
-            <span data-i18n="viewport.pan"></span>
-          </div>
           <div class="axes" id="axes" aria-hidden="true">
             <div class="axis axis-x"><i></i><span>X</span></div>
             <div class="axis axis-y"><i></i><span>Y</span></div>

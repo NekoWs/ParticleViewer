@@ -2,15 +2,19 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './style.css'
 import { CommandIssue } from './command/input.ts'
+import { isPendingCompletion } from './command/completion.ts'
 import { ParticleAssets } from './assets/particle-assets.ts'
 import { pointAssets } from './assets/point-assets.ts'
 import { copyCommands, parseCommand } from './command/parse.ts'
-import { language, localize, setLanguage, t } from './i18n/locale.ts'
+import { language, localize, t } from './i18n/locale.ts'
+import { diagnosticText } from './i18n/diagnostics.ts'
 import { createPreview } from './preview/create-preview.ts'
 import { EMPTY_FRAME, TICKS_PER_SECOND, type Frame, type Preview } from './preview/model.ts'
 import { Viewport } from './preview/viewport.ts'
 import { makeEditor } from './ui/editor.ts'
 import { examples, type ExampleId } from './ui/examples.ts'
+import { exampleLibrary } from './ui/example-library.ts'
+import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
 import { textureLibrary } from './ui/textures.ts'
@@ -19,14 +23,11 @@ const root = document.querySelector<HTMLElement>('#app')!
 mountLayout(root)
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const slider = get<HTMLInputElement>('progress')
-const languagePicker = get<HTMLSelectElement>('language')
 const panel = get('preview-panel')
-const state = get('state')
 const diagnostic = get('diagnostic-content')
 const playButton = get<HTMLButtonElement>('play')
 const gridButton = get<HTMLButtonElement>('grid')
 const player = new Timeline()
-const exampleButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-example]')]
 const jumps = [
   { button: get<HTMLButtonElement>('previous-second'), by: -TICKS_PER_SECOND },
   { button: get<HTMLButtonElement>('previous-frame'), by: -1 },
@@ -51,8 +52,6 @@ let previousTime = performance.now()
 let pendingSource: string | undefined
 let selected: ExampleId | undefined = examples[0].id
 let issue: CommandIssue | undefined
-let warnings: string[] = []
-let presentingStale = false
 let lastReload = ''
 let playShown: boolean | undefined
 let toastKey = ''
@@ -62,6 +61,8 @@ const editor = makeEditor(get('editor'), examples[0].command, source => { pendin
   () => assets.catalog, frames => t('textures.frames', { count: frames }))
 const loadPoints = pointAssets(assets, () => { pendingSource = editor.source })
 const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
+const languages = languagePicker(get('language-control'), refreshLocale)
+const sampleLibrary = exampleLibrary(get('example-control'), chooseExample)
 let formatter = new Intl.NumberFormat(language())
 const number = (value: number) => formatter.format(value)
 function write(id: string, value: string) {
@@ -72,8 +73,7 @@ function write(id: string, value: string) {
 function refreshCommand(source: string, reset = false) {
   const parsed = parseCommand(source)
   issue = parsed.issue
-  warnings = parsed.warnings
-  presentingStale = false
+  if (issue && isPendingCompletion(source, issue)) issue.kind = 'incomplete'
   if (parsed.command) {
     try {
       const model = createPreview(parsed.command, loadPoints)
@@ -83,7 +83,6 @@ function refreshCommand(source: string, reset = false) {
         lastReload = source
         assets.reload()
       } else if (!model.reloadTextures) lastReload = ''
-      warnings = [...new Set([...warnings, ...model.warnings])]
       player.replace(model.duration, reset)
       viewport?.setPreview(model, reset)
       previousTick = -1
@@ -101,7 +100,6 @@ function refreshCommand(source: string, reset = false) {
       assets.setActive([])
       previousTick = -1
     }
-    presentingStale = Boolean(preview)
   }
   selected = examples.find(example => example.command === source)?.id
   editor.highlight(parsed.spans, issue)
@@ -110,23 +108,10 @@ function refreshCommand(source: string, reset = false) {
 }
 
 function refreshReadouts() {
-  state.dataset.state = issue?.kind ?? 'valid'
-  get('state-text').textContent = t('editor.' + (issue?.kind ?? 'valid'))
-  get('characters').textContent = t('editor.readout', { chars: number(editor.source.length) })
-  const lines = issue ? editor.source.slice(0, issue.offset).split('\n') : []
-  const parts: string[] = []
-  if (issue) {
-    parts.push(t(issue.key, issue.args))
-    if (issue.kind === 'error') parts.push(t('editor.lineColumn', { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 }))
-    if (presentingStale) parts.push(t('editor.stale'))
-  } else {
-    parts.push(...warnings.map(warning => t(warning)))
-    parts.push(...(preview?.notes?.map(note => t(note.key, note.args)) ?? []))
-  }
-  const description = parts.join(' · ')
+  const description = issue?.kind === 'error' ? diagnosticText(issue) : ''
   if (diagnostic.textContent !== description) diagnostic.textContent = description
   diagnostic.parentElement!.dataset.open = String(Boolean(description))
-  for (const button of exampleButtons) button.setAttribute('aria-pressed', String(button.dataset.example === selected))
+  sampleLibrary.select(selected)
   get<HTMLButtonElement>('copy').disabled = !editor.source
   get<HTMLButtonElement>('clear').disabled = !editor.source
   get('tick-rate').textContent = t('timeline.tickRate', { rate: TICKS_PER_SECOND })
@@ -167,9 +152,10 @@ function updateFrame() {
   write('frame-index', t('timeline.frame', { current: number(tick), total: number(player.duration) }))
   write('particle-count', t('viewport.particleCount', { count: number(frame.count) }))
   const empty = get('viewport-empty')
-  empty.dataset.visible = String(!viewport || frame.count === 0 && !frame.trails?.length)
+  const unavailable = issue?.kind === 'unsupported' ? issue : undefined
+  empty.dataset.visible = String(!viewport || Boolean(unavailable) || frame.count === 0 && !frame.trails?.length)
   const message = !viewport ? 'viewport.webgl' : preview ? 'viewport.none' : 'viewport.empty'
-  write('viewport-message', t(message))
+  write('viewport-message', viewport && unavailable ? diagnosticText(unavailable) : t(message))
   playButton.disabled = disabled
   if (playShown !== player.playing) {
     playShown = player.playing
@@ -195,7 +181,7 @@ function toast(key: string) {
 function chooseExample(id: string) {
   const example = examples.find(example => example.id === id)
   if (!example) return
-  editor.replace(example.command)
+  editor.replace(example.command, true)
   pendingSource = undefined
   refreshCommand(example.command, true)
 }
@@ -204,7 +190,7 @@ function refreshLocale() {
   formatter = new Intl.NumberFormat(language())
   localize(root)
   document.title = t('app.title')
-  languagePicker.value = language()
+  languages.refresh()
   editor.setLanguage(t('editor.label'), t('editor.placeholder'))
   library.refreshLocale()
   updateTextureState()
@@ -221,8 +207,6 @@ function updateTextureState() {
     ? t('textures.missing', { name: missing.join(', ') }) : ''
 }
 
-for (const button of exampleButtons) button.addEventListener('click', () => chooseExample(button.dataset.example!))
-languagePicker.addEventListener('change', () => { setLanguage(languagePicker.value); refreshLocale() })
 get('clear').addEventListener('click', () => editor.replace('', true))
 get('copy').addEventListener('click', async () => {
   try {
