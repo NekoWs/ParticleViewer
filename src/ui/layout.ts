@@ -1,12 +1,12 @@
 import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard,
-  Crosshair, Globe, Grid2X2, Grip, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
+  Crosshair, Globe, Grid2X2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
 } from 'lucide'
 import { examples } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
-import { dockEdges } from './dock-layout.ts'
+import { dockEdges, resizeEdges } from './dock-layout.ts'
 
 const icons = {
   aperture: Aperture, docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
@@ -14,7 +14,7 @@ const icons = {
   play: Play, pause: Pause, reset: RotateCcw, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
   clear: Trash2, previousSecond: ChevronsLeft, nextSecond: ChevronsRight,
   texture: Image, folder: FolderOpen, close: X,
-  dock: PanelsTopLeft, float: PictureInPicture2, grip: Grip,
+  dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
   chart: ChartSpline,
 }
@@ -85,11 +85,12 @@ export function mountLayout(root: HTMLElement) {
           </div>
         </section>
       </aside>
+      <div class="editor-splitter" id="editor-splitter" role="separator" tabindex="0" data-label="dock.resizeEditor" aria-controls="editor"></div>
       <section class="panel preview-panel" id="preview-panel" data-label="viewport.title">
         <div class="viewport-stage">
           <div class="canvas-host" id="viewport"></div>
+          <div class="floating-title-zone" id="move-preview" role="group" tabindex="0" data-label="dock.movePreview"></div>
           <div class="button-row viewport-actions" role="group" data-label="viewport.controls">
-            ${button('move-preview', 'grip', 'dock.movePreview')}
             ${button('grid', 'grid', 'viewport.grid', 'icon-button', ' aria-pressed="true"')}
             ${button('fit', 'fit', 'viewport.fit')}
             ${button('reset-view', 'reset', 'viewport.reset')}
@@ -129,6 +130,7 @@ export function mountLayout(root: HTMLElement) {
           </div>
           <div class="timeline-footer"><span id="frame-index"></span><span id="tick-rate"></span></div>
         </div>
+        ${resizeEdges.map(edge => `<div class="floating-resize" data-resize="${edge}" aria-hidden="true"></div>`).join('')}
       </section>
       <div class="dock-guide" id="dock-guide" aria-hidden="true">
         <div class="dock-outline"></div>

@@ -40,6 +40,7 @@
   "dock.floatPreview": "Float scene",
   "dock.attachPreview": "Return scene to workspace",
   "dock.movePreview": "Drag or use arrow keys to move the scene",
+  "dock.resizeEditor": "Resize command editor",
   "formula.title": "Formula curves",
   "formula.close": "Close formula curves",
   "formula.horizontal": "X axis",

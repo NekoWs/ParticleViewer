@@ -1,9 +1,14 @@
 import { t } from '../i18n/locale.ts'
-import { dockEdges, dockTarget, floatingFraction, floatingPosition, type DockEdge, type Position } from './dock-layout.ts'
+import {
+  clamp, dockDirection, dockEdges, dockLimits, dockTarget, floatingFraction, floatingPosition,
+  resizeFloating, sideDock, type DockEdge, type Position, type ResizeEdge, type Size,
+} from './dock-layout.ts'
 import { icon } from './layout.ts'
 
 const storageKey = 'particle-viewer.workspace'
 const defaultPosition = { x: .96, y: .94 }
+type Split = 'column' | 'row'
+type WorkspaceState = { dock: DockEdge; floating: boolean; position: Position; split?: Partial<Record<Split, number>>; window?: Partial<Size> }
 
 export function dockWorkspace(workspace: HTMLElement) {
   const scene = workspace.querySelector<HTMLElement>('#preview-panel')!
@@ -12,16 +17,20 @@ export function dockWorkspace(workspace: HTMLElement) {
   const trigger = workspace.querySelector<HTMLButtonElement>('#dock-editor')!
   const menu = workspace.querySelector<HTMLElement>('#dock-choices')!
   const floatButton = scene.querySelector<HTMLButtonElement>('#float-preview')!
-  const moveHandle = scene.querySelector<HTMLButtonElement>('#move-preview')!
+  const moveHandle = scene.querySelector<HTMLElement>('#move-preview')!
+  const splitter = workspace.querySelector<HTMLElement>('#editor-splitter')!
+  const sidebar = workspace.querySelector<HTMLElement>('.sidebar')!
   const choices = [...menu.querySelectorAll<HTMLButtonElement>('[data-edge]')]
   const narrow = matchMedia('(max-width: 720px)')
   let saved = readState()
   let dock = saved?.dock ?? (narrow.matches ? 'top' : 'left')
   let floating = saved?.floating ?? false
   let position = saved?.position ?? defaultPosition
+  let split = saved?.split ?? {}
+  let windowSize = saved?.window ?? {}
 
   function save() {
-    saved = { dock, floating, position }
+    saved = { dock, floating, position, split, window: windowSize }
     try { localStorage.setItem(storageKey, JSON.stringify(saved)) } catch { /* Embedded storage can be disabled. */ }
   }
 
@@ -34,6 +43,8 @@ export function dockWorkspace(workspace: HTMLElement) {
     floatButton.replaceChildren(icon(floating ? 'dock' : 'float'))
     floatButton.title = t(floatButton.dataset.tip)
     floatButton.setAttribute('aria-label', floatButton.title)
+    paintSplit()
+    paintFloatingSize()
     place()
   }
 
@@ -44,6 +55,40 @@ export function dockWorkspace(workspace: HTMLElement) {
   }
 
   function size() { return { width: scene.offsetWidth, height: scene.offsetHeight } }
+
+  function splitBounds(axis: Split) {
+    const horizontal = axis === 'column'
+    const bounds = area()
+    const gap = Number.parseFloat(getComputedStyle(workspace).getPropertyValue('--split-gap'))
+    const available = Math.max(1, (horizontal ? bounds.width : bounds.height) - gap)
+    return { available, ...dockLimits(available, horizontal) }
+  }
+
+  function splitSize(axis: Split) { return axis === 'column' ? sidebar.offsetWidth : sidebar.offsetHeight }
+
+  function paintSplit(next = split) {
+    for (const axis of ['column', 'row'] as const) {
+      const { available, min, max } = splitBounds(axis)
+      const property = '--editor-custom-' + axis
+      if (next[axis] === undefined) workspace.style.removeProperty(property)
+      else workspace.style.setProperty(property, clamp(next[axis] * available, min, max) + 'px')
+    }
+    const axis = sideDock(dock) ? 'column' : 'row'
+    const { min, max } = splitBounds(axis)
+    splitter.setAttribute('aria-orientation', axis === 'column' ? 'vertical' : 'horizontal')
+    splitter.setAttribute('aria-valuemin', String(Math.round(min)))
+    splitter.setAttribute('aria-valuemax', String(Math.round(max)))
+    splitter.setAttribute('aria-valuenow', String(Math.round(clamp(splitSize(axis), min, max))))
+  }
+
+  function paintFloatingSize(next = windowSize) {
+    for (const dimension of ['width', 'height'] as const) {
+      const property = '--float-' + dimension
+      const value = next[dimension]
+      if (value === undefined) scene.style.removeProperty(property)
+      else scene.style.setProperty(property, value + 'px')
+    }
+  }
 
   function place(next = position) {
     if (!floating || document.fullscreenElement === scene) return
@@ -110,12 +155,80 @@ export function dockWorkspace(workspace: HTMLElement) {
     }
   })
 
+  pointerDrag(splitter, (_, start) => {
+    const axis = sideDock(dock) ? 'column' : 'row'
+    const coordinate = axis === 'column' ? 'x' : 'y'
+    const initial = splitSize(axis)
+    const sign = dockDirection(dock)
+    let next = split
+    return {
+      move(point) {
+        const { available, min, max } = splitBounds(axis)
+        const pixels = clamp(initial + sign * (point[coordinate] - start[coordinate]), min, max)
+        next = { ...split, [axis]: pixels / available }
+        splitter.dataset.active = ''
+        paintSplit(next)
+      },
+      end(commit) {
+        delete splitter.dataset.active
+        if (commit) { split = next; save() }
+        paintSplit()
+      },
+    }
+  })
+
+  splitter.addEventListener('keydown', event => {
+    const axis = sideDock(dock) ? 'column' : 'row'
+    const arrows = axis === 'column' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+    const index = arrows.indexOf(event.key)
+    if (index < 0 && event.key !== 'Home' && event.key !== 'End') return
+    event.preventDefault()
+    const { available, min, max } = splitBounds(axis)
+    const step = (event.shiftKey ? 32 : 8) * dockDirection(dock)
+    const pixels = event.key === 'Home' ? min : event.key === 'End' ? max :
+      clamp(splitSize(axis) + (index ? step : -step), min, max)
+    split = { ...split, [axis]: pixels / available }
+    paintSplit()
+    save()
+  })
+
   floatButton.addEventListener('click', () => {
     if (document.fullscreenElement === scene) void document.exitFullscreen().catch(() => {})
     floating = !floating
     save()
     paint()
   })
+
+  for (const handle of scene.querySelectorAll<HTMLElement>('[data-resize]')) {
+    pointerDrag(handle, (_, start) => {
+      if (!floating || document.fullscreenElement === scene) return
+      const edge = handle.dataset.resize as ResizeEdge
+      const panel = size()
+      const bounds = area()
+      const base = { ...floatingPosition(bounds, panel, position), ...panel }
+      const minimum = { width: Math.min(240, panel.width), height: Math.min(265, panel.height) }
+      let next = position
+      let dimensions = windowSize
+      return {
+        move(point) {
+          workspace.dataset.movingScene = 'true'
+          const rect = resizeFloating(base, bounds, edge, { x: point.x - start.x, y: point.y - start.y }, minimum)
+          dimensions = { ...windowSize }
+          if (rect.width !== panel.width) dimensions.width = rect.width
+          if (rect.height !== panel.height) dimensions.height = rect.height
+          next = floatingFraction(bounds, rect, rect)
+          paintFloatingSize(dimensions)
+          place(next)
+        },
+        end(commit) {
+          delete workspace.dataset.movingScene
+          if (commit) { windowSize = dimensions; position = next; save() }
+          paintFloatingSize()
+          place()
+        },
+      }
+    })
+  }
 
   pointerDrag(moveHandle, (_, start) => {
     if (!floating || document.fullscreenElement === scene) return
@@ -148,7 +261,10 @@ export function dockWorkspace(workspace: HTMLElement) {
     save()
   })
 
-  new ResizeObserver(() => { if (!workspace.dataset.movingScene) place() }).observe(workspace)
+  new ResizeObserver(() => {
+    if (!splitter.hasAttribute('data-active')) paintSplit()
+    if (!workspace.dataset.movingScene) place()
+  }).observe(workspace)
   document.addEventListener('fullscreenchange', () => place())
   narrow.addEventListener('change', () => { if (!saved) { dock = narrow.matches ? 'top' : 'left'; paint() } })
   paint()
@@ -192,10 +308,15 @@ function pointerDrag(handle: HTMLElement, setup: (event: PointerEvent, start: Po
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && gesture) finish(false) })
 }
 
-function readState(): { dock: DockEdge; floating: boolean; position: Position } | undefined {
+function readState(): WorkspaceState | undefined {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
     if (stored && dockEdges.includes(stored.dock) && typeof stored.floating === 'boolean' &&
-      Number.isFinite(stored.position?.x) && Number.isFinite(stored.position?.y)) return stored
+      Number.isFinite(stored.position?.x) && Number.isFinite(stored.position?.y)) {
+      const { dock, floating, position } = stored
+      const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+      return { dock, floating, position, split: { column: finite(stored.split?.column), row: finite(stored.split?.row) },
+        window: { width: finite(stored.window?.width), height: finite(stored.window?.height) } }
+    }
   } catch { /* Invalid or blocked storage. */ }
 }

@@ -40,6 +40,7 @@
   "dock.floatPreview": "浮动场景",
   "dock.attachPreview": "将场景还原到工作区",
   "dock.movePreview": "拖动场景，或用方向键移动",
+  "dock.resizeEditor": "调整编辑器大小",
   "formula.title": "公式曲线",
   "formula.close": "关闭公式曲线",
   "formula.horizontal": "横轴",

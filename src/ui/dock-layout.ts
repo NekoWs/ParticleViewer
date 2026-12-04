@@ -1,8 +1,32 @@
 export const dockEdges = ['top', 'right', 'bottom', 'left'] as const
 export type DockEdge = typeof dockEdges[number]
 export type Position = { x: number; y: number }
-type Size = { width: number; height: number }
-type Rectangle = Position & Size
+export type Size = { width: number; height: number }
+export type Rectangle = Position & Size
+export const resizeEdges = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const
+export type ResizeEdge = typeof resizeEdges[number]
+export const sideDock = (edge: DockEdge) => edge === 'left' || edge === 'right'
+export const dockDirection = (edge: DockEdge) => edge === 'left' || edge === 'top' ? 1 : -1
+
+export function dockLimits(available: number, horizontal: boolean) {
+  const min = Math.min(horizontal ? 190 : 130, available * .42)
+  return { min, max: Math.max(min, available - Math.min(horizontal ? 260 : 295, available * .54)) }
+}
+
+export function resizeFloating(rect: Rectangle, area: Rectangle, edge: ResizeEdge, delta: Position, minimum: Size): Rectangle {
+  let { x, y, width, height } = rect
+  if (edge.includes('w')) {
+    x = clamp(x + delta.x, area.x, rect.x + rect.width - minimum.width)
+    width += rect.x - x
+  }
+  if (edge.includes('e')) width = clamp(width + delta.x, minimum.width, area.x + area.width - x)
+  if (edge.includes('n')) {
+    y = clamp(y + delta.y, area.y, rect.y + rect.height - minimum.height)
+    height += rect.y - y
+  }
+  if (edge.includes('s')) height = clamp(height + delta.y, minimum.height, area.y + area.height - y)
+  return { x, y, width, height }
+}
 
 export function dockTarget(point: Position, area: Rectangle, previous?: DockEdge): DockEdge | undefined {
   const x = (point.x - area.x) / area.width
@@ -25,4 +49,5 @@ export function floatingFraction(area: Rectangle, panel: Size, point: Position) 
     y: unit((point.y - area.y) / Math.max(1, area.height - panel.height)) }
 }
 
-const unit = (value: number) => Math.min(1, Math.max(0, value))
+export const clamp = (value: number, min: number, max: number) => Math.min(Math.max(min, max), Math.max(min, value))
+const unit = (value: number) => clamp(value, 0, 1)
