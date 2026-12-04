@@ -2,7 +2,7 @@ import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
   Crosshair, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
-  SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
+  SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, Ellipsis, createElement,
 } from 'lucide'
 import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
@@ -16,7 +16,7 @@ const icons = {
   texture: Image, folder: FolderOpen, close: X,
   dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
-  chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette, link: Link2,
+  chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette, link: Link2, more: Ellipsis,
 }
 type IconName = keyof typeof icons
 
@@ -52,7 +52,7 @@ export function mountLayout(root: HTMLElement) {
         <span class="brand-divider"></span>
         <span class="brand-context" data-i18n="app.context"></span>
       </div>
-      <div class="header-actions">
+      <div class="header-actions" id="site-actions">
         <button class="docs-button texture-button" type="button" id="textures" data-tip="textures.title">
           <i data-icon="texture"></i><span data-i18n="textures.title"></span>
         </button>
@@ -122,6 +122,7 @@ export function mountLayout(root: HTMLElement) {
         <div class="viewport-stage">
           <div class="canvas-host" id="viewport"></div>
           <div class="floating-title-zone" id="move-preview" role="group" tabindex="0" data-label="dock.movePreview"></div>
+          ${button('phone-tools', 'more', 'header.tools', 'icon-button phone-tools-trigger', ' aria-haspopup="dialog" aria-controls="phone-tools-sheet" aria-expanded="false"')}
           <div class="button-row viewport-actions" role="group" data-label="viewport.controls">
             ${button('grid', 'grid', 'viewport.grid', 'icon-button', ' aria-pressed="true"')}
             ${button('fit', 'fit', 'viewport.fit')}
@@ -165,6 +166,15 @@ export function mountLayout(root: HTMLElement) {
         ${dockEdges.map(edge => `<span data-edge="${edge}"><i data-icon="${edge}"></i><span data-i18n="dock.${edge}"></span></span>`).join('')}
       </div>
     </div>
+    <dialog class="panel phone-sheet examples-sheet" id="examples-sheet" data-label="examples.title">
+      ${button('examples-close', 'close', 'examples.close', 'icon-button examples-close')}
+    </dialog>
+    <dialog class="panel phone-sheet tools-sheet" id="phone-tools-sheet" aria-labelledby="phone-tools-title">
+      <div class="panel-heading">
+        <h2 id="phone-tools-title" data-i18n="header.tools"></h2>
+        ${button('phone-tools-close', 'close', 'header.closeTools')}
+      </div>
+    </dialog>
     <dialog class="panel share-dialog" id="share-dialog" aria-labelledby="share-title">
       <div class="panel-heading">
         <div class="heading-label"><i data-icon="link"></i><h2 id="share-title" data-i18n="share.title"></h2></div>

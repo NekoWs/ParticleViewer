@@ -5,6 +5,103 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
+.phone-tools-trigger { display: none; }
+#app[data-compact-controls=true]:not([data-preview-only=true]) { grid-template-rows: minmax(0, 1fr); }
+#app[data-compact-controls=true] .top-bar { display: none; }
+#app[data-compact-controls=true]:not([data-preview-only=true]) .workspace {
+  --workspace-pad-top: max(8px, var(--safe-top));
+}
+#app[data-compact-controls=true]:not([data-preview-only=true]) .preview-panel:not(:fullscreen, [data-expanded]) .phone-tools-trigger {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  color: var(--text);
+  background: #191c26e8;
+  border-color: #353949;
+  border-radius: 8px;
+}
+#app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions {
+  max-width: calc(100% - 66px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+#app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-info { top: 63px; left: 11px; }
+
+body:has(.phone-sheet[open]) { overflow: hidden; }
+.phone-sheet[open] {
+  position: fixed;
+  inset: auto 0;
+  top: calc(var(--visual-offset, 0px) + var(--visual-height, 100dvh));
+  width: min(680px, calc(100% - var(--safe-left) - var(--safe-right)));
+  max-height: min(520px, calc(var(--visual-height, 100dvh) - max(12px, var(--safe-top))));
+  margin: 0 auto;
+  padding: 0 0 var(--safe-bottom);
+  transform: translateY(-100%);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px 14px 0 0;
+  color: var(--text);
+  background: var(--surface-raised);
+  overscroll-behavior: contain;
+  animation: phone-sheet-in var(--transition);
+}
+.phone-sheet::backdrop { background: #080a10a8; }
+@keyframes phone-sheet-in {
+  from { opacity: 0; transform: translateY(calc(-100% + 12px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-sheet[open] { animation: none; }
+}
+.examples-sheet .example-popover {
+  position: static;
+  z-index: auto;
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  transform: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.examples-sheet .example-tabs {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-right: 50px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.examples-sheet .example-tabs button { min-height: 38px; }
+.examples-sheet .example-scroll { flex: 1 1 auto; }
+.examples-sheet .examples-close {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  right: 5px;
+  width: 44px;
+  height: 44px;
+}
+.tools-sheet[open] { width: min(420px, calc(100% - var(--safe-left) - var(--safe-right))); }
+.tools-sheet .panel-heading { min-height: 48px; }
+.tools-sheet h2 { font-size: .9rem; font-weight: 650; }
+.tools-sheet .header-actions { display: grid; gap: 5px; overflow: auto; padding: 7px 10px 10px; }
+.tools-sheet :is(.docs-button, .language-trigger) {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  padding-inline: 11px;
+}
+.tools-sheet :is(.docs-button span, #language-value) { display: inline; }
+.tools-sheet .language-options { position: static; margin-top: 4px; }
+.tools-sheet .language-options[inert] { display: none; }
+@media (min-width: 600px) {
+  .examples-sheet .example-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 @media (max-width: 900px), (pointer: coarse) {
   #app:not([data-preview-only=true]) {
     height: var(--visual-height, 100dvh);
@@ -37,11 +134,6 @@
 }
 
 @media (max-width: 599px) {
-  .top-bar { gap: 6px; }
-  .brand { gap: 6px; }
-  .brand-mark { width: 32px; height: 32px; border-radius: 8px; }
-  .brand-mark svg { width: 21px; height: 21px; }
-  .brand h1 { font-size: .99rem; }
   .editor-heading .heading-label > i { display: none; }
   .editor-heading .heading-label h2 { font-size: .86rem; }
   .texture-browser { grid-template-columns: minmax(0, 1fr); }
@@ -51,19 +143,6 @@
   .texture-preview-stage { height: clamp(96px, 18dvh, 164px); }
   .formula-source-heading { min-height: 39px; }
   .formula-body, .color-body { padding: 10px; }
-  .example-popover { width: min(420px, calc(100% - 12px)); right: 6px; }
-}
-
-@media (max-width: 390px) {
-  .language-trigger { min-width: 0; }
-  #language-value { display: none; }
-  .language-options { right: -40px; }
-}
-
-@media (max-width: 350px) {
-  .brand-mark { width: 28px; height: 28px; }
-  .brand h1 { font-size: .91rem; }
-  .top-bar { gap: 4px; }
 }
 
 @media (min-width: 600px) and (max-width: 900px) and (pointer: coarse) {
@@ -111,7 +190,7 @@
     max-width: calc(100% - max(8px, var(--safe-left)) - max(8px, var(--safe-right)));
     overscroll-behavior: contain;
   }
-  :root[data-keyboard] dialog.panel[open] {
+  :root[data-keyboard] dialog.panel[open]:not(.phone-sheet) {
     top: calc(var(--visual-offset, 0px) + max(8px, var(--safe-top)));
     bottom: auto; margin-block: 0;
   }

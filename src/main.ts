@@ -29,6 +29,7 @@ import { formulaInspector } from './ui/formula-inspector.ts'
 import { colorPicker } from './ui/color-picker.ts'
 import { trackVisualViewport } from './ui/visual-viewport.ts'
 import { touchActivation } from './ui/touch.ts'
+import { phoneTools } from './ui/phone-tools.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const locationOptions = previewLocation(window.location.search)
@@ -114,7 +115,8 @@ sharePreview(shareButton, get('share-dialog'), () => editor.source)
 if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
 const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
-const sampleLibrary = exampleLibrary(get('example-control'), chooseExample)
+const compact = phoneTools(root)
+const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, chooseExample)
 const education = lessonPanel(get('lesson-panel'), source => loadExample(source),
   tick => {
     player.seek(tick)

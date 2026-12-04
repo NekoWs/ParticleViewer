@@ -11,10 +11,12 @@ import { touchActivation } from './touch.ts'
 
 const byId = new Map(examples.map(example => [example.id, example]))
 
-export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId, touch: boolean) => void) {
+export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, compact: MediaQueryList,
+  choose: (id: ExampleId, touch: boolean) => void) {
   const trigger = control.querySelector<HTMLButtonElement>('#examples')!
   const panel = control.querySelector<HTMLElement>('#examples-panel')!
   const header = control.closest<HTMLElement>('.editor-heading')!
+  const workspace = control.closest<HTMLElement>('.workspace')!
   const scroll = panel.querySelector<HTMLElement>('.example-scroll')!
   const tabs = [...panel.querySelectorAll<HTMLButtonElement>('[role=tab]')]
   const panes = [...scroll.querySelectorAll<HTMLElement>('[role=tabpanel]')]
@@ -38,10 +40,12 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId, tou
   }, { root: scroll, rootMargin: '48px 0px' })
 
   function positionPanel() {
+    if (compact.matches) return
     const { above, below } = popupSpace(header)
-    const upward = below < 300 && above > below
+    const roomAbove = Math.min(above, header.getBoundingClientRect().top - workspace.getBoundingClientRect().top - 12)
+    const upward = below < 300 && roomAbove > below
     panel.dataset.above = String(upward)
-    panel.style.setProperty('--examples-space', Math.max(115, upward ? above : below) + 'px')
+    panel.style.setProperty('--examples-space', Math.max(0, upward ? roomAbove : below) + 'px')
   }
 
   function show(visible: boolean) {
@@ -51,9 +55,11 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId, tou
     trigger.setAttribute('aria-expanded', String(visible))
     panel.inert = !visible
     if (visible) {
-      positionPanel()
+      if (compact.matches) sheet.showModal()
+      else positionPanel()
       observeCards()
     } else {
+      if (sheet.open) sheet.close()
       pinned = false
       observer.disconnect()
       restore()
@@ -120,9 +126,27 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId, tou
 
   function close(restoreFocus = false) {
     show(false)
-    if (restoreFocus) trigger.focus()
+    if (restoreFocus) trigger.focus({ preventScroll: true })
   }
 
+  function adapt() {
+    if (open) close(true)
+    if (compact.matches) {
+      trigger.setAttribute('aria-haspopup', 'dialog')
+      trigger.setAttribute('aria-controls', sheet.id)
+      sheet.append(panel)
+    } else {
+      trigger.removeAttribute('aria-haspopup')
+      trigger.setAttribute('aria-controls', panel.id)
+      control.append(panel)
+    }
+  }
+
+  sheet.querySelector('#examples-close')!.addEventListener('click', () => close(true))
+  sheet.addEventListener('click', event => { if (event.target === sheet) close(true) })
+  sheet.addEventListener('cancel', event => { event.preventDefault(); close(true) })
+  compact.addEventListener('change', adapt)
+  adapt()
   trigger.addEventListener('click', () => {
     if (pinned) { close(true); return }
     pinned = true
@@ -136,21 +160,21 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId, tou
     tabsCards[active][0]?.focus()
   })
   control.addEventListener('pointerenter', event => {
-    if (event.pointerType === 'mouse') show(true)
+    if (!compact.matches && event.pointerType === 'mouse') show(true)
   })
   control.addEventListener('pointerleave', event => {
-    if (event.pointerType === 'mouse' && !pinned) hide = window.setTimeout(() => {
+    if (!compact.matches && event.pointerType === 'mouse' && !pinned) hide = window.setTimeout(() => {
       if (!panel.contains(document.activeElement)) close()
     }, 150)
   })
   control.addEventListener('focusout', event => {
-    if (event.relatedTarget && !control.contains(event.relatedTarget as Node) && !control.matches(':hover')) close()
+    if (!compact.matches && event.relatedTarget && !control.contains(event.relatedTarget as Node) && !control.matches(':hover')) close()
   })
   control.addEventListener('keydown', event => {
     if (open && event.key === 'Escape') { event.preventDefault(); close(true) }
   })
   document.addEventListener('pointerdown', event => {
-    if (open && !control.contains(event.target as Node)) close()
+    if (!compact.matches && open && !control.contains(event.target as Node)) close()
   })
   window.addEventListener('resize', () => { if (open) positionPanel() })
   window.visualViewport?.addEventListener('resize', () => { if (open) positionPanel() })
@@ -174,7 +198,7 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId, tou
     card.addEventListener('blur', () => { if (playing === card && !card.matches(':hover')) restore() })
     card.addEventListener('click', event => {
       const touch = touchActivation(event)
-      close(touch)
+      close(touch || compact.matches)
       choose(cardId(card), touch)
     })
   }
