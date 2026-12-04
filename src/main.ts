@@ -1,1 +1,258 @@
-document.querySelector('#app')!.textContent = 'Particle Viewer'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/jetbrains-mono'
+import './style.css'
+import { CommandIssue } from './command/input.ts'
+import { parseCommand } from './command/parse.ts'
+import { language, localize, setLanguage, t } from './i18n/locale.ts'
+import { createPreview } from './preview/create-preview.ts'
+import { EMPTY_FRAME, TICKS_PER_SECOND, type Frame, type Preview } from './preview/model.ts'
+import { Viewport } from './preview/viewport.ts'
+import { makeEditor } from './ui/editor.ts'
+import { examples, type ExampleId } from './ui/examples.ts'
+import { icon, mountLayout } from './ui/layout.ts'
+import { Timeline, timecode } from './ui/timeline.ts'
+
+const root = document.querySelector<HTMLElement>('#app')!
+mountLayout(root)
+const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const slider = get<HTMLInputElement>('progress')
+const languagePicker = get<HTMLSelectElement>('language')
+const panel = get('preview-panel')
+const state = get('state')
+const diagnostic = get('diagnostic-content')
+const playButton = get<HTMLButtonElement>('play')
+const gridButton = get<HTMLButtonElement>('grid')
+const player = new Timeline()
+const exampleButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-example]')]
+const jumps = [
+  { button: get<HTMLButtonElement>('previous-second'), by: -TICKS_PER_SECOND },
+  { button: get<HTMLButtonElement>('previous-frame'), by: -1 },
+  { button: get<HTMLButtonElement>('next-frame'), by: 1 },
+  { button: get<HTMLButtonElement>('next-second'), by: TICKS_PER_SECOND },
+]
+
+let viewport: Viewport | undefined
+try {
+  viewport = new Viewport(get('viewport'), get('axes'))
+} catch (error) {
+  console.error(error)
+}
+let preview: Preview | undefined
+let frame = EMPTY_FRAME
+let previousTick = -1
+let previousTime = performance.now()
+let pendingSource: string | undefined
+let selected: ExampleId | undefined = examples[0].id
+let issue: CommandIssue | undefined
+let warnings: string[] = []
+let presentingStale = false
+let playShown: boolean | undefined
+let toastKey = ''
+let toastTimeout = 0
+let copiedTimeout = 0
+const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source })
+const number = (value: number) => new Intl.NumberFormat(language()).format(value)
+
+function refreshCommand(source: string, reset = false) {
+  const parsed = parseCommand(source)
+  issue = parsed.issue
+  warnings = parsed.warnings
+  presentingStale = false
+  if (parsed.command) {
+    try {
+      const model = createPreview(parsed.command)
+      preview = model
+      warnings = [...new Set([...warnings, ...model.warnings])]
+      player.replace(model.duration, reset)
+      viewport?.setPreview(model, reset)
+      previousTick = -1
+    } catch (error) {
+      issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', source.length)
+      if (!(error instanceof CommandIssue)) console.error(error)
+    }
+  }
+  if (issue) {
+    const clear = !source.trim() || issue.key === 'issue.animation'
+    if (clear) {
+      preview = undefined
+      player.replace(0, true)
+      viewport?.setPreview(undefined)
+      previousTick = -1
+    }
+    presentingStale = Boolean(preview)
+  }
+  selected = examples.find(example => example.command === source)?.id
+  editor.highlight(parsed.spans, issue)
+  refreshReadouts()
+  updateFrame()
+}
+
+function refreshReadouts() {
+  state.dataset.state = issue?.kind ?? 'valid'
+  get('state-text').textContent = t('editor.' + (issue?.kind ?? 'valid'))
+  get('characters').textContent = t('editor.readout', { chars: number(editor.source.length) })
+  const lines = issue ? editor.source.slice(0, issue.offset).split('\n') : []
+  const parts: string[] = []
+  if (issue) {
+    parts.push(t(issue.key, issue.args))
+    if (issue.kind === 'error') parts.push(t('editor.lineColumn', { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 }))
+    if (presentingStale) parts.push(t('editor.stale'))
+  } else parts.push(...warnings.map(warning => t(warning)))
+  const description = parts.join(' · ')
+  if (diagnostic.textContent !== description) diagnostic.textContent = description
+  diagnostic.parentElement!.dataset.open = String(Boolean(description))
+  for (const button of exampleButtons) button.setAttribute('aria-pressed', String(button.dataset.example === selected))
+  get<HTMLButtonElement>('copy').disabled = !editor.source
+  get<HTMLButtonElement>('clear').disabled = !editor.source
+  get('tick-rate').textContent = t('timeline.tickRate', { rate: TICKS_PER_SECOND })
+  get('endcode').textContent = timecode(player.duration)
+  slider.max = String(Math.max(1, player.duration))
+  const ruler = get('ruler')
+  ruler.replaceChildren(...Array.from({ length: 5 }, (_, i) => {
+    const entry = document.createElement('span')
+    const seconds = player.duration * i / (4 * TICKS_PER_SECOND)
+    entry.textContent = t('timeline.shortSeconds', { value: Math.round(seconds * 100) / 100 })
+    return entry
+  }))
+}
+
+function updateFrame() {
+  if (previousTick !== player.frame) {
+    previousTick = player.frame
+    try {
+      frame = preview?.frame(player.frame) ?? EMPTY_FRAME
+    } catch (error) {
+      issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', editor.source.length)
+      if (!(error instanceof CommandIssue)) console.error(error)
+      player.playing = false
+      editor.highlight(parseCommand(editor.source).spans, issue)
+      refreshReadouts()
+    }
+    viewport?.setFrame(frame)
+  }
+  const tick = Math.round(player.frame)
+  const disabled = !player.duration
+  const progress = disabled ? 0 : player.frame / player.duration
+  slider.disabled = disabled
+  slider.value = String(tick)
+  slider.style.setProperty('--progress', (progress * 100) + '%')
+  slider.setAttribute('aria-valuetext', t('timeline.seconds', { value: (tick / TICKS_PER_SECOND).toFixed(2) }))
+  const now = timecode(player.frame)
+  if (get('timecode').textContent !== now) get('timecode').textContent = now
+  get('frame-index').textContent = t('timeline.frame', { current: number(tick), total: number(player.duration) })
+  get('particle-count').textContent = t('viewport.particleCount', { count: number(frame.count) })
+  const empty = get('viewport-empty')
+  empty.dataset.visible = String(!viewport || frame.count === 0)
+  const message = !viewport ? 'viewport.webgl' : preview ? 'viewport.none' : 'viewport.empty'
+  get('viewport-message').textContent = t(message)
+  playButton.disabled = disabled
+  if (playShown !== player.playing) {
+    playShown = player.playing
+    playButton.replaceChildren(icon(player.playing ? 'pause' : 'play'))
+    playButton.dataset.tip = player.playing ? 'timeline.pause' : 'timeline.play'
+    playButton.title = t(playButton.dataset.tip)
+    playButton.setAttribute('aria-label', playButton.title)
+  }
+  for (const { button, by } of jumps) button.disabled = disabled || (by < 0 ? tick <= 0 : tick >= player.duration)
+}
+
+function toast(key: string) {
+  toastKey = key
+  get('viewport-toast').textContent = t(key)
+  get('viewport-toast').dataset.show = 'true'
+  clearTimeout(toastTimeout)
+  toastTimeout = window.setTimeout(() => {
+    toastKey = ''
+    get('viewport-toast').dataset.show = 'false'
+  }, 1800)
+}
+
+function chooseExample(id: string) {
+  const example = examples.find(example => example.id === id)
+  if (!example) return
+  editor.replace(example.command)
+  pendingSource = undefined
+  refreshCommand(example.command, true)
+}
+
+function refreshLocale() {
+  localize(root)
+  document.title = t('app.title')
+  languagePicker.value = language()
+  editor.setLanguage(t('editor.label'), t('editor.placeholder'))
+  if (toastKey) get('viewport-toast').textContent = t(toastKey)
+  refreshReadouts()
+  updateFrame()
+}
+
+for (const button of exampleButtons) button.addEventListener('click', () => chooseExample(button.dataset.example!))
+languagePicker.addEventListener('change', () => { setLanguage(languagePicker.value); refreshLocale() })
+get('clear').addEventListener('click', () => editor.replace('', true))
+get('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(editor.source)
+    const copyButton = get('copy')
+    copyButton.replaceChildren(icon('check'))
+    copyButton.dataset.tip = 'editor.copied'
+    localize(root)
+    clearTimeout(copiedTimeout)
+    copiedTimeout = window.setTimeout(() => {
+      copyButton.replaceChildren(icon('copy'))
+      copyButton.dataset.tip = 'editor.copy'
+      localize(root)
+    }, 1200)
+  } catch { toast('editor.copyError') }
+})
+gridButton.addEventListener('click', () => {
+  const enabled = gridButton.getAttribute('aria-pressed') !== 'true'
+  gridButton.setAttribute('aria-pressed', String(enabled))
+  viewport?.setGrid(enabled)
+})
+get('fit').addEventListener('click', () => viewport?.fit(false))
+get('reset-view').addEventListener('click', () => viewport?.fit(true))
+get('fullscreen').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await panel.requestFullscreen()
+  } catch { toast('viewport.fullscreenError') }
+})
+document.addEventListener('fullscreenchange', () => {
+  const full = document.fullscreenElement === panel
+  const control = get('fullscreen')
+  control.dataset.tip = full ? 'viewport.exitFullscreen' : 'viewport.fullscreen'
+  control.replaceChildren(icon(full ? 'minimize' : 'maximize'))
+  localize(root)
+})
+playButton.addEventListener('click', () => { player.toggle(); updateFrame() })
+slider.addEventListener('input', () => { player.seek(slider.valueAsNumber); updateFrame() })
+for (const { button, by } of jumps) button.addEventListener('click', () => { player.step(by); updateFrame() })
+document.addEventListener('keydown', event => {
+  const target = event.target as HTMLElement
+  if (target.closest('input, select, button, a, [contenteditable]') || event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.code === 'Space') player.toggle()
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    player.step((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? TICKS_PER_SECOND : 1))
+  } else return
+  event.preventDefault()
+  updateFrame()
+})
+
+function render(time: number) {
+  const dt = (time - previousTime) / 1000
+  previousTime = time
+  if (pendingSource !== undefined) {
+    const source = pendingSource
+    pendingSource = undefined
+    refreshCommand(source)
+  }
+  if (player.playing) {
+    player.advance(dt)
+    updateFrame()
+  }
+  viewport?.render(dt)
+  requestAnimationFrame(render)
+}
+
+refreshLocale()
+refreshCommand(editor.source, true)
+requestAnimationFrame(render)
