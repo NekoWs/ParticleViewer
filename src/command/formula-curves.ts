@@ -54,7 +54,7 @@ export function sampleFormula(formula: FormulaInspection, axis: string, start: n
         line.values[index] = value
         valid = true
       }
-      flatten(result, formula.assigned ? '' : 'value', collect)
+      flatten(result, formula.assigned ? '' : /^\s*color\s*\(/.test(formula.source) ? 'color' : 'value', collect)
       if (!valid) failures++
     } catch { failures++ }
   }

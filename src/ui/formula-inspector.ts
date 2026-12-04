@@ -50,7 +50,9 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       btn.setAttribute('aria-pressed', String(name === axis))
       btn.addEventListener('click', () => {
         axis = name
-        ;[start, end] = range(axis)
+        const [from, to] = range(axis)
+        start = from
+        end = to
         renderControls()
         axisList.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()
         recalculate(fixed[axis] ?? start)
@@ -170,7 +172,9 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       parameters = model.parameters
       fixed = Object.fromEntries(parameters.map(param => [param.name, param.value]))
       axis = axes[0]
-      ;[start, end] = range(axis)
+      const [from, to] = range(axis)
+      start = from
+      end = to
       code.textContent = formula.source
       settings.hidden = !formula.evaluate
       plotsNode.replaceChildren()
@@ -202,13 +206,18 @@ function input(title: string, value: number, options: Pick<FormulaParameter, 'mi
   if (options.min !== undefined) control.min = String(options.min)
   if (options.max !== undefined) control.max = String(options.max)
   control.value = String(value)
-  control.addEventListener('change', () => {
+  const update = (normalize: boolean) => {
     const parsed = control.valueAsNumber
-    if (!Number.isFinite(parsed)) { control.value = String(value); return }
-    value = Math.min(options.max ?? Infinity, Math.max(options.min ?? -Infinity, options.integer ? Math.round(parsed) : parsed))
-    control.value = String(value)
-    change(value)
-  })
+    if (!Number.isFinite(parsed)) {
+      if (normalize) control.value = String(value)
+      return
+    }
+    const next = Math.min(options.max ?? Infinity, Math.max(options.min ?? -Infinity, options.integer ? Math.round(parsed) : parsed))
+    if (normalize) control.value = String(next)
+    if (next !== value) { value = next; change(value) }
+  }
+  control.addEventListener('input', () => update(false))
+  control.addEventListener('change', () => update(true))
   label.append(heading, control)
   return label
 }
