@@ -158,15 +158,40 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   position: fixed;
   z-index: 31;
   inset: var(--visual-offset, 0px) 0 auto;
-  grid-template: 'editor' minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: 'scene' clamp(42px, calc(var(--visual-height, 100dvh) * .28), 120px)
+    'editor' minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 6px;
   height: var(--visual-height, 100dvh);
   min-height: 0;
   max-width: none;
   padding-block: 6px;
   background: var(--page);
 }
-:root[data-keyboard-editor] .workspace :is(.preview-panel, .editor-splitter, .lesson-panel) { display: none; }
+:root[data-keyboard-editor] #app .workspace .preview-panel {
+  position: relative;
+  inset: auto;
+  transform: none;
+  grid-template-rows: minmax(0, 1fr);
+  justify-self: end;
+  width: min(50%, 220px);
+  height: 100%;
+  pointer-events: none;
+}
+:root[data-keyboard-editor] #app .workspace :is(.editor-splitter, .lesson-panel, .viewport-actions, .viewport-info,
+  #phone-tools, .axes, .timeline, .floating-title-zone, .floating-resize) { display: none; }
+:root[data-keyboard-editor] .viewport-empty { padding: 4px; font-size: .69rem; }
+:root[data-keyboard-editor] .viewport-empty svg { display: none; }
 :root[data-keyboard-editor] .diagnostic-content { max-height: 5em; overflow: auto; }
+
+@media (min-width: 600px) {
+  :root[data-keyboard-editor] #app:not([data-preview-only=true]) .workspace {
+    grid-template: 'editor scene' minmax(0, 1fr) / minmax(0, 1fr) clamp(125px, 25vw, 250px);
+  }
+  :root[data-keyboard-editor] #app .workspace .preview-panel {
+    width: 100%;
+    height: min(155px, 100%);
+  }
+}
 
 @media (pointer: coarse) {
   button, a { touch-action: manipulation; }
