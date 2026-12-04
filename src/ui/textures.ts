@@ -3,6 +3,7 @@ import { normalizeRef, textureCandidates, textureFrameRect } from '../assets/tex
 import { t } from '../i18n/locale.ts'
 import { icon } from './layout.ts'
 import { touchActivation } from './touch.ts'
+import { closeDialog, openDialog } from './dialog-motion.ts'
 
 type Choice = ReturnType<typeof textureCandidates>[number]
 
@@ -167,12 +168,12 @@ export function textureLibrary(assets: ParticleAssets, changed: () => void, toas
   }
 
   document.getElementById('textures')!.addEventListener('click', event => {
-    dialog.showModal()
+    openDialog(dialog)
     render()
     if (!touchActivation(event)) search.focus()
   })
-  document.getElementById('texture-close')!.addEventListener('click', () => dialog.close())
-  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })
+  document.getElementById('texture-close')!.addEventListener('click', () => void closeDialog(dialog))
+  dialog.addEventListener('click', event => { if (event.target === dialog) void closeDialog(dialog) })
   dialog.addEventListener('close', () => { stop(); visibility?.disconnect() })
   search.addEventListener('input', render)
   copySelected.addEventListener('click', () => { if (selected) void copy(selected) })

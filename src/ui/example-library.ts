@@ -8,6 +8,7 @@ import { particleDimensions } from '../preview/sprites.ts'
 import { examples, type ExampleId } from './examples.ts'
 import { popupSpace } from './visual-viewport.ts'
 import { touchActivation } from './touch.ts'
+import { closeDialog, openDialog } from './dialog-motion.ts'
 
 const byId = new Map(examples.map(example => [example.id, example]))
 
@@ -48,21 +49,21 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
     panel.style.setProperty('--examples-space', Math.max(0, upward ? roomAbove : below) + 'px')
   }
 
-  function show(visible: boolean) {
+  function show(visible: boolean, immediate = false) {
     clearTimeout(hide)
     if (visible === open) return
     open = visible
     trigger.setAttribute('aria-expanded', String(visible))
     panel.inert = !visible
     if (visible) {
-      if (compact.matches) sheet.showModal()
+      if (compact.matches) openDialog(sheet)
       else positionPanel()
       observeCards()
     } else {
-      if (sheet.open) sheet.close()
       pinned = false
       observer.disconnect()
       restore()
+      if (sheet.open) return closeDialog(sheet, immediate)
     }
   }
 
@@ -125,12 +126,18 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   }
 
   function close(restoreFocus = false) {
-    show(false)
-    if (restoreFocus) trigger.focus({ preventScroll: true })
+    const closed = show(false)
+    if (restoreFocus) {
+      const focus = () => { if (!open) trigger.focus({ preventScroll: true }) }
+      if (closed) void closed.then(focus)
+      else focus()
+    }
+    return closed
   }
 
   function adapt() {
-    if (open) close(true)
+    if (open) show(false, true)
+    else if (sheet.open) void closeDialog(sheet, true)
     if (compact.matches) {
       trigger.setAttribute('aria-haspopup', 'dialog')
       trigger.setAttribute('aria-controls', sheet.id)
@@ -198,8 +205,10 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
     card.addEventListener('blur', () => { if (playing === card && !card.matches(':hover')) restore() })
     card.addEventListener('click', event => {
       const touch = touchActivation(event)
-      close(touch || compact.matches)
-      choose(cardId(card), touch)
+      const closed = close(touch || compact.matches)
+      const load = () => choose(cardId(card), touch)
+      if (closed) void closed.then(load)
+      else load()
     })
   }
   return { select(id?: ExampleId) {

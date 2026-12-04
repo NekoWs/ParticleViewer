@@ -1,5 +1,6 @@
 import { t } from '../i18n/locale.ts'
 import { previewIframe, previewLink } from './preview-location.ts'
+import { closeDialog, openDialog } from './dialog-motion.ts'
 
 export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogElement, source: () => string) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#' + id)!
@@ -34,11 +35,11 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
     status.hidden = false
   }
 
-  trigger.addEventListener('click', () => { clear(); dialog.showModal(); timeline.focus() })
-  get('share-close').addEventListener('click', () => dialog.close())
+  trigger.addEventListener('click', () => { clear(); openDialog(dialog); timeline.focus() })
+  get('share-close').addEventListener('click', () => void closeDialog(dialog))
   get('share-link').addEventListener('click', () => void copy(false))
   get('share-iframe').addEventListener('click', () => void copy(true))
   timeline.addEventListener('change', clear)
   dialog.addEventListener('close', clear)
-  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })
+  dialog.addEventListener('click', event => { if (event.target === dialog) void closeDialog(dialog) })
 }

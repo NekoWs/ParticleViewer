@@ -30,6 +30,7 @@ import { colorPicker } from './ui/color-picker.ts'
 import { trackVisualViewport } from './ui/visual-viewport.ts'
 import { touchActivation } from './ui/touch.ts'
 import { phoneTools } from './ui/phone-tools.ts'
+import { animateDialogEscapes } from './ui/dialog-motion.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const locationOptions = previewLocation(window.location.search)
@@ -117,6 +118,7 @@ const library = textureLibrary(assets, () => { pendingSource = editor.source }, 
 const languages = languagePicker(get('language-control'), refreshLocale)
 const compact = phoneTools(root)
 const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, chooseExample)
+animateDialogEscapes(root)
 const education = lessonPanel(get('lesson-panel'), source => loadExample(source),
   tick => {
     player.seek(tick)

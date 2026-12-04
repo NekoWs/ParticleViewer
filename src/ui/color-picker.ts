@@ -1,6 +1,7 @@
 import { hexColor, hsvToRgba, pickerHex, rgbaToHsv, type HSVA } from '../command/color-edit.ts'
 import type { RGBA } from '../command/colors.ts'
 import { t } from '../i18n/locale.ts'
+import { closeDialog, openDialog } from './dialog-motion.ts'
 
 type Mode = 'hsv' | 'rgb' | 'hex'
 type Controls = { input: HTMLInputElement; read(color: HSVA, rgb: RGBA): number }
@@ -140,11 +141,11 @@ export function colorPicker(dialog: HTMLDialogElement) {
       chooseMode(tabs[(i + by + tabs.length) % tabs.length].dataset.mode as Mode, true)
     })
   }
-  get('color-close').addEventListener('click', () => dialog.close())
-  get('color-cancel').addEventListener('click', () => dialog.close())
-  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })
+  get('color-close').addEventListener('click', () => void closeDialog(dialog))
+  get('color-cancel').addEventListener('click', () => void closeDialog(dialog))
+  dialog.addEventListener('click', event => { if (event.target === dialog) void closeDialog(dialog) })
   apply.addEventListener('click', () => {
-    if (write(hsvToRgba(color))) dialog.close()
+    if (write(hsvToRgba(color))) void closeDialog(dialog)
     else { validation = 'color.conflict'; render() }
   })
 
@@ -155,7 +156,7 @@ export function colorPicker(dialog: HTMLDialogElement) {
       color = rgbaToHsv(value)
       originalChip.style.backgroundColor = hexColor(value)
       chooseMode(mode)
-      dialog.showModal()
+      openDialog(dialog)
     },
   }
 }

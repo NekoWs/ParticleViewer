@@ -32,7 +32,7 @@
 #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-info { top: 63px; left: 11px; }
 
 body:has(.phone-sheet[open]) { overflow: hidden; }
-.phone-sheet[open] {
+.phone-sheet {
   position: fixed;
   inset: auto 0;
   top: calc(var(--visual-offset, 0px) + var(--visual-height, 100dvh));
@@ -41,27 +41,22 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   margin: 0 auto;
   padding: 0 0 var(--safe-bottom);
   transform: translateY(-100%);
-  display: flex;
   flex-direction: column;
   border-radius: 14px 14px 0 0;
   color: var(--text);
   background: var(--surface-raised);
   overscroll-behavior: contain;
-  animation: phone-sheet-in var(--transition);
 }
+.phone-sheet[open] { display: flex; }
 .phone-sheet::backdrop { background: #080a10a8; }
-@keyframes phone-sheet-in {
-  from { opacity: 0; transform: translateY(calc(-100% + 12px)); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .phone-sheet[open] { animation: none; }
-}
 .examples-sheet .example-popover {
   position: static;
   z-index: auto;
   width: 100%;
   min-height: 0;
   max-height: none;
+  opacity: 1;
+  visibility: visible;
   transform: none;
   border: 0;
   border-radius: 0;
@@ -85,7 +80,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   width: 44px;
   height: 44px;
 }
-.tools-sheet[open] { width: min(420px, calc(100% - var(--safe-left) - var(--safe-right))); }
+.tools-sheet { width: min(420px, calc(100% - var(--safe-left) - var(--safe-right))); }
 .tools-sheet .panel-heading { min-height: 48px; }
 .tools-sheet h2 { font-size: .9rem; font-weight: 650; }
 .tools-sheet .header-actions { display: grid; gap: 5px; overflow: auto; padding: 7px 10px 10px; }
@@ -98,6 +93,15 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
 .tools-sheet :is(.docs-button span, #language-value) { display: inline; }
 .tools-sheet .language-options { position: static; margin-top: 4px; }
 .tools-sheet .language-options[inert] { display: none; }
+@supports (transition-behavior: allow-discrete) {
+  .tools-sheet .language-options {
+    transition: opacity var(--transition), transform var(--transition), visibility var(--transition),
+      display var(--transition) allow-discrete;
+  }
+  @starting-style {
+    .tools-sheet .language-options:not([inert]) { opacity: 0; transform: translateY(-4px); }
+  }
+}
 @media (min-width: 600px) {
   .examples-sheet .example-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
@@ -149,6 +153,20 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .workspace { --editor-default-column: clamp(258px, 41vw, 370px); }
   .workspace:is([data-dock=left], [data-dock=right]) .editor-heading .heading-label > i { display: none; }
 }
+
+:root[data-keyboard-editor] #app:not([data-preview-only=true]) .workspace {
+  position: fixed;
+  z-index: 31;
+  inset: var(--visual-offset, 0px) 0 auto;
+  grid-template: 'editor' minmax(0, 1fr) / minmax(0, 1fr);
+  height: var(--visual-height, 100dvh);
+  min-height: 0;
+  max-width: none;
+  padding-block: 6px;
+  background: var(--page);
+}
+:root[data-keyboard-editor] .workspace :is(.preview-panel, .editor-splitter, .lesson-panel) { display: none; }
+:root[data-keyboard-editor] .diagnostic-content { max-height: 5em; overflow: auto; }
 
 @media (pointer: coarse) {
   button, a { touch-action: manipulation; }

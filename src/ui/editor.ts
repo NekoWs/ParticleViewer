@@ -1,17 +1,73 @@
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
-import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips } from '@codemirror/view'
+import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { acceptCompletion, autocompletion, completionStatus, pickedCompletion, startCompletion, type Completion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
 import { completionHint, hintText } from '../command/hints.ts'
-import { hintContent, keywordHover, selectCompletionOnHover } from './editor-hints.ts'
+import { animatedTooltipHost, hintContent, keywordHover, selectCompletionOnHover } from './editor-hints.ts'
 import { icon } from './layout.ts'
 
 type CommandOption = Completion & { candidate: Candidate }
 const completionIcons = { keyword: 'terminal', formula: 'chart', number: 'hash', texture: 'texture', value: 'code' } as const
 const candidateOf = (option: Completion) => (option as Partial<CommandOption>).candidate
+
+const followTouchCaret = ViewPlugin.fromClass(class {
+  private observer: ResizeObserver
+  private viewport: VisualViewport | null
+
+  constructor(private view: EditorView) {
+    this.viewport = view.dom.ownerDocument.defaultView?.visualViewport ?? null
+    this.observer = new ResizeObserver(this.follow)
+    this.observer.observe(view.scrollDOM)
+    this.viewport?.addEventListener('resize', this.follow)
+    this.viewport?.addEventListener('scroll', this.follow)
+  }
+
+  update({ docChanged, selectionSet, focusChanged }: ViewUpdate) {
+    if (docChanged || selectionSet || focusChanged) this.follow()
+  }
+
+  private follow = () => {
+    if (!this.view.hasFocus || !this.view.dom.ownerDocument.documentElement.hasAttribute('data-keyboard-editor')) return
+    this.view.requestMeasure({
+      key: this,
+      read: view => {
+        const doc = view.dom.ownerDocument
+        if (!view.hasFocus || !doc.documentElement.hasAttribute('data-keyboard-editor')) return
+        const position = view.state.selection.main.head
+        const caret = view.coordsAtPos(position)
+        if (!caret) return { position }
+        const scroller = view.scrollDOM.getBoundingClientRect()
+        const top = Math.max(scroller.top, this.viewport?.offsetTop ?? 0) + 8
+        const bottom = Math.min(scroller.bottom, (this.viewport?.offsetTop ?? 0) +
+          (this.viewport?.height ?? doc.documentElement.clientHeight)) - 8
+        if (top >= bottom) return
+        const offset = caret.bottom > bottom ? caret.bottom - bottom : Math.min(0, caret.top - top)
+        return { offset }
+      },
+      write: (movement, view) => {
+        if (movement?.offset) view.scrollDOM.scrollTop += movement.offset
+        else if (movement?.position !== undefined) {
+          const position = movement.position
+          requestAnimationFrame(() => {
+            if (view.hasFocus && view.state.selection.main.head === position &&
+              view.dom.ownerDocument.documentElement.hasAttribute('data-keyboard-editor')) {
+              view.dispatch({ effects: EditorView.scrollIntoView(position, { y: 'nearest', yMargin: 8 }) })
+            }
+          })
+        }
+      },
+    })
+  }
+
+  destroy() {
+    this.observer.disconnect()
+    this.viewport?.removeEventListener('resize', this.follow)
+    this.viewport?.removeEventListener('scroll', this.follow)
+  }
+})
 
 const highlight = StateEffect.define<{ spans: Span[]; formulas: FormulaInspection[]; issue?: CommandIssue }>()
 const colors = StateField.define({
@@ -56,6 +112,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   const extensions: Extension[] = [
     colors,
     keywordHover,
+    followTouchCaret,
     lineNumbers(),
     EditorView.lineWrapping,
     copy.of([]),
@@ -70,7 +127,16 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       event.preventDefault()
       return true
     } }),
-    tooltips({ parent: window.document.body }),
+    tooltips({
+      parent: animatedTooltipHost(),
+      tooltipSpace(view) {
+        const visual = view.dom.ownerDocument.defaultView?.visualViewport
+        const left = visual?.offsetLeft ?? 0
+        const top = visual?.offsetTop ?? 0
+        const root = view.dom.ownerDocument.documentElement
+        return { left, top, right: left + (visual?.width ?? root.clientWidth), bottom: top + (visual?.height ?? root.clientHeight) }
+      },
+    }),
     autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, icons: false,
       addToOptions: [
         { position: 10, render(option, _, view) {

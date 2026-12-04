@@ -3,6 +3,7 @@ import type { FormulaInspection } from '../command/formula.ts'
 import type { FormulaDraft } from '../command/parse.ts'
 import { diagnosticText } from '../i18n/diagnostics.ts'
 import { language, t } from '../i18n/locale.ts'
+import { closeDialog, openDialog } from './dialog-motion.ts'
 
 type Context = { time: number; duration: number; members: number }
 type Edits = { compile(source: string): FormulaDraft; apply(draft: FormulaDraft): boolean }
@@ -36,8 +37,12 @@ export function formulaInspector(dialog: HTMLDialogElement) {
   let end = 1
   let samples: CurveSamples | undefined
   let plots: Plot[] = []
-  let formatter = new Intl.NumberFormat(language(), { maximumSignificantDigits: 5 })
-  const number = (value: number) => formatter.format(value)
+  let standard = new Intl.NumberFormat(language(), { maximumSignificantDigits: 5 })
+  let scientific = new Intl.NumberFormat(language(), { notation: 'scientific', maximumSignificantDigits: 5 })
+  const number = (value: number) => {
+    const magnitude = Math.abs(value)
+    return (magnitude >= 1e6 || (magnitude > 0 && magnitude < 1e-4) ? scientific : standard).format(value)
+  }
   const settings = get('formula-inputs').parentElement!
 
   function range(name: string): [number, number] {
@@ -186,19 +191,22 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     if (!dialog.open || !samples?.x.length) return
     const index = Number(progress.value)
     const selected = samples.x[index]
-    xLabel.textContent = axis + ' = ' + number(selected) + (axis === 't' ? ' ms' : '')
+    const unit = axis === 't' ? ' ms' : ''
+    xLabel.textContent = axis + ' = ' + number(selected) + unit
+    xLabel.title = axis + ' = ' + selected + unit
     progress.setAttribute('aria-valuetext', xLabel.textContent)
     for (const plot of plots) {
       for (const [i, value] of plot.values.entries()) {
         const at = plot.lines[i].values[index]
         value.textContent = at === null ? '—' : number(at)
+        value.title = at === null ? '' : String(at)
       }
       paintPlot(plot, index, samples.x.length, start, end, number)
     }
   }
 
-  close.addEventListener('click', () => dialog.close())
-  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })
+  close.addEventListener('click', () => void closeDialog(dialog))
+  dialog.addEventListener('click', event => { if (event.target === dialog) void closeDialog(dialog) })
   progress.addEventListener('input', redraw)
   code.addEventListener('input', () => {
     draft = code.value === appliedText ? undefined : edits.compile(code.value)
@@ -228,11 +236,12 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       clearPlots()
       useFormula(target, true)
       recalculate(fixed[axis] ?? start)
-      if (!dialog.open) dialog.showModal()
+      openDialog(dialog)
       redraw()
     },
     refreshLocale() {
-      formatter = new Intl.NumberFormat(language(), { maximumSignificantDigits: 5 })
+      standard = new Intl.NumberFormat(language(), { maximumSignificantDigits: 5 })
+      scientific = new Intl.NumberFormat(language(), { notation: 'scientific', maximumSignificantDigits: 5 })
       if (!dialog.open) return
       renderControls()
       recalculate()
