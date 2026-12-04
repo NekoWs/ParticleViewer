@@ -5,7 +5,7 @@ import { CommandIssue } from './command/input.ts'
 import { isPendingCompletion } from './command/completion.ts'
 import { ParticleAssets } from './assets/particle-assets.ts'
 import { pointAssets } from './assets/point-assets.ts'
-import { copyCommands, formulaAt, parseCommand } from './command/parse.ts'
+import { compileFormulaDraft, copyCommands, formulaAt, parseCommand } from './command/parse.ts'
 import { language, localize, t } from './i18n/locale.ts'
 import { diagnosticText } from './i18n/diagnostics.ts'
 import { createPreview } from './preview/create-preview.ts'
@@ -63,10 +63,21 @@ let copiedTimeout = 0
 const formulaView = formulaInspector(get('formula-dialog'))
 const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source },
   () => assets.catalog, frames => t('textures.frames', { count: frames }), offset => {
-    const formula = formulaAt(editor.source, offset)
-    if (!formula) return false
+    let source = editor.source
+    const initial = formulaAt(source, offset)
+    if (!initial) return false
+    let formula = initial
     const ms = 1000 / TICKS_PER_SECOND
-    formulaView.open(formula, { time: player.frame * ms, duration: player.duration * ms, members: Math.max(1, frame.count) })
+    formulaView.open(initial, { time: player.frame * ms, duration: player.duration * ms, members: Math.max(1, frame.count) }, {
+      compile: text => compileFormulaDraft(source, formula, text),
+      apply(draft) {
+        if (!draft.formula || editor.source !== source) return false
+        editor.replaceFormula(formula.from, formula.to, draft.insert)
+        source = editor.source
+        formula = draft.formula
+        return true
+      },
+    })
     return true
   })
 const loadPoints = pointAssets(assets, () => { pendingSource = editor.source })

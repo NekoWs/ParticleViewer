@@ -176,7 +176,13 @@ export function mountLayout(root: HTMLElement) {
         ${button('formula-close', 'close', 'formula.close')}
       </div>
       <div class="formula-body">
-        <pre class="formula-code" id="formula-code"></pre>
+        <div class="formula-source">
+          <div class="formula-source-heading">
+            <label for="formula-code" data-i18n="formula.source"></label>
+            <button type="button" id="formula-apply" data-i18n="formula.apply" hidden></button>
+          </div>
+          <textarea class="formula-code" id="formula-code" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="formula-status"></textarea>
+        </div>
         <div class="formula-settings">
           <div class="formula-axes-row"><span data-i18n="formula.horizontal"></span><div class="formula-axes" id="formula-axes" role="group" data-label="formula.horizontal"></div></div>
           <div class="formula-inputs" id="formula-inputs"></div>

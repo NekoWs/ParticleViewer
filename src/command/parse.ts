@@ -116,8 +116,27 @@ export function parseSingle(source: string, completions?: CompletionSink): Omit<
 }
 
 export function formulaAt(source: string, position: number) {
+  return parsedFormulaAt(source, position)?.formula
+}
+
+function parsedFormulaAt(source: string, position: number) {
   const chunk = splitCommands(source).findLast(command => command.start <= position)
   if (!chunk) return
-  const formula = parseSingle(chunk.source).formulas.find(formula => formula.from <= position - chunk.start && formula.to > position - chunk.start)
-  if (formula) return { ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start }
+  const parsed = parseSingle(chunk.source)
+  const positionInChunk = position - chunk.start
+  const formula = parsed.formulas.find(formula => formula.from <= positionInChunk && formula.to > positionInChunk)
+  return {
+    formula: formula && { ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start },
+    issue: parsed.issue,
+  }
+}
+
+export type FormulaDraft = { insert: string; formula?: FormulaInspection; issue?: CommandIssue }
+
+export function compileFormulaDraft(source: string, target: FormulaInspection, draft: string): FormulaDraft {
+  const escapes: Record<string, string> = { '"': '\\"', '\\': '\\\\', '\n': '\\n', '\t': '\\t' }
+  const quote = source[target.from] === '"' || !draft || /[\s"\\]/.test(draft)
+  const insert = quote ? '"' + draft.replace(/["\\\n\t]/g, char => escapes[char]) + '"' : draft
+  const parsed = parsedFormulaAt(source.slice(0, target.from) + insert + source.slice(target.to), target.from)
+  return { insert, formula: parsed?.formula, issue: parsed?.issue }
 }

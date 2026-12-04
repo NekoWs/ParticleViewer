@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formulaAt } from '../src/command/parse.ts'
+import { compileFormulaDraft, formulaAt, parseCommand } from '../src/command/parse.ts'
 import { formulaParameters, sampleFormula } from '../src/command/formula-curves.ts'
 
 test('the formula inspector uses the command expression program and groups component and intermediate curves', () => {
@@ -24,4 +24,22 @@ test('formula positions resolve in multi-command input and non-finite samples re
   assert.deepEqual(curves.series[0].values, [-2, null, 2])
   assert.deepEqual(curves.series[1].values, [0, .5, 1])
   assert.equal(formulaAt(source, source.indexOf('count')), undefined)
+})
+
+test('formula edits preview in their command context and replace only the targeted argument', () => {
+  const source = '/pdraw draw dot\n/pdraw draw circle then expression local 4 pos=vec3(i,0,0)\n/pdraw draw dot'
+  const original = formulaAt(source, source.indexOf('vec3'))!
+  const invalid = compileFormulaDraft(source, original, 'pos=vec3(')
+  assert.equal(invalid.formula?.evaluate, undefined)
+  assert.equal(invalid.issue?.kind, 'error')
+  const text = 'pos=vec3(2*i,0,0);\nscale=2'
+  const draft = compileFormulaDraft(source, original, text)
+  assert.equal(draft.formula?.source, text)
+  assert.deepEqual(draft.formula?.evaluate?.({ i: 3 }), { pos: [6, 0, 0], scale: 2 })
+  const updated = source.slice(0, original.from) + draft.insert + source.slice(original.to)
+  assert.equal(updated, '/pdraw draw dot\n/pdraw draw circle then expression local 4 "pos=vec3(2*i,0,0);\\nscale=2"\n/pdraw draw dot')
+  assert.equal(parseCommand(updated).issue, undefined)
+  const quoted = compileFormulaDraft(updated, draft.formula!, 'pos=vec3(i,0,0) /* "draft" */')
+  assert.equal(quoted.formula?.source, 'pos=vec3(i,0,0) /* "draft" */')
+  assert.ok(quoted.formula?.evaluate)
 })
