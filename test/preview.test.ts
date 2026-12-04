@@ -4,9 +4,9 @@ import test from 'node:test'
 import { previewIframe, previewLink, previewLocation } from '../src/ui/preview-location.ts'
 import { playbackShortcut } from '../src/ui/player-controls.ts'
 import { chatCommand } from '../src/command/input.ts'
-import { parseCommand } from '../src/command/parse.ts'
+import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
-import { examples } from '../src/ui/examples.ts'
+import { exampleGroups, examples } from '../src/ui/examples.ts'
 import { Timeline, timecode } from '../src/ui/timeline.ts'
 
 function preview(source: string) {
@@ -15,11 +15,29 @@ function preview(source: string) {
   return createPreview(parsed.command)
 }
 
-test('all examples parse in the editor and as copied chat commands', () => {
+test('the 50 presets have unique IDs, localized labels and valid editor and chat commands', () => {
+  assert.equal(examples.length, 50)
+  assert.equal(new Set(examples.map(example => example.id)).size, examples.length)
+  assert.ok(exampleGroups.every(group => group.entries.length === 10))
+  const locales = ['en', 'zh-CN'].map(tag =>
+    JSON.parse(readFileSync(new URL('../src/i18n/' + tag + '.json', import.meta.url), 'utf8')) as Record<string, string>)
   for (const example of examples) {
-    const inline = chatCommand(example.command)
-    assert.equal(inline.includes('\n'), false)
-    assert.deepEqual(preview(inline).frame(20), preview(example.command).frame(20))
+    assert.ok(locales.every(locale => locale['examples.' + example.id]), example.id)
+    const parsed = parseCommand(example.command)
+    const copied = parseCommand(copyCommands(example.command))
+    assert.ok(parsed.command && !parsed.issue, example.id + ': ' + parsed.issue?.key)
+    assert.ok(copied.command && !copied.issue, example.id + ': copied ' + copied.issue?.key)
+    // Text sampling uses the browser's canvas and fonts.
+    if (parsed.command.kind === 'draw' && parsed.command.figures.some(figure => figure.shape === 'text')) continue
+    const model = createPreview(parsed.command)
+    assert.ok(example.poster < model.duration, example.id)
+    const poster = model.frame(example.poster)
+    assert.ok(poster.points.length || poster.segments.length || poster.trails?.length, example.id)
+    const copiedPoster = createPreview(copied.command).frame(example.poster)
+    assert.equal(copiedPoster.count, poster.count, example.id)
+    assert.deepEqual(copiedPoster.points.map(({ position, color }) => [position, color]),
+      poster.points.map(({ position, color }) => [position, color]), example.id)
+    model.frame(Math.floor(model.duration * .85))
   }
   assert.equal(chatCommand('pdraw draw text "A  B\nC"'), '/pdraw draw text "A  B\\nC"')
 })

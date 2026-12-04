@@ -4,7 +4,7 @@ import {
   PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
 } from 'lucide'
-import { examples } from './examples.ts'
+import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
 import { dockEdges, resizeEdges } from './dock-layout.ts'
 
@@ -30,11 +30,19 @@ export function mountLayout(root: HTMLElement) {
     <button class="language-option" type="button" data-language="${value}" role="option" aria-selected="false" tabindex="-1">
       <span lang="${value}">${label}</span><i data-icon="check"></i>
     </button>`).join('')
-  const exampleOptions = examples.map(({ id }) => `
-    <button class="example" type="button" data-example="${id}" data-label="examples.${id}" aria-pressed="false">
-      <canvas width="300" height="168" aria-hidden="true"></canvas>
-      <i class="example-check" data-icon="check"></i>
-    </button>
+  const exampleTabs = exampleGroups.map(({ id }, index) => `
+    <button type="button" role="tab" id="example-tab-${id}" aria-controls="example-group-${id}"
+      aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-i18n="examples.group.${id}"></button>
+  `).join('')
+  const exampleOptions = exampleGroups.map(({ id, entries }, index) => `
+    <div class="example-list" role="tabpanel" id="example-group-${id}" aria-labelledby="example-tab-${id}" ${index ? 'hidden' : ''}>
+      ${entries.map(example => `
+        <button class="example" type="button" data-example="${example.id}" data-label="examples.${example.id}" aria-pressed="false">
+          <canvas width="300" height="168" aria-hidden="true"></canvas>
+          <i class="example-check" data-icon="check"></i>
+        </button>
+      `).join('')}
+    </div>
   `).join('')
   root.innerHTML = `
     <header class="top-bar">
@@ -72,7 +80,8 @@ export function mountLayout(root: HTMLElement) {
               <div class="example-control" id="example-control">
                 ${button('examples', 'sparkles', 'examples.title', 'icon-button', ' aria-expanded="false" aria-controls="examples-panel"')}
                 <div class="popup example-popover" id="examples-panel" role="group" data-label="examples.title" inert>
-                  <div class="example-list">${exampleOptions}</div>
+                  <div class="example-tabs" role="tablist" data-label="examples.groups">${exampleTabs}</div>
+                  <div class="example-scroll">${exampleOptions}</div>
                 </div>
               </div>
               ${button('copy', 'copy', 'editor.copy')}

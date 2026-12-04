@@ -441,9 +441,19 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .diagnostic-content { min-height: 0; overflow: hidden; font: .81rem/1.55 var(--mono); color: #ff858b; padding: 0 14px; overflow-wrap: anywhere; }
 .diagnostic-content:not(:empty)::before, .diagnostic-content:not(:empty)::after { content: ''; display: block; height: 7px; }
 
-.example-popover { right: 8px; top: 48px; width: min(326px, calc(100% - 16px)); }
+.example-popover {
+  right: 8px; top: 48px; display: flex; flex-direction: column; cursor: default;
+  width: min(362px, calc(100% - 16px)); max-height: min(440px, var(--examples-space, 60dvh));
+}
+.example-popover[data-above=true] { top: auto; bottom: calc(100% + 4px); }
 .example-control > button[aria-expanded=true] { color: var(--accent); background: #272e22; border-color: #3a462d; }
+.example-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 7px; border-bottom: 1px solid var(--popup-border); }
+.example-tabs button { flex: 1 0 auto; min-height: 30px; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font-size: .76rem; cursor: pointer; }
+.example-tabs button:hover { color: var(--text); background: #2a2e39; }
+.example-tabs button[aria-selected=true] { color: var(--accent); background: #30392a; border-color: #4b5a37; }
+.example-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .example-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 7px; }
+.example-list[hidden] { display: none; }
 .example {
   position: relative;
   display: block;

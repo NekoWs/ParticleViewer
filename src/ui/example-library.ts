@@ -1,20 +1,48 @@
-import { Matrix4, PerspectiveCamera, Vector3 } from 'three'
+import { Box3, Euler, Matrix4, PerspectiveCamera, Sphere, Vector3 } from 'three'
+import type { RGBA } from '../command/appearance.ts'
+import type { Vec3 } from '../command/input.ts'
 import { parseCommand } from '../command/parse.ts'
 import { createPreview } from '../preview/create-preview.ts'
-import type { Preview } from '../preview/model.ts'
+import type { Frame, Point, Preview } from '../preview/model.ts'
+import { particleDimensions } from '../preview/sprites.ts'
 import { examples, type ExampleId } from './examples.ts'
 
-const posterTicks: Record<ExampleId, number> = { nebula: 30, helix: 117, sphere: 36, fountain: 58, morph: 57, expression: 29 }
+const byId = new Map(examples.map(example => [example.id, example]))
 
 export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => void) {
   const trigger = control.querySelector<HTMLButtonElement>('#examples')!
   const panel = control.querySelector<HTMLElement>('#examples-panel')!
-  const cards = [...panel.querySelectorAll<HTMLButtonElement>('[data-example]')]
+  const header = control.closest<HTMLElement>('.editor-heading')!
+  const scroll = panel.querySelector<HTMLElement>('.example-scroll')!
+  const tabs = [...panel.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+  const panes = [...scroll.querySelectorAll<HTMLElement>('[role=tabpanel]')]
+  const tabsCards = panes.map(pane => [...pane.querySelectorAll<HTMLButtonElement>('[data-example]')])
+  const cards = tabsCards.flat()
   const thumbnails = new Map<ExampleId, Thumbnail>()
+  let active = 0
   let open = false
   let pinned = false
   let hide = 0
   let frame = 0
+  let playing: HTMLButtonElement | undefined
+
+  const cardId = (card: HTMLButtonElement) => card.dataset.example as ExampleId
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!open || !entry.isIntersecting) continue
+      observer.unobserve(entry.target)
+      renderPoster(entry.target as HTMLButtonElement)
+    }
+  }, { root: scroll, rootMargin: '48px 0px' })
+
+  function positionPanel() {
+    const headerBox = header.getBoundingClientRect()
+    const below = document.documentElement.clientHeight - headerBox.bottom - 12
+    const above = headerBox.top - 12
+    const upward = below < 300 && above > below
+    panel.dataset.above = String(upward)
+    panel.style.setProperty('--examples-space', Math.max(115, upward ? above : below) + 'px')
+  }
 
   function show(visible: boolean) {
     clearTimeout(hide)
@@ -22,32 +50,56 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => 
     open = visible
     trigger.setAttribute('aria-expanded', String(visible))
     panel.inert = !visible
-    if (visible) renderPosters()
-    else {
+    if (visible) {
+      positionPanel()
+      observeCards()
+    } else {
       pinned = false
-      cancelAnimationFrame(frame)
+      observer.disconnect()
+      restore()
     }
   }
 
-  function renderPosters() {
-    for (const [index, card] of cards.entries()) {
-      const { id, command } = examples[index]
-      if (thumbnails.has(id)) continue
-      const parsed = parseCommand(command).command
-      const canvas = card.querySelector('canvas')!
-      if (parsed) {
-        const thumbnail = new Thumbnail(canvas, createPreview(parsed), posterTicks[id])
-        thumbnails.set(id, thumbnail)
-        thumbnail.poster()
+  function observeCards() {
+    observer.disconnect()
+    for (const card of tabsCards[active]) if (!thumbnails.has(cardId(card))) observer.observe(card)
+  }
+
+  function renderPoster(card: HTMLButtonElement) {
+    const id = cardId(card)
+    const cached = thumbnails.get(id)
+    if (cached) return cached
+    const { command, poster } = byId.get(id)!
+    const parsed = parseCommand(command).command
+    if (!parsed) return
+    const thumbnail = new Thumbnail(card.querySelector('canvas')!, createPreview(parsed), poster)
+    thumbnails.set(id, thumbnail)
+    thumbnail.poster()
+    return thumbnail
+  }
+
+  function selectTab(index: number, focus = false) {
+    if (index !== active) {
+      restore()
+      active = index
+      for (const [i, tab] of tabs.entries()) {
+        tab.setAttribute('aria-selected', String(i === active))
+        tab.tabIndex = i === active ? 0 : -1
+        panes[i].hidden = i !== active
       }
+      scroll.scrollTop = 0
+      observeCards()
     }
+    if (focus) tabs[index].focus()
   }
 
   function animate(card: HTMLButtonElement) {
+    if (playing === card) return
+    restore()
+    const thumbnail = renderPoster(card)
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const thumbnail = thumbnails.get(card.dataset.example as ExampleId)
     if (!thumbnail) return
-    cancelAnimationFrame(frame)
+    playing = card
     let previous = -1
     const start = performance.now()
     const playback = (time: number) => {
@@ -60,9 +112,10 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => 
     frame = requestAnimationFrame(playback)
   }
 
-  function restore(card: HTMLButtonElement) {
+  function restore() {
     cancelAnimationFrame(frame)
-    thumbnails.get(card.dataset.example as ExampleId)?.poster()
+    if (playing) thumbnails.get(cardId(playing))?.poster()
+    playing = undefined
   }
 
   function close(restoreFocus = false) {
@@ -80,7 +133,7 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => 
     event.preventDefault()
     pinned = true
     show(true)
-    cards[0]?.focus()
+    tabsCards[active][0]?.focus()
   })
   control.addEventListener('pointerenter', event => {
     if (event.pointerType === 'mouse') show(true)
@@ -99,14 +152,28 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => 
   document.addEventListener('pointerdown', event => {
     if (open && !control.contains(event.target as Node)) close()
   })
+  window.addEventListener('resize', () => { if (open) positionPanel() })
+  for (const [i, tab] of tabs.entries()) {
+    tab.addEventListener('click', () => selectTab(i))
+    tab.addEventListener('keydown', event => {
+      let next = i
+      if (event.key === 'ArrowRight') next = (i + 1) % tabs.length
+      else if (event.key === 'ArrowLeft') next = (i + tabs.length - 1) % tabs.length
+      else if (event.key === 'Home') next = 0
+      else if (event.key === 'End') next = tabs.length - 1
+      else return
+      event.preventDefault()
+      selectTab(next, true)
+    })
+  }
   for (const card of cards) {
     card.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') animate(card) })
-    card.addEventListener('pointerleave', () => { if (document.activeElement !== card) restore(card) })
+    card.addEventListener('pointerleave', () => { if (playing === card && document.activeElement !== card) restore() })
     card.addEventListener('focus', () => animate(card))
-    card.addEventListener('blur', () => { if (!card.matches(':hover')) restore(card) })
+    card.addEventListener('blur', () => { if (playing === card && !card.matches(':hover')) restore() })
     card.addEventListener('click', () => {
       close()
-      choose(card.dataset.example as ExampleId)
+      choose(cardId(card))
     })
   }
   return { select(id?: ExampleId) {
@@ -124,11 +191,13 @@ class Thumbnail {
   constructor(canvas: HTMLCanvasElement, private model: Preview, private tick: number) {
     this.context = canvas.getContext('2d')
     const stage = model.frame(tick)
-    const points = stage.points.map(point => new Vector3(...point.position))
-    const center = new Vector3()
-    for (const point of points) center.add(point)
-    center.divideScalar(points.length || 1)
-    this.radius = Math.max(.5, ...points.map(point => point.distanceTo(center)))
+    const bounds = new Box3()
+    for (const point of stage.points) bounds.expandByPoint(this.vector.fromArray(point.position))
+    for (const path of previewPaths(stage)) {
+      for (const position of path.vertices) bounds.expandByPoint(this.vector.fromArray(position))
+    }
+    const { center, radius } = bounds.getBoundingSphere(new Sphere())
+    this.radius = Math.max(.5, radius)
     const direction = new Vector3(.46, .48, 1).normalize()
     this.camera.position.copy(center).addScaledVector(direction, this.radius * 3.8)
     this.camera.lookAt(center)
@@ -149,9 +218,31 @@ class Thumbnail {
     if (!ctx) return
     const { width, height } = ctx.canvas
     ctx.clearRect(0, 0, width, height)
-    for (const point of this.model.frame(tick).points) {
+    const frame = this.model.frame(tick)
+    for (const path of previewPaths(frame)) {
+      if (path.opacity <= .025) continue
+      ctx.beginPath()
+      for (const [i, position] of path.vertices.entries()) {
+        const { x, y } = this.vector.fromArray(position).applyMatrix4(this.projection)
+        const px = (x * .5 + .5) * width, py = (.5 - y * .5) * height
+        if (i) ctx.lineTo(px, py)
+        else ctx.moveTo(px, py)
+      }
+      if (path.surface) {
+        ctx.closePath()
+        ctx.fillStyle = paint(path.color, path.opacity * .64)
+        ctx.fill()
+      } else {
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = Math.max(.8, Math.min(5, height * path.width / (this.radius * 3.6)))
+        ctx.strokeStyle = paint(path.color, path.opacity)
+        ctx.stroke()
+      }
+    }
+    for (const point of frame.points) {
       const [r, g, b, a] = point.color
-      if (a <= .025 || point.scale <= 0) continue
+      if (a <= .025 || point.scale <= 0 || elongated(point)) continue
       const { x, y, z } = this.vector.fromArray(point.position).applyMatrix4(this.projection)
       if (z > 1 || z < -1 || Math.abs(x) > 1.04 || Math.abs(y) > 1.04) continue
       const color = [r, g, b].map(channel => Math.round(channel * 255)).join(',')
@@ -167,4 +258,39 @@ class Thumbnail {
       ctx.fill()
     }
   }
+}
+
+type Path = { vertices: Vec3[]; color: RGBA; opacity: number; width: number; surface?: boolean }
+
+function* previewPaths(frame: Frame): Iterable<Path> {
+  for (const segment of frame.segments) {
+    const { from, to } = segment
+    const vertices = [from.position, to.position]
+    if ('edge' in segment) vertices.push(segment.edge[1].position, segment.edge[0].position)
+    yield { vertices, color: from.color, opacity: from.color[3], width: from.look.size?.[0] ?? .12, surface: 'edge' in segment }
+  }
+  for (const trail of frame.trails ?? []) {
+    const color = trail.point.look.trail_color?.[0] ?? trail.point.color
+    yield { vertices: trail.history, color, opacity: color[3] * trail.opacity * .58, width: trail.point.look.trail_width?.[0] ?? .08 }
+  }
+  for (const point of frame.points) {
+    if (!elongated(point) || point.scale <= 0) continue
+    const [width, height] = particleDimensions(point, 1)
+    const [pitch, yaw, roll] = point.look.spin!
+    const angle = Math.PI / 180
+    const facing = new Euler((point.pitch ?? pitch) * angle, (point.yaw ?? yaw) * angle, roll * angle,
+      point.look.spin_space === 'world' ? 'ZYX' : 'XYZ')
+    const offset = new Vector3(width / 2, 0, 0).applyEuler(facing)
+    const center = new Vector3(...point.position)
+    yield { vertices: [center.clone().sub(offset).toArray(), center.add(offset).toArray()],
+      color: point.color, opacity: point.color[3], width: height }
+  }
+}
+
+function elongated({ look }: Point) {
+  return look.billboard === false && look.spin && look.size && look.size[0] > look.size[1] * 4
+}
+
+function paint([r, g, b]: RGBA, opacity: number) {
+  return `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${opacity})`
 }
