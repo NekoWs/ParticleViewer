@@ -96,7 +96,6 @@ export function mountLayout(root: HTMLElement) {
             ${button('reset-view', 'reset', 'viewport.reset')}
             <span class="toolbar-divider"></span>
             ${button('float-preview', 'float', 'dock.floatPreview', 'icon-button', ' aria-pressed="false"')}
-            ${button('fullscreen', 'maximize', 'viewport.fullscreen')}
           </div>
           <div class="viewport-info">
             <div class="view-mode"><span class="camera-dot"></span><span data-i18n="viewport.perspective"></span></div>
@@ -112,23 +111,19 @@ export function mountLayout(root: HTMLElement) {
           </div>
           <span class="viewport-toast" id="viewport-toast" role="status"></span>
         </div>
-        <div class="timeline" aria-labelledby="timeline-heading">
-          <div class="timeline-top">
-            <h2 id="timeline-heading" data-i18n="timeline.title"></h2>
+        <div class="timeline" id="timeline" role="group" data-label="timeline.title">
+          <input id="progress" type="range" min="0" max="1" step="1" value="0" data-tip="timeline.drag" />
+          <div class="timeline-controls">
+            ${button('play', 'play', 'timeline.play', 'icon-button play-button')}
+            <div class="readout"><output id="timecode">00:00.00</output><span class="readout-divider">/</span><span id="endcode">00:00.00</span></div>
             <div class="transport">
               ${button('previous-second', 'previousSecond', 'timeline.previousSecond')}
               ${button('previous-frame', 'previousFrame', 'timeline.previousFrame')}
-              ${button('play', 'play', 'timeline.play', 'icon-button play-button')}
               ${button('next-frame', 'nextFrame', 'timeline.nextFrame')}
               ${button('next-second', 'nextSecond', 'timeline.nextSecond')}
             </div>
-            <div class="readout"><output id="timecode">00:00.00</output><span class="readout-divider">/</span><span id="endcode">00:00.00</span></div>
+            ${button('fullscreen', 'maximize', 'viewport.fullscreen')}
           </div>
-          <div class="scrubber">
-            <input id="progress" type="range" min="0" max="1" step="1" value="0" data-tip="timeline.drag" />
-            <div class="ruler" id="ruler" aria-hidden="true"></div>
-          </div>
-          <div class="timeline-footer"><span id="frame-index"></span><span id="tick-rate"></span></div>
         </div>
         ${resizeEdges.map(edge => `<div class="floating-resize" data-resize="${edge}" aria-hidden="true"></div>`).join('')}
       </section>

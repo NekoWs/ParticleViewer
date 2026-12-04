@@ -18,17 +18,22 @@ import { exampleLibrary } from './ui/example-library.ts'
 import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
+import { previewLocation } from './ui/preview-location.ts'
 import { textureLibrary } from './ui/textures.ts'
 import { dockWorkspace } from './ui/workspace.ts'
 import { formulaInspector } from './ui/formula-inspector.ts'
 import { colorPicker } from './ui/color-picker.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
+const locationOptions = previewLocation(window.location.search)
+const initialCommand = locationOptions.command ?? examples[0].command
+root.dataset.previewOnly = String(locationOptions.only)
 mountLayout(root)
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const slider = get<HTMLInputElement>('progress')
 const panel = get('preview-panel')
-const docking = dockWorkspace(get('workspace'))
+const docking = locationOptions.only ? undefined : dockWorkspace(get('workspace'))
+get('timeline').hidden = !locationOptions.timeline
 const diagnostic = get('diagnostic-content')
 const playButton = get<HTMLButtonElement>('play')
 const gridButton = get<HTMLButtonElement>('grid')
@@ -47,11 +52,13 @@ const assets = new ParticleAssets(() => {
 })
 try {
   viewport = new Viewport(get('viewport'), get('axes'), assets)
+  if (locationOptions.only) viewport.setGrid(false)
 } catch (error) {
   console.error(error)
 }
 let preview: Preview | undefined
 let frame = EMPTY_FRAME
+let autoStart = locationOptions.autoplay
 let previousTick = -1
 let previousTime = performance.now()
 let pendingSource: string | undefined
@@ -64,7 +71,7 @@ let toastTimeout = 0
 let copiedTimeout = 0
 const formulaView = formulaInspector(get('formula-dialog'))
 const colors = colorPicker(get('color-dialog'))
-const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source },
+const editor = makeEditor(get('editor'), initialCommand, source => { pendingSource = source },
   () => assets.catalog, frames => t('textures.frames', { count: frames }), (offset, pointer) => {
     let source = editor.source
     const color = pointer ? commandColorAt(source, offset) : undefined
@@ -117,6 +124,10 @@ function refreshCommand(source: string, reset = false) {
         assets.reload()
       } else if (!model.reloadTextures) lastReload = ''
       player.replace(model.duration, reset)
+      if (autoStart && model.duration > 0) {
+        player.toggle()
+        autoStart = false
+      }
       viewport?.setPreview(model, reset)
       previousTick = -1
     } catch (error) {
@@ -147,16 +158,8 @@ function refreshReadouts() {
   sampleLibrary.select(selected)
   get<HTMLButtonElement>('copy').disabled = !editor.source
   get<HTMLButtonElement>('clear').disabled = !editor.source
-  get('tick-rate').textContent = t('timeline.tickRate', { rate: TICKS_PER_SECOND })
   get('endcode').textContent = timecode(player.duration)
   slider.max = String(Math.max(1, player.duration))
-  const ruler = get('ruler')
-  ruler.replaceChildren(...Array.from({ length: 5 }, (_, i) => {
-    const entry = document.createElement('span')
-    const seconds = player.duration * i / (4 * TICKS_PER_SECOND)
-    entry.textContent = t('timeline.shortSeconds', { value: Math.round(seconds * 100) / 100 })
-    return entry
-  }))
 }
 
 function updateFrame() {
@@ -183,13 +186,14 @@ function updateFrame() {
   slider.setAttribute('aria-valuetext', t('timeline.seconds', { value: (tick / TICKS_PER_SECOND).toFixed(2) }))
   const now = timecode(player.frame)
   write('timecode', now)
-  write('frame-index', t('timeline.frame', { current: number(tick), total: number(player.duration) }))
   write('particle-count', t('viewport.particleCount', { count: number(frame.count) }))
   const empty = get('viewport-empty')
   const unavailable = issue?.kind === 'unsupported' ? issue : undefined
   empty.dataset.visible = String(!viewport || Boolean(unavailable) || frame.count === 0 && !frame.trails?.length)
   const message = !viewport ? 'viewport.webgl' : preview ? 'viewport.none' : 'viewport.empty'
-  write('viewport-message', viewport && unavailable ? diagnosticText(unavailable) : t(message))
+  const shownIssue = locationOptions.only && issue?.kind === 'error' ? issue : unavailable
+  if (shownIssue && locationOptions.only) empty.dataset.visible = 'true'
+  write('viewport-message', viewport && shownIssue ? diagnosticText(shownIssue) : t(message))
   playButton.disabled = disabled
   if (playShown !== player.playing) {
     playShown = player.playing
@@ -225,7 +229,7 @@ function refreshLocale() {
   localize(root)
   document.title = t('app.title')
   languages.refresh()
-  docking.refresh()
+  docking?.refresh()
   editor.setLanguage(t('editor.label'), t('editor.placeholder'))
   library.refreshLocale()
   formulaView.refreshLocale()
@@ -284,7 +288,8 @@ slider.addEventListener('input', () => { player.seek(slider.valueAsNumber); upda
 for (const { button, by } of jumps) button.addEventListener('click', () => { player.step(by); updateFrame() })
 document.addEventListener('keydown', event => {
   const target = event.target as HTMLElement
-  if (target.closest('input, select, button, a, [contenteditable], dialog') || event.metaKey || event.ctrlKey || event.altKey) return
+  if (!locationOptions.timeline || target.closest('input, select, button, a, [contenteditable], dialog') ||
+    event.metaKey || event.ctrlKey || event.altKey) return
   if (event.code === 'Space') player.toggle()
   else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     player.step((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? TICKS_PER_SECOND : 1))
@@ -302,7 +307,7 @@ function render(time: number) {
     refreshCommand(source)
   }
   if (player.playing) {
-    player.advance(dt)
+    player.advance(dt, locationOptions.only)
     updateFrame()
   }
   viewport?.render(dt)

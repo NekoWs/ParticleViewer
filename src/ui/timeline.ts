@@ -26,9 +26,10 @@ export class Timeline {
     this.seek(Math.round(this.frame) + by)
   }
 
-  advance(seconds: number) {
+  advance(seconds: number, loop = false) {
     if (!this.playing) return
-    this.frame = Math.min(this.duration, this.frame + Math.min(seconds, .075) * TICKS_PER_SECOND)
+    const next = this.frame + Math.min(seconds, .075) * TICKS_PER_SECOND
+    this.frame = loop && this.duration > 0 ? next % this.duration : Math.min(this.duration, next)
     if (this.frame >= this.duration) this.playing = false
   }
 }

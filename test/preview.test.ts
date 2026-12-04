@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { previewLocation } from '../src/ui/preview-location.ts'
 import { chatCommand } from '../src/command/input.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
@@ -95,6 +96,29 @@ test('timeline steps by frame and second and keeps the frame when changing comma
   timeline.toggle()
   assert.equal(timeline.frame, 0)
   assert.equal(timeline.playing, true)
+})
+
+test('embed parameters keep command characters and control timeline visibility and playback', () => {
+  const command = '/pdraw draw circle look color #AACCEE\n/pdraw draw expr "vec3(u+1,0,0)"'
+  const search = new URLSearchParams({ preview: '1', timeline: '0', autoplay: 'false', command })
+  assert.deepEqual(previewLocation('?' + search), { only: true, timeline: false, autoplay: false, command })
+  assert.deepEqual(previewLocation('?preview=true'), { only: true, timeline: true, autoplay: true, command: undefined })
+  assert.deepEqual(previewLocation('?timeline=0&command='), { only: false, timeline: true, autoplay: false, command: '' })
+})
+
+test('embedded playback wraps without stopping and regular playback ends at its duration', () => {
+  const player = new Timeline()
+  player.replace(10, true)
+  player.seek(9.5)
+  player.toggle()
+  player.advance(.05, true)
+  assert.equal(player.frame, .5)
+  assert.equal(player.playing, true)
+  player.seek(9.5)
+  player.toggle()
+  player.advance(.05)
+  assert.equal(player.frame, 10)
+  assert.equal(player.playing, false)
 })
 
 test('locale files expose identical keys and placeholders', () => {
