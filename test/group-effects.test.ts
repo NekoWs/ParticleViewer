@@ -10,6 +10,25 @@ function view(source: string) {
   return createPreview(result.command)
 }
 
+test('a leading pivot preserves spawn position and rotates about the bound axis', () => {
+  const command = '/pdraw draw dot at ~2 ~1 ~ life 50'
+  const around = view(command + ' then delay 5 then pivot ~ ~1 ~ then rotate 0 1 0 90 20')
+  assert.deepEqual(around.frame(0).points[0].position, [2, 1, 0])
+  assert.deepEqual(around.frame(5).points[0].position, [2, 1, 0])
+  const [x, y, z] = around.frame(25).points[0].position
+  assert.ok(Math.abs(x) < 1e-9)
+  assert.equal(y, 1)
+  assert.equal(z, -2)
+  const inPlace = view(command + ' then pivot ~2 ~1 ~ then spin 0 1 0 4')
+  assert.deepEqual(inPlace.frame(20).points[0].position, [2, 1, 0])
+})
+
+test('a pivot rebound after the program starts moves its existing local offsets', () => {
+  const demo = view('/pdraw draw dot at ~2 ~1 ~ life 50 then rotate 0 1 0 0 0 then delay 10 then pivot ~ ~1 ~')
+  assert.deepEqual(demo.frame(9).points[0].position, [2, 1, 0])
+  assert.deepEqual(demo.frame(10).points[0].position, [0, 1, 0])
+})
+
 test('group expressions use milliseconds, per-member defaults, and hold at the end', () => {
   const demo = view('/pdraw particle draw line from ~ ~2 ~ to ~1 ~2 ~ count 2 look size 0.2 life 30 then variable set speed 2 then expression local 8 "pos=vec3(i + t/100*speed,0,0); color=color(0.25,0.5,1,0.75); scale=2"')
   assert.deepEqual(demo.frame(3.5).points[1].position, [4.5, 2, 0])

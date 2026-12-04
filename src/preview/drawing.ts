@@ -34,6 +34,9 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
   const count = figures.reduce((n, f) => n + f.points.length, 0)
   if (count > MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', figures.at(-1)!.figure.offset)
   const actions = expandActions(command.actions, count, templates)
+  const firstInstruction = actions.find(({ type }) => type !== 'delay' && type !== 'variable' && type !== 'destroy_after' && type !== 'retire')
+  // The game snapshots a leading fixed pivot when it first sends the program.
+  const programPivot = firstInstruction?.type === 'pivot' ? firstInstruction.vector : command.pivot
   const lastBirth = figures.reduce((n, f) => Math.max(n, f.points.at(-1)!.born), 0)
   const ready = lastBirth ? lastBirth + 1 : 0
   if (actions.length && figures.some(({ figure, points }) => figure.life !== -1 && figure.life <= ready - points[0].born)) {
@@ -49,8 +52,8 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
   for (const action of expression ? [] : times) {
     const earlier = morphs.size ? [...morphs.entries()].at(-1) : undefined
     const time = action.tick
-    const timeline = groupTimeline(actions, Math.max(-1, time - 1), command.pivot)
-    const atStart = groupTimeline(actions, time, command.pivot)
+    const timeline = groupTimeline(actions, Math.max(-1, time - 1), programPivot)
+    const atStart = groupTimeline(actions, time, programPivot)
     const previously = earlier?.[1].sample(Math.max(0, time - 1 - earlier[0]), timeline.anchor)
     const start = groupMembers.map(({ figure, point }, i) => {
       const prior = previously?.(i)
@@ -80,7 +83,7 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
   for (const morph of morphs.values()) bounds.push(...morph.bounds)
   if (expression) {
     for (const tick of [0, expression.tick + Math.min(expression.duration || 40, duration)]) {
-      const { anchor } = groupTimeline(actions, tick, command.pivot)
+      const { anchor } = groupTimeline(actions, tick, programPivot)
       for (let i = 0; i < count; i += Math.max(1, Math.ceil(count / 128))) {
         const result = expression.evaluate({ ...variables(tick), i, n: count, t: Math.max(0, tick - expression.tick) * 50 })
         bounds.push(expression.local ? add(result.position, anchor) : result.position)
@@ -129,7 +132,7 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
   function poseFrame(tick: number) {
     const time = tick - ready
     const expressionTick = expression && expression.duration > 0 ? Math.min(time, expression.tick + expression.duration) : time
-    const timeline = groupTimeline(actions, expressionTick, command.pivot)
+    const timeline = groupTimeline(actions, expressionTick, programPivot)
     const activeMorph = Array.from(morphs).findLast(([start]) => start <= time)
     const morph = activeMorph?.[1].sample(time - activeMorph[0], timeline.anchor)
     const scope = expression && time >= 0 ? variables(expressionTick) : undefined
