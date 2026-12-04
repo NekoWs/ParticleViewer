@@ -2,6 +2,7 @@ import type { Figure } from '../command/draw.ts'
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import { evaluateFormula } from '../command/formula.ts'
 import { mix } from '../command/appearance.ts'
+import type { PointResolver } from '../command/morph.ts'
 
 export type SamplePoint = { pos: Vec3; u: number; edge: number }
 export const tau = 2 * Math.PI
@@ -36,7 +37,7 @@ export function textPoints(text: string, height: number, count: number): Vec3[] 
   })
 }
 
-export function sampleFigure(f: Figure, pivot: Vec3): SamplePoint[] {
+export function sampleFigure(f: Figure, pivot: Vec3, resolve?: PointResolver): SamplePoint[] {
   const points: SamplePoint[] = []
   const start = f.atAnchor ? pivot : f.origin
   const p = f.data
@@ -54,6 +55,12 @@ export function sampleFigure(f: Figure, pivot: Vec3): SamplePoint[] {
     }
   }
   switch (f.shape) {
+    case 'pointset': {
+      const named = resolve?.({ kind: 'pointset', name: f.pointset ?? '' }, MAX_PARTICLES)
+      if (!named?.length) throw new CommandIssue('issue.pointSource', f.offset, { token: f.pointset ?? 'pointset' })
+      named.forEach((point, i) => place(point, progress(i, named.length)))
+      break
+    }
     case 'dot': place([0, 0, 0], 0); break
     case 'field':
       for (let i = 0; i < p.count; i++) place([0, 0, 0], progress(i, p.count))

@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { parseCommand } from '../src/command/parse.ts'
+import { createPreview } from '../src/preview/create-preview.ts'
+import { makeMorph } from '../src/preview/morph.ts'
+
+function view(source: string) {
+  const result = parseCommand(source)
+  assert.ok(result.command, result.issue?.key + ':' + result.issue?.offset)
+  return createPreview(result.command)
+}
+
+test('group expressions use milliseconds, per-member defaults, and hold at the end', () => {
+  const demo = view('/pdraw particle draw line from ~ ~2 ~ to ~1 ~2 ~ count 2 look size 0.2 life 30 then variable set speed 2 then expression local 8 "pos=vec3(i + t/100*speed,0,0); color=color(0.25,0.5,1,0.75); scale=2"')
+  assert.deepEqual(demo.frame(3.5).points[1].position, [4.5, 2, 0])
+  assert.deepEqual(demo.frame(10).points[1].position, [9, 2, 0])
+  assert.deepEqual(demo.frame(10).points[0].color, [.25, .5, 1, .75])
+  assert.equal(demo.frame(10).points[0].scale, 2)
+})
+
+test('group expressions support ordered component writes and destructuring', () => {
+  const demo = view('/pdraw draw dot look color red life 30 then expression 0 "[u,v]=vec2(2,3); pos.x=u\\npos.y=v; pos.x+=pos.y; color.a=0.5"')
+  assert.deepEqual(demo.frame(14).points[0].position, [5, 3, 0])
+  assert.deepEqual(demo.frame(14).points[0].color, [1, 1, 1, .5])
+  assert.equal(parseCommand('/pdraw draw dot then expression 10 velocity.x=1').issue?.key, 'issue.output')
+})
+
+test('morph uses the client tick, path controls, and normalized far-first stagger', () => {
+  const demo = view('/pdraw particle draw line from ~ ~1 ~ to ~2 ~1 ~ count 2 life 40 then morph slots all "vec3(i*4,0,0)" path quadratic control1 "vec3(i*3,2,0)" allocation index space local ticks 4 stagger 2')
+  assert.deepEqual(demo.frame(0).points[0].position, [0, 1, 0])
+  assert.deepEqual(demo.frame(0).points[1].position, [2.5, 1.75, 0])
+  assert.deepEqual(demo.frame(8).points.map(point => point.position), [[0, 1, 0], [4, 1, 0]])
+  assert.deepEqual(demo.frame(0).points[1].position, [2.5, 1.75, 0])
+})
+
+test('dynamic morph keeps game step limits, rewind, and short-angle attribute blending', () => {
+  const parsed = parseCommand('/pdraw draw dot then morph slots 1 "vec3(4,0,0)" ticks 3 max_speed 1 yaw 10 size 2 dynamic true')
+  assert.ok(parsed.command?.kind === 'draw')
+  const action = parsed.command.actions[0]
+  assert.equal(action.type, 'morph')
+  const simulation = makeMorph(action.options, [{ position: [0, 0, 0], yaw: 350, size: 1 }], [0, 0, 0])
+  const a = simulation.sample(1, [0, 0, 0])(0)!
+  assert.deepEqual(a.position, [2, 0, 0])
+  assert.equal(a.yaw, 360)
+  assert.equal(a.size, 1.5)
+  assert.deepEqual(simulation.sample(5, [0, 0, 0])(0)!.position, [4, 0, 0])
+  assert.deepEqual(simulation.sample(1, [0, 0, 0])(0), a)
+})
+
+test('morph rejects incompatible expression and point-source options', () => {
+  assert.equal(parseCommand('/pdraw draw dot then expression 0 pos.x=1 then morph slots all vec3(0)').issue?.key, 'issue.morphExpression')
+  assert.equal(parseCommand('/pdraw draw dot then morph target text "Hi" dynamic true').issue?.key, 'issue.morphStatic')
+})

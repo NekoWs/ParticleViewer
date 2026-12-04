@@ -1,6 +1,8 @@
 import { color, drawingVariables, ease, readLook, type Look, type RGBA } from './appearance.ts'
 import { readFormula, type Formula } from './formula.ts'
 import { decimal, MAX_PARTICLES, MAX_TICK, type CommandInput, type Vec3 } from './input.ts'
+import { readExpression, type ExpressionProgram } from './expression.ts'
+import { readMorph, type MorphOptions } from './morph.ts'
 
 export const shapes = ['dot', 'field', 'line', 'beam', 'helix', 'circle', 'disc', 'triangle', 'hexagram',
   'rect', 'sphere', 'cuboid', 'text', 'sin', 'expr', 'pointset'] as const
@@ -9,7 +11,7 @@ type Plane = 'xy' | 'xz' | 'yz'
 type Entrance = { mode: 'fade' | 'grow' | 'fade_grow'; ticks: number; ease: string }
 export type Figure = {
   shape: Shape; origin: Vec3; end: Vec3; data: Record<string, number>; look: Look; life: number; offset: number
-  plane: Plane; stagger: number; entrance?: Entrance; formula?: Formula; text?: string; facing?: string
+  plane: Plane; stagger: number; entrance?: Entrance; formula?: Formula; text?: string; facing?: string; pointset?: string
   hollow: boolean; edges: boolean; edgeGap: number; taper: boolean; thickness?: number
   velocity?: Vec3; force?: Vec3; forceTicks: number; atAnchor: boolean
 }
@@ -24,6 +26,9 @@ export type Action =
   | (Timed & { type: 'recolor'; color: RGBA })
   | (Timed & { type: 'fade_in' | 'fade_out' | 'fade_out_keep' | 'stop_continuous' | 'destroy_after' | 'retire' })
   | (Timed & { type: 'pulse'; peak: number; period: number; cycles: number })
+  | (Timed & { type: 'expression'; local: boolean; evaluate: ExpressionProgram; offset: number })
+  | (Timed & { type: 'morph'; options: MorphOptions })
+  | (Timed & { type: 'variable'; name: string; mode: 'set' | 'live' | 'ease'; value: number | Formula; offset: number })
 export interface DrawCommand {
   kind: 'draw'
   figures: Figure[]
@@ -68,7 +73,7 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     input.expect(key)
     return true
   }
-  if (shape === 'pointset') input.name()
+  const pointset = shape === 'pointset' ? input.name() : undefined
   const hasStart = required(segment ? 'from' : 'at')
   const atAnchor = hasStart && shape === 'field' && input.take('anchor')
   const position = hasStart && !atAnchor ? input.position() : undefined
@@ -117,12 +122,11 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
   }
   const height = planeFigures.has(shape) && plane !== 'xz' || ['sphere', 'cuboid', 'helix', 'text'].includes(shape) ? 1.6 : .3
   const origin = position ?? (segment ? [1.5, 1, 4] : [0, height, 4])
-  if (shape === 'pointset') input.fail('issue.worldCommand', { token: 'pointset' }, offset, 'unsupported')
-  return { shape, origin, end, data, look, life, offset, plane, stagger, entrance, formula, text, facing,
+  return { shape, origin, end, data, look, life, offset, plane, stagger, entrance, formula, text, facing, pointset,
     hollow, edges, edgeGap, taper, thickness, velocity, force, forceTicks, atAnchor }
 }
 
-function readActions(input: CommandInput): Action[] {
+export function readActions(input: CommandInput): Action[] {
   const actions: Action[] = []
   let tick = 0
   while (input.take('then')) {
@@ -194,6 +198,33 @@ function readActions(input: CommandInput): Action[] {
         const cycles = input.take('cycles') ? input.integer('cycles', -1) : -1
         if (cycles === 0 || cycles > 0 && tick + period * 2 * cycles > MAX_ACTION_TICK) input.fail('issue.timeLimit')
         actions.push({ ...instant, type, peak, period, cycles })
+        break
+      }
+      case 'expression': {
+        const local = input.take('local')
+        const duration = input.integer('arg.ticks', 0, MAX_ACTION_TICK)
+        if (tick + duration > MAX_ACTION_TICK) input.fail('issue.timeLimit')
+        actions.push({ ...instant, type, local, duration, evaluate: readExpression(input), offset })
+        break
+      }
+      case 'morph': {
+        if (actions.some(action => action.type === 'expression')) input.fail('issue.morphExpression', {}, offset)
+        const options = readMorph(input)
+        actions.push({ ...instant, type, options, duration: options.ticks + options.stagger })
+        break
+      }
+      case 'variable': {
+        const mode = input.choice(['set', 'live', 'ease'] as const)
+        const name = input.name()
+        if (tick !== 0) input.fail('issue.variableTime', {}, offset)
+        if (mode === 'set' && (actions.some(action => action.type !== 'variable' || action.mode !== 'set'))) {
+          input.fail('issue.variableTime', {}, offset)
+        }
+        if (mode === 'set' && actions.some(action => action.type === 'variable' && action.name === name)) {
+          input.fail('issue.duplicate', { label: name }, offset)
+        }
+        const value = mode === 'set' ? input.number('arg.scalar') : readFormula(input)
+        actions.push({ ...(mode === 'ease' ? timed() : instant), type, name, mode, value, offset })
         break
       }
       case 'stop_continuous': actions.push({ ...instant, type }); break

@@ -1,7 +1,10 @@
 import type { Look, RGBA } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
 
-export type Point = { position: Vec3; color: RGBA; look: Look; scale: number; velocity?: Vec3 }
+export type Point = {
+  position: Vec3; color: RGBA; look: Look; scale: number; velocity?: Vec3
+  yaw?: number; pitch?: number; age?: number; life?: number
+}
 export type Segment = { from: Point; to: Point; width: number; taper?: boolean }
 export type Frame = { points: Point[]; segments: Segment[]; count: number }
 export interface Preview {

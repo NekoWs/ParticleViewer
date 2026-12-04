@@ -1,10 +1,10 @@
 import { CommandIssue, type CommandInput, type SyntaxKind } from './input.ts'
 
-type Value = number | boolean | number[] | { [key: string]: Value }
+export type Value = number | boolean | number[] | { [key: string]: Value }
 export type Variables = Record<string, Value>
 export interface Formula { (variables: Variables): Value; offset?: number }
 type NumericOperation = (a: number, b: number) => number | boolean
-type Token = { text: string; from: number; to: number }
+export type FormulaToken = { text: string; from: number; to: number }
 const constants: Record<string, number | boolean> = {
   PI: Math.PI, E: Math.E, TAU: 2 * Math.PI, HALF_PI: Math.PI / 2, QUARTER_PI: Math.PI / 4,
   DEG2RAD: Math.PI / 180, RAD2DEG: 180 / Math.PI, true: true, false: false,
@@ -16,6 +16,9 @@ Object.assign(functions, {
   vec2: (x: number, y = x) => [x, y],
   vec3: (x: number, y = x, z = x) => [x, y, z],
   vec4: (x: number, y = x, z = x, w = x) => [x, y, z, w],
+  color: (r: number, g: number, b: number, a = 1) => [r, g, b, a],
+  ln: Math.log,
+  random: Math.random,
   clamp: (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi),
   mix: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
   lerp: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
@@ -56,13 +59,14 @@ function combine(a: Value, b: Value, op: NumericOperation): Value {
   return op(Number(a), Number(b))
 }
 
-export function formulaTokens(source: string): Token[] {
-  const pattern = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|\{[A-Za-z0-9_.:-]+\}|[A-Za-z_]\w*|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|==|!=|<=|>=|&&|\|\||\*\*|\S/gi
+export function formulaTokens(source: string): FormulaToken[] {
+  const pattern = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|\{[A-Za-z0-9_.:-]+\}|[A-Za-z_]\w*|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|==|!=|<=|>=|&&|\|\||\*\*|[+\-*/%^]=|\S/gi
   return [...source.matchAll(pattern)].map(match => ({ text: match[0], from: match.index, to: match.index + match[0].length }))
 }
 
-function colorFormula(input: CommandInput, argument: ReturnType<CommandInput['read']>, tokens: Token[]) {
-  const { offsets, value } = argument
+export function colorFormula(input: CommandInput, argument: ReturnType<CommandInput['read']>, tokens: FormulaToken[]) {
+  const { offsets, value, from, to } = argument
+  let last = from
   for (const token of tokens) {
     const word = token.text
     let kind: SyntaxKind = 'operator'
@@ -70,16 +74,23 @@ function colorFormula(input: CommandInput, argument: ReturnType<CommandInput['re
     else if (numberToken.test(word) || Object.hasOwn(constants, word) && typeof constants[word] === 'number') kind = 'number'
     else if (Object.hasOwn(functions, word) && value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
     else if (identifier.test(word) || word.startsWith('{')) kind = 'variable'
+    input.mark(last, offsets[token.from], 'string')
     input.mark(offsets[token.from], offsets[token.to], kind)
+    last = offsets[token.to]
   }
+  input.mark(last, to, 'string')
+}
+
+export function readFormulaText(input: CommandInput, label = 'arg.formula') {
+  const argument = input.read(label, null)
+  const tokens = formulaTokens(argument.value)
+  colorFormula(input, argument, tokens)
+  if (!argument.value.trim() || argument.value.length > 2048) input.fail('issue.formulaLength', {}, argument.from)
+  return { ...argument, tokens }
 }
 
 export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
-  const argument = input.read(label, null)
-  const { value, offsets, from } = argument
-  const tokens = formulaTokens(value)
-  colorFormula(input, argument, tokens)
-  if (value.length > 2048) input.fail('issue.formulaLength', {}, from)
+  const { value, offsets, from, tokens } = readFormulaText(input, label)
   const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens)
   evaluate.offset = from
   return evaluate
@@ -104,6 +115,15 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       const value = expression()
       expect(')')
       return value
+    }
+    if (text === '[') {
+      const items: Formula[] = []
+      if (peek() !== ']') {
+        do items.push(expression())
+        while (take(','))
+      }
+      expect(']')
+      return vars => items.map(item => Number(item(vars)))
     }
     if (['+', '-', '!'].includes(text)) {
       const operand = expression(7)
@@ -131,10 +151,31 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       const member = stream[cursor++]
       if (!member || !identifier.test(member.text) || ['constructor', 'prototype', '__proto__'].includes(member.text)) fail(member)
       const base = left
+      if (take('(')) {
+        const args: Formula[] = []
+        if (peek() !== ')') {
+          do args.push(expression())
+          while (take(','))
+        }
+        expect(')')
+        const name = ({ len: 'length' } as Record<string, string>)[member.text] ?? member.text
+        if (!['length', 'normalize', 'dot', 'cross'].includes(name)) fail(member)
+        left = vars => functions[name](...[base(vars), ...args.map(arg => arg(vars))] as never[])
+        continue
+      }
       left = vars => {
         const value = base(vars)
         return Array.isArray(value) ? value[components[member.text]]
           : typeof value === 'object' && Object.hasOwn(value, member.text) ? value[member.text] : NaN
+      }
+    }
+    while (take('[')) {
+      const index = expression()
+      expect(']')
+      const base = left
+      left = vars => {
+        const value = base(vars)
+        return Array.isArray(value) ? value[Math.trunc(Number(index(vars)))] : NaN
       }
     }
     while (Object.hasOwn(operators, peek() ?? '') && operators[peek()!][0] >= min) {
