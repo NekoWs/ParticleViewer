@@ -74,7 +74,8 @@ const colors = colorPicker(get('color-dialog'))
 const editor = makeEditor(get('editor'), initialCommand, source => { pendingSource = source },
   () => assets.catalog, frames => t('textures.frames', { count: frames }), (offset, pointer) => {
     let source = editor.source
-    const color = pointer ? commandColorAt(source, offset) : undefined
+    const keyboardFormula = pointer ? undefined : formulaAt(source, offset)
+    const color = keyboardFormula ? undefined : commandColorAt(source, offset)
     if (color) {
       colors.open(color.rgba, value => {
         if (source !== editor.source) return false
@@ -83,7 +84,7 @@ const editor = makeEditor(get('editor'), initialCommand, source => { pendingSour
       })
       return true
     }
-    const initial = formulaAt(source, offset)
+    const initial = keyboardFormula ?? formulaAt(source, offset)
     if (!initial) return false
     let formula = initial
     const ms = 1000 / TICKS_PER_SECOND
