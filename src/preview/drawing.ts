@@ -70,7 +70,11 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
     .reduce((n, action) => Math.min(n, ready + action.tick + action.duration), Infinity)
   const lifespan = Math.max(...figures.map(({ figure, points }) => figure.life < 0 ? Infinity : points.at(-1)!.born + Math.max(1, figure.life)))
   const capped = !Number.isFinite(Math.min(end, lifespan))
-  const duration = Math.max(1, Math.min(end, lifespan, capped ? Math.max(100, lastBirth + 100, ready + lastAction + 40) : Infinity))
+  const trailsEnd = Math.max(...figures.map(({ figure, points }) => {
+    const expiry = Math.min(end, figure.life < 0 ? Infinity : points.at(-1)!.born + Math.max(1, figure.life))
+    return expiry + (figure.look.trail ? figure.look.trail_linger ?? 0 : 0)
+  }))
+  const duration = Math.min(MAX_TICK, Math.max(1, capped ? Math.max(100, lastBirth + 100, ready + lastAction + 40) : trailsEnd))
   const warnings = [...(capped ? ['warning.unbounded'] : []), ...(command.dryrun ? ['warning.dryrun'] : [])]
   const bounds = figures.flatMap(({ points }) => points.map(point => point.pos))
   for (const morph of morphs.values()) bounds.push(...morph.bounds)
@@ -88,52 +92,74 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
     duration, anchor: command.pivot, bounds, warnings,
     frame(tick) {
       if (command.dryrun) return EMPTY_FRAME
-      if (tick >= end) return EMPTY_FRAME
       const frame: Frame = { points: [], segments: [], count: 0 }
-      const time = tick - ready
-      const expressionTick = expression && expression.duration > 0 ? Math.min(time, expression.tick + expression.duration) : time
-      const timeline = groupTimeline(actions, expressionTick, command.pivot)
-      const activeMorph = Array.from(morphs).findLast(([start]) => start <= time)
-      const morph = activeMorph?.[1].sample(time - activeMorph[0], timeline.anchor)
-      const scope = expression && time >= 0 ? variables(expressionTick) : undefined
+      const frames = new Map<number, ReturnType<typeof poseFrame>>()
+      const at = (tick: number) => {
+        let f = frames.get(tick)
+        if (!f) { f = poseFrame(tick); frames.set(tick, f) }
+        return f
+      }
       let index = 0
+      let trailBudget = MAX_PARTICLES
       for (const { figure, points } of figures) {
-        const active: Point[] = []
+        const trail = figure.look.trail ?? 0
+        const linger = trail ? (figure.look.trail_linger ?? 0) : 0
         for (const point of points) {
           const member = index++
-          const age = tick - point.born
-          if (age < 0 || figure.life >= 0 && age >= Math.max(1, figure.life)) continue
-          const sample = animatePoint(figure, point, age)
-          if (expression && scope) {
-            const local = Math.max(0, expressionTick - expression.tick) * 50
-            const a = Math.floor(local / 50) * 50
-            const ratio = (local - a) / 50
-            const from = expression.evaluate({ ...scope, i: member, n: count, t: a })
-            const result = ratio ? expression.evaluate({ ...scope, i: member, n: count, t: a + 50 }) : from
-            sample.position = mixPosition(from.position, result.position, ratio)
-            if (expression.local) sample.position = add(sample.position, timeline.anchor)
-            sample.color = mixColor(from.color, result.color, ratio).map(clamp01) as RGBA
-            sample.scale *= mix(from.scale, result.scale, ratio)
-          } else {
-            const pose = morph?.(member)
-            sample.position = pose?.position ?? transformed(sample.position, timeline.transforms)
-            if (pose) {
-              sample.yaw = pose.yaw
-              sample.pitch = pose.pitch
-              sample.velocity = pose.velocity ?? sample.velocity
-            }
-            for (const recolor of timeline.recolors) sample.color = mixColor(sample.color, recolor.color, recolor.amount)
-            sample.morphSize = pose?.size
-            sample.scale *= timeline.scale
+          const expiry = Math.min(end, figure.life < 0 ? Infinity : point.born + Math.max(1, figure.life))
+          if (tick < point.born || tick >= expiry + linger) continue
+          const atTick = tick < expiry ? tick : Math.max(point.born, expiry - 1)
+          const sample = at(atTick)(figure, point, member)
+          if (tick < expiry) frame.points.push(sample)
+          if (!trail || trailBudget <= 0) continue
+          const newer = Math.ceil(atTick)
+          const history = [sample.position]
+          for (let step = 1; step <= trail && newer - step >= point.born && trailBudget > 0; step++, trailBudget--) {
+            history.push(at(newer - step)(figure, point, member).position)
           }
-          sample.color[3] *= timeline.alpha
-          active.push(sample)
+          if (history.length > 1) (frame.trails ??= []).push({ point: sample, history,
+            partial: atTick % 1 || 1, opacity: tick < expiry ? 1 : 1 - (tick - expiry) / linger })
         }
-        frame.points.push(...active)
-        frame.count += active.length
       }
+      frame.count = frame.points.length
       return frame
     },
+  }
+
+  function poseFrame(tick: number) {
+    const time = tick - ready
+    const expressionTick = expression && expression.duration > 0 ? Math.min(time, expression.tick + expression.duration) : time
+    const timeline = groupTimeline(actions, expressionTick, command.pivot)
+    const activeMorph = Array.from(morphs).findLast(([start]) => start <= time)
+    const morph = activeMorph?.[1].sample(time - activeMorph[0], timeline.anchor)
+    const scope = expression && time >= 0 ? variables(expressionTick) : undefined
+    return (figure: Figure, point: DrawPoint, member: number) => {
+      const sample = animatePoint(figure, point, tick - point.born)
+      if (expression && scope) {
+        const local = Math.max(0, expressionTick - expression.tick) * 50
+        const a = Math.floor(local / 50) * 50
+        const ratio = (local - a) / 50
+        const from = expression.evaluate({ ...scope, i: member, n: count, t: a })
+        const result = ratio ? expression.evaluate({ ...scope, i: member, n: count, t: a + 50 }) : from
+        sample.position = mixPosition(from.position, result.position, ratio)
+        if (expression.local) sample.position = add(sample.position, timeline.anchor)
+        sample.color = mixColor(from.color, result.color, ratio).map(clamp01) as RGBA
+        sample.scale *= mix(from.scale, result.scale, ratio)
+      } else {
+        const pose = morph?.(member)
+        sample.position = pose?.position ?? transformed(sample.position, timeline.transforms)
+        if (pose) {
+          sample.yaw = pose.yaw
+          sample.pitch = pose.pitch
+          sample.velocity = pose.velocity ?? sample.velocity
+        }
+        for (const recolor of timeline.recolors) sample.color = mixColor(sample.color, recolor.color, recolor.amount)
+        sample.morphSize = pose?.size
+        sample.scale *= timeline.scale
+      }
+      sample.color[3] *= timeline.alpha
+      return sample
+    }
   }
 }
 

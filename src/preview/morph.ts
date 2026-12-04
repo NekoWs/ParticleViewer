@@ -151,11 +151,13 @@ export function makeMorph(options: MorphOptions, start: Pose[], anchor: Vec3, re
         return world(interpolate(at(base), at(base + 1), time - base), currentAnchor, local)
       }
       seek(Math.ceil(time))
-      if (after.completedAt !== undefined && time >= after.completedAt) return index => {
-        const track = after.tracks[index]
+      const completed = after
+      const completedAt = completed.completedAt
+      if (completedAt !== undefined && time >= completedAt) return index => {
+        const track = completed.tracks[index]
         if (track.slot < 0) return undefined
         const pose = options.keep_velocity
-          ? { ...track.pose, position: add(track.pose.position, multiply(track.pose.velocity ?? zero, time - after.completedAt!)) }
+          ? { ...track.pose, position: add(track.pose.position, multiply(track.pose.velocity ?? zero, time - completedAt)) }
           : track.pose
         return world(pose, currentAnchor, local)
       }

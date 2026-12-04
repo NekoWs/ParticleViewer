@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8 } from 'fflate'
+import { Vector3 } from 'three'
 import { imageSample, meshSample, readObj } from '../src/assets/point-assets.ts'
 import { normalizeRef, textureCandidates, textureFrame, vanillaTextureCounts } from '../src/assets/texture-reference.ts'
 import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
+import { trailSegments } from '../src/preview/trails.ts'
 
 function preview(...lines: string[]) {
   const result = parseCommand(lines.join('\n'))
@@ -84,6 +86,24 @@ test('paired strands construct one quad per pair interval with continuous textur
   assert.deepEqual(first.edge.map(point => point.position), [[1, 0, 0], [1, 1, 0]])
   assert.deepEqual(first.range, [0, .5])
   assert.deepEqual(second.range, [.5, 1])
+})
+
+test('historical particle trails seek deterministically, form tubes, and fade after expiry', () => {
+  const drawn = preview('/pdraw draw dot at 0 0 0 look trail 3 trail_sides 4 trail_linger 2 life 5 then move 5 0 0 5')
+  const emitted = preview('/pdraw particle emitter tail move vec3(1,0,0) look trail 3 trail_sides 4 trail_linger 2 life 5 burst')
+  for (const model of [drawn, emitted]) {
+    const initial = model.frame(0).points[0].position
+    const frame = model.frame(3.5)
+    const trail = frame.trails?.[0]
+    assert.ok(trail)
+    assert.deepEqual(trail.point.position, [initial[0] + 3.5, initial[1], initial[2]])
+    assert.equal(trailSegments(trail, .25, new Vector3(0, 0, -10), 100).length, 12)
+    const detached = model.frame(5.5)
+    assert.equal(detached.count, 0)
+    assert.equal(detached.trails?.[0].opacity, .75)
+    assert.equal(model.frame(7).trails?.length ?? 0, 0)
+    assert.deepEqual(model.frame(3.5), frame)
+  }
 })
 
 test('child bursts preserve the game seed, speed, count, and lifetime when seeking', () => {

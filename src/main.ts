@@ -167,7 +167,7 @@ function updateFrame() {
   write('frame-index', t('timeline.frame', { current: number(tick), total: number(player.duration) }))
   write('particle-count', t('viewport.particleCount', { count: number(frame.count) }))
   const empty = get('viewport-empty')
-  empty.dataset.visible = String(!viewport || frame.count === 0)
+  empty.dataset.visible = String(!viewport || frame.count === 0 && !frame.trails?.length)
   const message = !viewport ? 'viewport.webgl' : preview ? 'viewport.none' : 'viewport.empty'
   write('viewport-message', t(message))
   playButton.disabled = disabled

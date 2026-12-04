@@ -9,10 +9,11 @@ export type Point = {
   morphSize?: number
 }
 export type Segment = { from: Point; to: Point } & (
-  | { edge: [Point, Point]; range: [number, number] }
+  | { edge: [Point, Point]; range: [number, number]; across?: [number, number] }
   | { before?: Vec3; after?: Vec3 }
 )
-export type Frame = { points: Point[]; segments: Segment[]; count: number }
+export type Trail = { point: Point; history: Vec3[]; partial: number; opacity: number }
+export type Frame = { points: Point[]; segments: Segment[]; trails?: Trail[]; count: number }
 export interface Preview {
   duration: number
   anchor: Vec3

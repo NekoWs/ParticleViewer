@@ -97,6 +97,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
         const result = preview.frame(tick)
         frame.points.push(...result.points)
         frame.segments.push(...result.segments)
+        if (result.trails) (frame.trails ??= []).push(...result.trails)
         frame.count += result.count
       }
       return frame

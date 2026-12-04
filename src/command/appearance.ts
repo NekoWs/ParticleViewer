@@ -90,7 +90,7 @@ const flags = ['glow', 'additive', 'billboard', 'light_only', 'align_velocity', 
 const curves = ['alpha_curve', 'size_curve', 'red_curve', 'green_curve', 'blue_curve'] as const
 const numeric = {
   scale: [0, Infinity], stretch: [0, 10], emission: [0, 8],
-  trail: [0, 32], trail_sides: [0, 12], trail_linger: [0, 2147483647],
+  trail: [0, 32], trail_sides: [0, 12], trail_linger: [0, 200],
 } as const
 const worldNumeric: Record<string, [number, number]> = {
   light: [0, 15], light_intensity: [0, Infinity], light_range: [0, Infinity], soft: [0, 4],
@@ -163,7 +163,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
         case 'uv': look.uv = [0, 0, 0, 0].map(() => input.number(key)); break
         case 'spin': look.spin = input.vector(key); break
         case 'spin_space': look.spin_space = input.choice(['world', 'local']); break
-        case 'trail_width': look.trail_width = [input.number(key, 0), input.number(key, 0)]; break
+        case 'trail_width': look.trail_width = [input.number(key, 0, 8), input.number(key, 0, 8)]; break
         case 'trail_color': {
           const stop = () => { const raw = input.value('arg.color'); return raw === 'inherit' ? null : color(input, raw) }
           look.trail_color = [stop(), stop()]
@@ -178,6 +178,5 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
   }
   if (!seen.size) input.want('arg.look')
   if (look.spin_space && !look.spin) input.fail('issue.option', { label: 'spin_space' })
-  if (look.trail) warnings.add('warning.trail')
   return look
 }

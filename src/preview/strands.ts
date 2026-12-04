@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts'
 import { MAX_PARTICLES } from '../command/input.ts'
-import type { Point, Segment } from './model.ts'
+import type { Point, Segment, Trail } from './model.ts'
+import { trailSegments } from './trails.ts'
 import { particleDimensions, particleMaterials } from './sprites.ts'
 import type { Transparency, TransparencyPass } from './transparency.ts'
 
@@ -34,12 +35,21 @@ export class Strands {
 
   constructor(private scene: THREE.Scene, private assets: ParticleAssets, private transparency: Transparency) {}
 
-  write(segments: Segment[], camera: THREE.Vector3) {
+  write(segments: Segment[], trails: Trail[], camera: THREE.Vector3) {
     const groups = new Map<string, Sample[]>()
     this.frame++
     this.hasEmission = false
     this.hasTranslucency = false
-    for (const segment of segments.slice(0, MAX_PARTICLES)) {
+    let geometry = segments.slice(0, MAX_PARTICLES)
+    for (const trail of trails) {
+      if (geometry.length >= MAX_PARTICLES) break
+      const { look, age, life } = trail.point
+      if (look.light_only) continue
+      const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
+      const height = particleDimensions(trail.point, texture.sizeFactor)[1] * .5
+      geometry.push(...trailSegments(trail, height, camera, MAX_PARTICLES - geometry.length))
+    }
+    for (const segment of geometry) {
       const { look, age, life } = segment.from
       if (look.light_only) continue
       const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
@@ -109,6 +119,7 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
   for (const { segment, texture } of samples) {
     const { from, to } = segment
     const [u0, v0, u1, v1] = texture.uv
+    let bottom = v0, top = v1
     const a = vector(from), b = vector(to)
     let left = (u0 + u1) * .5, right = left
     let corners: THREE.Vector3[]
@@ -118,6 +129,10 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
       colors = [from, segment.edge[0], to, segment.edge[1]]
       left = THREE.MathUtils.lerp(u0, u1, segment.range[0])
       right = THREE.MathUtils.lerp(u0, u1, segment.range[1])
+      if (segment.across) {
+        bottom = THREE.MathUtils.lerp(v0, v1, segment.across[0])
+        top = THREE.MathUtils.lerp(v0, v1, segment.across[1])
+      }
     } else {
       if (a.distanceToSquared(b) < 1e-8) continue
       const axisA = side(segment.before ? new THREE.Vector3(...segment.before) : a, a, b, camera)
@@ -133,7 +148,7 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
       const light = colors[index].look.glow ? 1 : .92
       batch.position.setXYZ(i, x - batch.object.position.x, y - batch.object.position.y, z - batch.object.position.z)
       batch.tint.setXYZW(i, r * light, g * light, b * light, alpha)
-      batch.uv.setXY(i, index < 2 ? left : right, index % 2 === 0 ? v1 : v0)
+      batch.uv.setXY(i, index < 2 ? left : right, index % 2 === 0 ? top : bottom)
       batch.power.setX(i++, colors[index].look.emission ?? 0)
     }
   }

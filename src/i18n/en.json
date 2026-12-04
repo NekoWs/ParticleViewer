@@ -127,7 +127,6 @@
   "warning.dryrun": "dryrun validates the command.",
   "warning.worldLook": "World lighting, refraction, and depth effects require the game world.",
   "warning.scriptEdits": "Emitter selections and edits apply to particles already born at tick 0 in the script.",
-  "warning.trail": "Individual particle history trails are pending. Emitter strands can be previewed.",
   "warning.resource": "The preview uses a fallback appearance for game resource-pack textures and models.",
   "warning.textFont": "Text geometry is sampled from browser glyphs.",
   "warning.scriptSimultaneous": "Particle sources in this script share the same preview start time.",

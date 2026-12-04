@@ -23,8 +23,8 @@ npm run build
 ## 命令预览
 
 - `draw` 支持独立图元、`also`、错峰入场、寿命曲线和组程序。`then morph` 支持静态与动态目标、粒子匹配、路径、错峰和属性插值。`then expression` 支持按刻更新位置、大小和颜色，以及 `then variable`、`if`、`repeat` 和程序模板调用。
-- 同一脚本内可定义点集、组、程序模板、发射器和发射模板，供后续命令引用。发射器支持本地采样、公式、固定力场、光带、子粒子，以及按分组筛选、修改或删除已出生的粒子。脚本使用共同的第 0 刻，发射器原地操作处理这一刻已经出生的粒子。持续发射的回放窗口从首个发射刻起最多 400 刻。
-- `/pdraw camera`、`/pdraw texture reload` 和 `/pdraw runtime sample coverage` 可在浏览器执行。`/pdraw animation` 已排除。实体绑定、世界碰撞/探测、服务器运行时状态、子配方事件和单粒子历史拖尾尚未模拟。
+- 同一脚本内可定义点集、组、程序模板、发射器和发射模板，供后续命令引用。发射器支持本地采样、公式、固定力场、光带、子粒子，以及按分组筛选、修改或删除已出生的粒子。绘制和发射器均支持带状或管状历史拖尾及死后淡出。脚本使用共同的第 0 刻，发射器原地操作处理这一刻已经出生的粒子。持续发射的回放窗口从首个发射刻起最多 400 刻。
+- `/pdraw camera`、`/pdraw texture reload` 和 `/pdraw runtime sample coverage` 可在浏览器执行。`/pdraw animation` 已排除。实体绑定、世界碰撞/探测、服务器运行时状态和子配方事件尚未模拟。
 
 预览采用脚部 `(0, 0, 0)`、面向 `+Z` 且水平视线的虚拟命令源。解析、采样和材质依据 ParticleDrawing 提交 `aabbeb66b0bf93d78732a71661c3b49cad8c424c` 的命令与 NeoForge 26.3 客户端。更新上游版本时，核对 `CommandInput`、`ClientCommandSuggestions`、粒子运行时及渲染器。 [ParticleDrawing 命令参考](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
 

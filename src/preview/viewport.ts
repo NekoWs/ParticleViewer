@@ -152,6 +152,9 @@ export class Viewport {
     for (const point of bounds) box.expandByPoint(new THREE.Vector3(...point))
     if (includeFrame) {
       for (const { position } of this.frame.points) box.expandByPoint(new THREE.Vector3(...position))
+      for (const trail of this.frame.trails ?? []) for (const position of trail.history) {
+        box.expandByPoint(new THREE.Vector3(...position))
+      }
       for (const segment of this.frame.segments) {
         for (const point of [segment.from, segment.to, ...('edge' in segment ? segment.edge : [])]) {
           box.expandByPoint(new THREE.Vector3(...point.position))
@@ -203,7 +206,7 @@ export class Viewport {
     this.grid.material.uniforms.focus.value.set(this.controls.target.x, this.controls.target.z)
     this.camera.updateMatrixWorld()
     this.sprites.write(this.frame.points, this.camera)
-    this.strands.write(this.frame.segments, this.camera.position)
+    this.strands.write(this.frame.segments, this.frame.trails ?? [], this.camera.position)
     this.updateAxis()
     const grid = this.grid.visible
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)

@@ -127,7 +127,6 @@
   "warning.dryrun": "dryrun 仅校验命令。",
   "warning.worldLook": "场景光照、折射和深度相关外观需要游戏世界。",
   "warning.scriptEdits": "发射器筛选与修改作用于脚本第 0 刻已出生的粒子。",
-  "warning.trail": "粒子自身的历史拖尾尚未模拟。发射器的 strand 光带可直接预览。",
   "warning.resource": "使用浏览器占位外观。游戏资源包贴图和模型需在游戏内查看。",
   "warning.textFont": "文字使用浏览器字形采样。",
   "warning.scriptSimultaneous": "同一脚本的粒子源从同一个预览时钟起点运行。",
