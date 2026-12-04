@@ -25,11 +25,21 @@
   border-radius: 8px;
 }
 #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions {
-  max-width: calc(100% - 66px);
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  right: 8px;
 }
 #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-info { top: 63px; left: 11px; }
+
+@container (max-width: 310px) {
+  #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions {
+    --scene-action-size: clamp(24px, calc((100cqw - 74px) / 5), 44px);
+    gap: 0;
+  }
+  #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions .icon-button {
+    width: var(--scene-action-size);
+    height: var(--scene-action-size);
+  }
+  #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .toolbar-divider { display: none; }
+}
 
 body:has(.phone-sheet[open]) { overflow: hidden; }
 .phone-sheet {
@@ -250,22 +260,29 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
     .viewport-info { top: 65px; left: 11px; }
     .axes { right: 9px; bottom: 6px; }
     .timeline:not([hidden]) {
+      --playback-button-size: clamp(28px, calc((100cqw - 26px) / 6), 44px);
       display: grid;
-      grid-template: 'scrub scrub scrub time' auto 'play transport transport full' 44px / auto minmax(0, 1fr) minmax(0, 1fr) auto;
+      grid-template-areas: 'scrub scrub scrub time time time' 'play transport transport transport transport full';
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       align-items: center;
-      gap: 1px 7px;
+      gap: 1px 2px;
       padding-inline: 8px;
     }
     .timeline-controls { display: contents; }
     #progress { grid-area: scrub; min-width: 0; }
-    .readout { grid-area: time; justify-self: end; }
+    .readout { grid-area: time; justify-self: end; gap: 4px; font-size: clamp(.6rem, 4.2cqw, .73rem); }
+    .timeline-controls .icon-button {
+      width: var(--playback-button-size);
+      max-width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+    }
     .timeline-controls .play-button { grid-area: play; }
     .timeline-controls #fullscreen { grid-area: full; justify-self: end; }
-    .timeline-controls .transport { grid-area: transport; justify-self: center; gap: 0; }
+    .timeline-controls .transport { grid-area: transport; justify-self: stretch; justify-content: space-evenly; gap: 0; }
+    .timeline-controls .transport .icon-button { max-width: 25%; }
   }
-  @container (max-width: 275px) {
-    .viewport-actions .icon-button { width: 41px; }
-    .timeline-controls .icon-button:not(.play-button, #fullscreen) { width: 38px; }
-    .timeline:not([hidden]) { column-gap: 2px; padding-inline: 4px; }
+  @container (max-width: 265px) {
+    .timeline:not([hidden]) { grid-template-areas: 'scrub scrub time time time time' 'play transport transport transport transport full'; }
   }
 }

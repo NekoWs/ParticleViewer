@@ -721,7 +721,6 @@ body:has(.preview-panel[data-expanded]) { overflow: hidden; }
   .timeline-controls .transport { gap: 1px; }
 }
 @container (max-width: 275px) {
-  .viewport-actions { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: flex-end; }
   .viewport-actions .icon-button { width: 25px; height: 27px; }
   .viewport-actions .toolbar-divider { display: none; }
   .viewport-info { top: 72px; left: 8px; }
