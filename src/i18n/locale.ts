@@ -1,5 +1,5 @@
-import en from './en.json'
-import zhCN from './zh-CN.json'
+import en from './en.json' with { type: 'json' }
+import zhCN from './zh-CN.json' with { type: 'json' }
 import type { MessageArgs } from '../command/input.ts'
 
 type Messages = Record<keyof typeof en, string>
@@ -35,6 +35,7 @@ export function t(key: string, args: MessageArgs = {}): string {
 export function localize(root: ParentNode) {
   document.documentElement.lang = current
   root.querySelectorAll<HTMLElement>('[data-i18n]').forEach(element => { element.textContent = t(element.dataset.i18n!) })
+  root.querySelectorAll<HTMLElement>('[data-label]').forEach(element => element.setAttribute('aria-label', t(element.dataset.label!)))
   root.querySelectorAll<HTMLElement>('[data-tip]').forEach(element => {
     const title = t(element.dataset.tip!)
     element.setAttribute('aria-label', title)

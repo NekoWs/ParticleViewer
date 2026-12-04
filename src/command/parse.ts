@@ -1,4 +1,4 @@
-import { chatCommand, CommandInput, CommandIssue, type Span } from './input.ts'
+import { chatCommand, CommandInput, CommandIssue, type CompletionSink, type Span } from './input.ts'
 import { parseDraw, type DrawCommand } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
 import { emitterControls, localVerbs, parseCamera, parseEmitterControl, parseLocal, parseRuntime, type LocalOperation, type LocalVerb } from './local.ts'
@@ -32,7 +32,7 @@ export function parseCommand(source: string): ParseResult {
   return { spans, warnings: [...warnings], command: { kind: 'sequence', commands } }
 }
 
-function splitCommands(source: string) {
+export function splitCommands(source: string) {
   const starts = [0]
   let quoted = false
   let line = 0
@@ -61,15 +61,20 @@ export function copyCommands(source: string) {
   return splitCommands(source).map(chunk => chatCommand(chunk.source)).filter(Boolean).join('\n')
 }
 
-function parseSingle(source: string): Omit<ParseResult, 'command'> & { command?: Command } {
-  const input = new CommandInput(source)
+const roots = ['draw', 'particle', 'camera', 'runtime', 'texture', 'help', 'animation', 'light']
+const particleRoots = ['draw', 'emitter', ...localVerbs, 'help', 'bind', 'unbind']
+
+export function parseSingle(source: string, completions?: CompletionSink): Omit<ParseResult, 'command'> & { command?: Command } {
+  const input = new CommandInput(source, {}, completions)
   const warnings = new Set<string>()
   try {
+    input.suggest(['/pdraw', 'pdraw'])
     if (input.done) input.fail('issue.empty', {}, 0, 'incomplete')
     if (!input.take('/pdraw') && !input.take('pdraw')) {
       if (['/pdraw', 'pdraw'].some(word => word.startsWith(source.trim()))) input.fail('issue.root', {}, source.length, 'incomplete')
       input.fail('issue.root', {}, input.cursor)
     }
+    input.suggest(roots)
     if (input.take('animation')) input.fail('issue.animation', {}, input.last, 'unsupported')
     let command: Command
     if (input.take('draw')) command = parseDraw(input, true, warnings)
@@ -84,15 +89,21 @@ function parseSingle(source: string): Omit<ParseResult, 'command'> & { command?:
       command = { kind: 'help', offset, dryrun: false }
     }
     else if (input.take('particle')) {
+      input.suggest(particleRoots)
       if (input.take('draw')) command = parseDraw(input, false, warnings)
       else if (input.take('emitter')) {
+        input.suggest(emitterControls)
         command = emitterControls.some(control => control === input.peek()) ? parseEmitterControl(input) : parseEmitter(input, warnings)
       } else if (localVerbs.includes(input.peek() as LocalVerb)) {
         command = parseLocal(input, input.choice(localVerbs), warnings)
-      } else if (input.done) return input.expectMore('draw | emitter')
-      else return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
+      } else if (input.done) return input.expectMore('draw/emitter')
+      else if (input.take('help')) {
+        command = { kind: 'help', offset: input.last, dryrun: input.finish() }
+      } else if (particleRoots.includes(input.peek())) return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
+      else return input.fail('issue.unknownCommand', {}, input.cursor)
     } else if (input.done) return { spans: input.spans, warnings: [], issue: new CommandIssue('issue.empty', source.length, {}, 'incomplete') }
-    else return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
+    else if (input.peek() === 'light') return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
+    else return input.fail('issue.unknownCommand', {}, input.cursor)
     return { command, spans: input.spans, warnings: [...warnings] }
   } catch (error) {
     if (!(error instanceof CommandIssue)) throw error

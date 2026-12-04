@@ -66,7 +66,7 @@ function definition(input: CommandInput): Runtime {
   }
   input.expect('from')
   input.expect('emitter')
-  return { op: 'save', name, definition: { emitter: input.name(), params, depends } }
+  return { op: 'save', name, definition: { emitter: input.name('emitter'), params, depends } }
 }
 
 function instance(input: CommandInput): Instantiate {
@@ -87,7 +87,7 @@ function instance(input: CommandInput): Instantiate {
       result.sample = sample
     } else if (key === 'from') {
       if (!input.take('pointset')) return world()
-      result.pointset = input.name()
+      result.pointset = input.name('pointset')
       if (input.take('key')) result.memberKey = input.value('key')
     } else if (key === 'param') {
       const name = input.name()

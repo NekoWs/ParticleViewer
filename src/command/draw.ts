@@ -82,7 +82,7 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     input.expect(key)
     return true
   }
-  const pointset = shape === 'pointset' ? input.name() : undefined
+  const pointset = shape === 'pointset' ? input.name('pointset') : undefined
   const hasStart = required(segment ? 'from' : 'at')
   const atAnchor = hasStart && shape === 'field' && input.take('anchor')
   const position = hasStart && !atAnchor ? input.position() : undefined
@@ -261,7 +261,7 @@ export function readActions(input: CommandInput, depth = 0): Action[] {
         break
       }
       case 'call': {
-        const name = input.name()
+        const name = input.name('program')
         const args = Object.create(null) as Record<string, string>
         while (!input.done && !programTerminators.has(input.peek())) {
           const key = input.name()

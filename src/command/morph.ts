@@ -38,7 +38,7 @@ export function readPointTarget(input: CommandInput, allowAll: boolean): PointTa
       return { kind, text, height, count: input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : undefined }
     }
     case 'group':
-    case 'pointset': return { kind, name: input.name() }
+    case 'pointset': return { kind, name: input.name(kind) }
     case 'image':
     case 'mesh': {
       const resource = input.choice(['file', 'resource']) === 'resource'
@@ -84,8 +84,9 @@ export function readMorph(input: CommandInput): MorphOptions {
       case 'converge': options.converge = input.number(field, Number.MIN_VALUE); break
       case 'path': options.path = input.choice(['straight', 'quadratic', 'cubic'] as const); break
       case 'easing': {
-        const easing = input.value('arg.easing').toLowerCase()
         const modes = ['linear', 'in_quad', 'out_quad', 'in_out_quad', 'out_cubic', 'in_out_cubic', 'out_back']
+        input.suggest(modes, 'value')
+        const easing = input.value('arg.easing').toLowerCase()
         if (easing === 'none') options.easing = 'linear'
         else if (easing === 'back') options.easing = 'out_back'
         else if (modes.includes(easing)) options.easing = easing as MorphOptions['easing']
@@ -102,6 +103,7 @@ export function readMorph(input: CommandInput): MorphOptions {
       case 'space': options.space = input.choice(['world', 'local'] as const); break
     }
   }
+  if (input.done) input.suggest(fields.filter(field => !seen.has(field)))
   if (target.kind !== 'formula' && (options.yaw || options.pitch || options.size || options.attributes || options.dynamic)) {
     input.fail('issue.morphStatic', {}, offset)
   }

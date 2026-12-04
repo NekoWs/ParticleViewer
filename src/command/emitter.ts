@@ -57,15 +57,16 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     if (seen.has(key)) input.fail('issue.duplicate', { label: key })
     seen.add(key)
   }
+  const repeatable = ['let', 'update', 'spawn', 'move', 'both', 'with', 'without']
   while (!input.done && input.peek() !== 'dryrun') {
     const field = input.choice(sections)
-    if (!['let', 'update', 'spawn', 'move', 'both', 'with', 'without'].includes(field)) once(field)
+    if (!repeatable.includes(field)) once(field)
     const offset = input.last
     switch (field) {
       case 'at': {
         if (input.peek().startsWith('@')) input.fail('issue.worldCommand', { token: field }, offset, 'unsupported')
         if (input.take('emitter')) {
-          command.parent = input.name()
+          command.parent = input.name('emitter')
           command.origin = [0, 0, 0]
         } else {
           command.parent = undefined
@@ -200,12 +201,14 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       case 'burst': {
         command.action = field
         const modes = ['standard', 'instanced', 'synced', ...(field === 'burst' ? ['gpu'] : [])]
+        input.suggest(modes)
         if (modes.includes(input.peek())) command.mode = input.choice(modes)
         command.dryrun = input.finish()
         break
       }
     }
   }
+  if (!command.action) input.suggest(sections.filter(field => (!seen.has(field) || repeatable.includes(field)) && (field !== 'without' || base)))
   for (const key of command.updates.keys()) if (!command.variables.has(key)) input.fail('issue.variable', { token: key })
   for (const field of [...command.birth.keys(), ...command.motion.keys(), ...command.change.keys()]) {
     if (!outputs.test(field) && !command.state.has(field)) input.fail('issue.output', { token: field })

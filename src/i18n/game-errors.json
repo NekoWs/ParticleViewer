@@ -1,0 +1,40 @@
+{
+  "en": {
+    "command.preview.expected": "Expected %1$s",
+    "command.preview.number": "Expected a valid number",
+    "command.preview.integer": "Expected a valid integer",
+    "command.preview.range": "Expected a number between %1$s and %2$s",
+    "command.preview.trailing": "Unexpected argument",
+    "command.preview.invalid_name": "Invalid name",
+    "error.command.v2.draw_life": "Staggered members must still be alive when the program begins.",
+    "error.command.v2.color_range": "A color formula must return three RGB channels between 0 and 1.",
+    "error.command.v2.group_programmed": "Group %1$s already has a program. Redraw it to replace its members.",
+    "error.command.v2.timeline_limit": "A group action exceeds the timeline range.",
+    "error.command.v2.live_cursor": "Live variable changes require time zero in this command.",
+    "error.command.curve_format": "Use tick:value[:easing] for %1$s.",
+    "error.command.color_format": "Use #RRGGBB or #RRGGBBAA for %1$s.",
+    "error.command.color_digits": "Use hexadecimal digits in %1$s.",
+    "error.group.morph_position": "Use a separate group for morph.",
+    "error.texture.fps": "Use a frame rate in (0,120].",
+    "error.texture.frame_nonnegative": "Use a nonnegative frame index."
+  },
+  "zh-CN": {
+    "command.preview.expected": "需要 %1$s",
+    "command.preview.number": "需要有效数值",
+    "command.preview.integer": "需要有效整数",
+    "command.preview.range": "数值须在 %1$s 到 %2$s 之间",
+    "command.preview.trailing": "此处有多余的参数",
+    "command.preview.invalid_name": "名称格式无效",
+    "error.command.v2.draw_life": "错峰生成的成员须存活到编排开始。",
+    "error.command.v2.color_range": "颜色公式须返回三分量 RGB，分量范围为 0 到 1。",
+    "error.command.v2.group_programmed": "组 %1$s 已有编排。可用同名绘制替换成员。",
+    "error.command.v2.timeline_limit": "组动作超出时间轴范围。",
+    "error.command.v2.live_cursor": "实时变量修改必须位于本条命令的时间 0。",
+    "error.command.curve_format": "%1$s 格式为 tick:value[:easing]。",
+    "error.command.color_format": "颜色 %1$s 需为 #RRGGBB 或 #RRGGBBAA。",
+    "error.command.color_digits": "颜色 %1$s 需要十六进制数字。",
+    "error.group.morph_position": "请在独立粒子组使用 morph。",
+    "error.texture.fps": "贴图帧率需要在 (0,120]。",
+    "error.texture.frame_nonnegative": "贴图帧号不能为负。"
+  }
+}

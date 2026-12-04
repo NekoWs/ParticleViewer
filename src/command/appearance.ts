@@ -31,6 +31,7 @@ export const mixColor = (a: RGBA, b: RGBA, t: number) => a.map((v, i) => mix(v, 
 
 export function ease(input: CommandInput, fallback: string, acceptsAlias = true) {
   if (!input.take('ease') && !(acceptsAlias && input.take('easing'))) return fallback
+  input.suggest(['linear', 'none', 'step', ...Object.keys(bezier)], 'value')
   const mode = normalizeEase(input.value('arg.easing'))
   if (!validEase(mode)) input.fail('issue.easing', { token: mode })
   return mode
@@ -78,7 +79,9 @@ function readCurve(input: CommandInput, key: string): Curve {
   return points
 }
 
-export function color(input: CommandInput, raw = input.value('arg.color')): RGBA {
+export function color(input: CommandInput, value?: string): RGBA {
+  if (value === undefined) input.suggest(Object.keys(namedColors), 'value')
+  const raw = value ?? input.value('arg.color')
   const key = raw.trim().toLowerCase()
   const hex = (Object.hasOwn(namedColors, key) ? namedColors[key] : raw).replace(/^#/, '')
   if (!/^(?:[\da-f]{6}|[\da-f]{8})$/i.test(hex)) input.fail('issue.color', { token: raw })
@@ -107,6 +110,11 @@ export const drawingVariables = new Set(['i', 'n', 'u'])
 export function readLook(input: CommandInput, warnings: Set<string>, context: 'draw' | 'beam' | 'emitter' = 'draw', names?: ReadonlySet<string>): Look {
   const look: Look = {}
   const seen = new Set<string>()
+  const available = () => [...(context === 'beam' ? beamFields : fields)].filter(raw => {
+    const key = Object.hasOwn(alias, raw) ? alias[raw] : raw
+    const slot = key === 'gradient' ? 'color' : key.startsWith('size_') && key !== 'size_curve' ? 'size' : key
+    return !seen.has(slot) && (context !== 'emitter' || key !== 'gradient')
+  })
   while (fields.has(input.peek())) {
     const raw = input.peek()
     input.expect(raw)
@@ -151,12 +159,14 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
           break
         }
         case 'texture':
+          input.suggest([], 'texture')
           look.texture = input.value('arg.texture')
           if (look.texture.length > 256 || /^(particle|sheet):/.test(look.texture) && !normalizeRef(look.texture)) {
             input.fail('issue.textureReference', { token: look.texture })
           }
           break
         case 'model':
+          input.suggest(['none', 'particledrawing:builtin/cube', 'particledrawing:builtin/octahedron'], 'value')
           look.model = input.value('arg.model')
           if (!['none', 'particledrawing:builtin/cube', 'particledrawing:builtin/octahedron'].includes(look.model)) warnings.add('warning.resource')
           break
@@ -176,6 +186,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
       }
     }
   }
+  if (input.done) input.suggest(available())
   if (!seen.size) input.want('arg.look')
   if (look.spin_space && !look.spin) input.fail('issue.option', { label: 'spin_space' })
   return look

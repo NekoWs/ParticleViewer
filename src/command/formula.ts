@@ -105,6 +105,7 @@ export function colorFormula(input: CommandInput, argument: ReturnType<CommandIn
 }
 
 export function readFormulaText(input: CommandInput, label = 'arg.formula') {
+  input.suggest([...Object.keys(functions), ...Object.keys(constants)], 'formula')
   const argument = input.read(label, null)
   const tokens = formulaTokens(argument.value)
   colorFormula(input, argument, tokens)
@@ -113,6 +114,7 @@ export function readFormulaText(input: CommandInput, label = 'arg.formula') {
 }
 
 export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
+  if (names) input.suggest(names, 'formula')
   const { value, offsets, from, tokens } = readFormulaText(input, label)
   const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens)
   evaluate.offset = from

@@ -3,6 +3,9 @@ export type IssueKind = 'error' | 'incomplete' | 'unsupported'
 export type SyntaxKind = 'keyword' | 'value' | 'number' | 'string' | 'function' | 'variable' | 'operator' | 'error'
 export interface Span { from: number; to: number; kind: SyntaxKind }
 export type Vec3 = [number, number, number]
+export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formula'
+export type NameCatalog = 'pointset' | 'emitter' | 'group' | 'template' | 'program'
+export type CompletionSink = (values: Iterable<string>, kind: CompletionKind, names?: NameCatalog) => void
 
 export class CommandIssue extends Error {
   declare key: string
@@ -32,10 +35,16 @@ export class CommandInput {
   last = 0
   readonly source: string
   substitutions: Readonly<Record<string, string>>
+  private completions?: CompletionSink
 
-  constructor(source: string, substitutions: Readonly<Record<string, string>> = {}) {
+  constructor(source: string, substitutions: Readonly<Record<string, string>> = {}, completions?: CompletionSink) {
     this.source = source
     this.substitutions = substitutions
+    this.completions = completions
+  }
+
+  suggest(values: Iterable<string>, kind: CompletionKind = 'keyword', names?: NameCatalog) {
+    if (this.completions && this.done) this.completions(values, kind, names)
   }
 
   skip() {
@@ -69,6 +78,7 @@ export class CommandInput {
   }
 
   take(word: string) {
+    this.suggest([word])
     if (this.peek() !== word) return false
     this.last = this.cursor
     this.cursor += word.length
@@ -81,9 +91,10 @@ export class CommandInput {
   }
 
   choice<T extends string>(choices: readonly T[], kind: SyntaxKind = 'keyword'): T {
+    this.suggest(choices, kind === 'keyword' ? 'keyword' : 'value')
     const value = this.peek() as T
-    if (!choices.includes(value)) this.want(choices.join(' | '))
-    return this.read(choices.join(' | '), kind).value as T
+    if (!choices.includes(value)) this.want(choices.join('/'))
+    return this.read(choices.join('/'), kind).value as T
   }
 
   read(label: string, kind: SyntaxKind | null = 'value') {
@@ -102,7 +113,7 @@ export class CommandInput {
       if (quoted && char === '\\') {
         const next = this.source[this.cursor++]
         if (next === undefined) break
-        if (!['"', '\\', 'n', 't'].includes(next)) this.fail('issue.escape', {}, this.cursor - 2)
+        if (!['"', '\\', 'n', 't'].includes(next)) this.fail('issue.escape', { token: next }, this.cursor)
         value += { n: '\n', t: '\t' }[next] ?? next
       } else {
         value += char
@@ -116,6 +127,9 @@ export class CommandInput {
         this.fail('issue.quote', {}, this.source.length, 'incomplete')
       }
       this.cursor++
+      if (this.cursor < this.source.length && !/\s/.test(this.source[this.cursor])) {
+        this.fail('issue.expected', { label }, this.cursor)
+      }
     }
     if (kind) this.mark(from, this.cursor, quoted && kind === 'value' ? 'string' : kind)
     return { value: substitute(value, this.substitutions), from, to: this.cursor, offsets }
@@ -125,7 +139,8 @@ export class CommandInput {
     return this.read(label, kind).value
   }
 
-  name() {
+  name(catalog?: NameCatalog) {
+    if (catalog) this.suggest([], 'value', catalog)
     const name = this.value('arg.name')
     if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(name)) this.fail('issue.name')
     return name
@@ -136,13 +151,17 @@ export class CommandInput {
   }
 
   integer(label: string, min = 0, max = MAX_TICK, kind: SyntaxKind = 'number') {
-    return this.numeric(label, /^[+-]?\d+$/, min, max, kind)
+    return this.numeric(label, /^[+-]?\d+$/, min, max, kind, true)
   }
 
-  private numeric(label: string, pattern: RegExp, min: number, max: number, kind: SyntaxKind) {
+  private numeric(label: string, pattern: RegExp, min: number, max: number, kind: SyntaxKind, integer = false) {
     const raw = this.value(label, kind)
     const number = Number(raw)
-    if (!pattern.test(raw) || !Number.isFinite(number)) this.fail('issue.number', { label })
+    if (!pattern.test(raw) || !Number.isFinite(number)) {
+      const pending = integer ? /^[+-]$/ : /^(?:[+-]|[+-]?\.|[+-]?(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?)$/
+      this.fail(integer ? 'issue.integer' : 'issue.number', { label }, this.last,
+        this.cursor === this.source.length && pending.test(raw) ? 'incomplete' : 'error')
+    }
     if (number < min || number > max) this.fail('issue.range', { label, min, max })
     return number
   }
@@ -153,21 +172,29 @@ export class CommandInput {
 
   position(): Vec3 {
     const first = this.skip()
-    const values = [0, 1, 2].map(() => this.read('arg.position', 'number'))
-    const local = values[0].value.startsWith('^')
-    return values.map(({ value, from }, axis) => {
+    const values: Vec3 = [0, 0, 0]
+    let marker: string | undefined
+    for (let i = 0; i < 3; i++) {
+      const left = 3 - i
+      if (i === 0) this.suggest(['~ ~ ~', '^ ^ ^'], 'number')
+      else if (marker === '~' || marker === '^') this.suggest([Array(left).fill(marker).join(' ')], 'number')
+      const { value, from } = this.read('arg.position', 'number')
       const prefix = value[0]
+      if (i === 0) marker = prefix
       const relative = prefix === '~' || prefix === '^'
-      if (local !== (prefix === '^')) this.fail('issue.coordinates', {}, first)
+      if ((marker === '^') !== (prefix === '^')) this.fail('issue.coordinates', {}, first)
       const raw = relative ? value.slice(1) : value
       if (raw !== '' && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !Number.isFinite(Number(raw))) {
-        this.fail('issue.number', { label: 'arg.position' }, from)
+        this.fail('issue.number', { label: 'arg.position' }, from,
+          this.cursor === this.source.length && /^[+-]?\.?$/.test(raw) ? 'incomplete' : 'error')
       }
-      return Number(raw) + (!relative && axis !== 1 && !raw.includes('.') ? 0.5 : 0)
-    }) as Vec3
+      values[i] = Number(raw) + (!relative && i !== 1 && !raw.includes('.') ? 0.5 : 0)
+    }
+    return values
   }
 
   flag() {
+    this.suggest(['true', 'false'])
     const value = this.peek()
     return ['true', 'false'].includes(value) ? this.choice(['true', 'false']) === 'true' : true
   }

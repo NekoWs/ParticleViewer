@@ -1,9 +1,9 @@
-import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
-import { Decoration, EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
+import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { autocompletion } from '@codemirror/autocomplete'
+import { acceptCompletion, autocompletion, completionStatus, type Completion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
-import { textureCandidates } from '../assets/texture-reference.ts'
+import { commandCompletion, type Candidate } from '../command/completion.ts'
 
 const highlight = StateEffect.define<{ spans: Span[]; issue?: CommandIssue }>()
 const colors = StateField.define({
@@ -32,6 +32,11 @@ const colors = StateField.define({
 export function makeEditor(parent: HTMLElement, document: string, changed: (source: string) => void,
   catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string) {
   const copy = new Compartment()
+  const insert = (view: EditorView, from: number, to: number, candidate: Candidate) => {
+    const suffix = view.state.sliceDoc(to, to + 1)
+    const text = candidate.insert + (candidate.kind !== 'formula' && (!suffix || !/\s/.test(suffix)) ? ' ' : '')
+    view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.complete' })
+  }
   const extensions: Extension[] = [
     colors,
     lineNumbers(),
@@ -41,15 +46,26 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       if (update.docChanged) changed(update.state.doc.toString())
     }),
     history(),
-    autocompletion({ activateOnTyping: true, maxRenderedOptions: 12, override: [context => {
-      const typed = context.matchBefore(/(?:^|\s)texture[ \t]+(?:"[^"\r\n]*|[^\s"]*)$/)
-      if (!typed) return null
-      const prefix = typed.text.trimStart().replace(/^texture[ \t]+/, '')
-      const tail = context.state.sliceDoc(context.pos, context.state.doc.length)
-      const suffix = prefix.startsWith('"') ? /^[^"\r\n]*"?/.exec(tail)?.[0] ?? '' : /^\S*/.exec(tail)?.[0] ?? ''
-      const options = textureCandidates(prefix, catalog()).map(item => ({ label: item.label, apply: item.apply, detail: describe(item.frames), type: 'constant' }))
-      return { from: context.pos - prefix.length, to: context.pos + suffix.length, options, filter: false }
+    tooltips({ parent: window.document.body }),
+    autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, override: [context => {
+      const result = commandCompletion(context.state.doc.toString(), context.pos, catalog())
+      if (!result) return null
+      const options: Completion[] = result.options.map(item => ({
+        label: item.label, detail: item.frames === undefined ? undefined : describe(item.frames),
+        type: item.kind === 'texture' ? 'constant' : item.kind,
+        apply: (view, _completion, from, to) => insert(view, from, to, item),
+      }))
+      return { ...result, options, filter: false }
     }] }),
+    Prec.highest(keymap.of([{ key: 'Tab', run(view) {
+      if (completionStatus(view.state) === 'active' && acceptCompletion(view)) return true
+      const { main } = view.state.selection
+      if (!main.empty) return false
+      const result = commandCompletion(view.state.doc.toString(), main.head, catalog())
+      if (!result) return false
+      insert(view, result.from, result.to, result.options[0])
+      return true
+    } }])),
     keymap.of([...defaultKeymap, ...historyKeymap]),
   ]
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })

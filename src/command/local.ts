@@ -62,7 +62,7 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
     case 'template': command = readTemplate(input); break
     case 'field': command = { kind: verb, ...readField(input) }; break
     case 'use': {
-      const template = input.name()
+      const template = input.name('template')
       input.expect('as')
       const name = input.name()
       const args = readParams(input, 'arg')
@@ -75,9 +75,10 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
       const target = verb === 'clear' || verb === 'delete'
         ? input.choice(verb === 'clear' ? ['emitter', 'group'] as const : ['emitter', 'group', 'template'] as const)
         : 'emitter'
-      const name = verb === 'start' || verb === 'burst' ? input.name() : pattern(input)
+      const name = verb === 'start' || verb === 'burst' ? input.name('emitter') : pattern(input)
       const modes: ActionMode[] = ['standard', 'instanced', 'synced']
       if (verb === 'burst') modes.push('gpu')
+      if (verb === 'start' || verb === 'burst') input.suggest(modes)
       const mode = (verb === 'start' || verb === 'burst') && modes.includes(input.peek() as ActionMode) ? input.choice(modes) : undefined
       command = { kind: 'control', op: verb, target, name, mode }
     }
@@ -92,7 +93,7 @@ export function parseEmitterControl(input: CommandInput): LocalOperation {
     const operation = readParticleOperation(input, op)
     return { kind: 'particleOperation', operation, offset, dryrun: input.finish() }
   }
-  const name = op === 'list' ? undefined : input.name()
+  const name = op === 'list' ? undefined : input.name('emitter')
   const overrides = op === 'edit' ? input.source.slice(input.skip()) : undefined
   if (op === 'edit') input.cursor = input.source.length
   return { kind: 'emitterControl', op, offset, name, overrides, dryrun: input.finish() }
@@ -128,7 +129,7 @@ function readPointSet(input: CommandInput, warnings: Set<string>): PointSetOp {
   const op = input.choice(['define', 'copy', 'transform', 'combine', 'filter', 'sort', 'shuffle', 'list', 'inspect', 'delete'] as const)
   if (op === 'list') return { op }
   if (op === 'delete') return { op, name: pattern(input) }
-  const source = input.name()
+  const source = input.name(op === 'define' ? undefined : 'pointset')
   const into = () => {
     if (!input.take('into')) input.expect('as')
     return input.name()
@@ -155,7 +156,7 @@ function readPointSet(input: CommandInput, warnings: Set<string>): PointSetOp {
     }
     case 'combine':
       input.choice(['merge', 'sequence'])
-      return { op, source, other: input.name(), name: into() }
+      return { op, source, other: input.name('pointset'), name: into() }
     case 'filter': return { op, source, formula: readFormula(input, 'arg.formula', new Set(['x', 'y', 'z', 'i', 'n', 'u'])), name: into() }
     case 'sort': return { op, source, axis: input.choice([...axes, 'index'] as const), name: into() }
     case 'shuffle': {
@@ -171,7 +172,7 @@ function readPointSet(input: CommandInput, warnings: Set<string>): PointSetOp {
 function readGroup(input: CommandInput, warnings: Set<string>): GroupOp {
   if (input.take('list')) return { op: 'list' }
   if (input.take('clear_all')) return { op: 'clear_all' }
-  const name = input.name()
+  const name = input.name('group')
   const op = input.choice(['status', 'create', 'reset', 'append', 'program', 'morph'] as const)
   switch (op) {
     case 'status': return { name, op }
@@ -201,7 +202,7 @@ function readProgram(input: CommandInput): ProgramOp {
   const op = input.choice(['define', 'list', 'inspect', 'delete'] as const)
   if (op === 'list') return { op }
   if (op === 'delete') return { op, name: pattern(input) }
-  const name = input.name()
+  const name = input.name(op === 'inspect' ? 'program' : undefined)
   if (op === 'inspect') return { op, name }
   const parameters = Object.create(null) as Record<string, string>
   if (input.take('with')) {
@@ -224,12 +225,12 @@ function readProgram(input: CommandInput): ProgramOp {
 
 function readTemplate(input: CommandInput): LocalCommand {
   if (input.take('list')) return { kind: 'template', op: 'list' }
-  if (input.take('inspect')) return { kind: 'template', op: 'inspect', name: input.name() }
+  if (input.take('inspect')) return { kind: 'template', op: 'inspect', name: input.name('template') }
   if (input.take('delete')) return { kind: 'template', op: 'delete', name: pattern(input) }
   const name = input.name()
   if (input.take('from')) {
     input.expect('emitter')
-    return { kind: 'template', op: 'define', name, emitter: input.name(), template: { parameters: {}, body: '' } }
+    return { kind: 'template', op: 'define', name, emitter: input.name('emitter'), template: { parameters: {}, body: '' } }
   }
   const parameters = readParams(input, 'param')
   const body = input.source.slice(input.skip()).replace(/\s*dryrun\s*$/, '')
