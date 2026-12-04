@@ -16,6 +16,18 @@ test('command completions follow the active branch, including continued and mult
   assert.ok(labels('/pdraw draw circle then morph slots all vec3(u,0,0) ')?.includes('allocation'))
   assert.deepEqual(labels('/pdraw draw circle\n# /pdr'), undefined)
   assert.deepEqual(labels('/pdraw draw circle\n/pdr'), ['/pdraw'])
+  assert.deepEqual(labels('pdr'), ['pdraw'])
+  assert.deepEqual(labels('pdraw draw circle\npdr'), ['pdraw'])
+})
+
+test('completion keeps its token range across explicit continuations', () => {
+  const source = 'pdraw draw circle \\\r\n  rad'
+  const result = commandCompletion(source, source.length)
+  assert.deepEqual(result?.options.map(option => option.insert), ['radius'])
+  assert.equal(result?.from, source.indexOf('rad'))
+  assert.equal(result?.to, source.length)
+  assert.equal(labels('pdraw draw circle \\\n  pdr'), undefined)
+  assert.deepEqual(labels('pdraw draw circle\n# ignored \\\n  pdr'), ['pdraw'])
 })
 
 test('completion replaces only the token under the caret and preserves formula quotes and later commands', () => {

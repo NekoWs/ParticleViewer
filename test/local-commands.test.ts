@@ -68,6 +68,33 @@ test('copy keeps continuation lines and removes comments while retaining quoted 
     '/pdraw draw text "#tag" at 0 0 0\n/pdraw texture reload')
 })
 
+test('slashless commands and backslash continuations preview and copy without shifting token offsets', () => {
+  const marker = '\\'
+  const source = [
+    '# heading',
+    `pdraw draw circle ${marker}`,
+    `  radius 2${marker}\t `,
+    '  count 4',
+    '/pdraw draw dot',
+  ].join('\r\n')
+  const parsed = parseCommand(source)
+  assert.equal(parsed.issue, undefined)
+  assert.equal(parsed.command?.kind, 'sequence')
+  assert.deepEqual(parsed.spans.filter(span => span.kind === 'keyword').map(span => source.slice(span.from, span.to)),
+    ['pdraw', 'draw', 'circle', 'radius', 'count', '/pdraw', 'draw', 'dot'])
+  assert.equal(copyCommands(source), '/pdraw draw circle radius 2 count 4\n/pdraw draw dot')
+  assert.equal(preview(source).frame(0).count, 5)
+})
+
+test('explicit continuations leave quoted strings alone and keep the following line in the command', () => {
+  const formula = 'pdraw draw expr count 4 \\\n"vec3(u,\\n0,0)"'
+  const parsed = parseCommand(formula)
+  assert.equal(parsed.issue, undefined)
+  assert.equal(parsed.formulas[0].source, 'vec3(u,\n0,0)')
+  assert.equal(copyCommands(formula), '/pdraw draw expr count 4 "vec3(u,\\n0,0)"')
+  assert.equal(parseCommand('pdraw draw dot \\\npdraw draw dot').issue?.key, 'issue.unexpected')
+})
+
 test('fixed force fields and coverage sampling use in-script coordinates and limits', () => {
   const model = preview('/pdraw particle field wind studio:breeze 10 0.02 1,0,0',
     '/pdraw particle emitter wind move set acceleration field.acceleration life 4 burst')

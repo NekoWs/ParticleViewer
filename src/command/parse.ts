@@ -37,28 +37,46 @@ export function parseCommand(source: string): ParseResult {
 }
 
 export function splitCommands(source: string) {
-  const starts = [0]
+  const starts = [{ start: 0, joinedLines: new Set<number>() }]
   let quoted = false
   let line = 0
+  let continuation = -1
   const input = source.split('')
   for (let i = 0; i < source.length; i++) {
     const char = source[i]
-    if (i === line && !quoted) {
-      const text = source.slice(i, source.indexOf('\n', i) < 0 ? source.length : source.indexOf('\n', i))
-      if (/^\s*#/.test(text)) {
-        for (let j = i; j < i + text.length; j++) input[j] = ' '
-        i += text.length - 1
-        continue
+    if (i === line) {
+      const joined = quoted || continuation === i
+      if (joined) starts.at(-1)!.joinedLines.add(i)
+      if (!quoted) {
+        const newline = source.indexOf('\n', i)
+        const end = newline < 0 ? source.length : newline
+        const text = source.slice(i, end)
+        if (/^\s*#/.test(text)) {
+          for (let j = i; j < end; j++) input[j] = ' '
+          i = end - 1
+          continue
+        }
+        if (i > 0 && !joined && /^\s*\/?pdraw(?:\s|$)/.test(text)) {
+          starts.push({ start: i, joinedLines: new Set<number>() })
+        }
       }
-      if (i > 0 && /^\s*\/?pdraw(?:\s|$)/.test(text)) starts.push(i)
     }
     if (char === '\\' && quoted && i + 1 < source.length && source[i + 1] !== '\n') i++
-    else if (char === '"') quoted = !quoted
+    else if (char === '\\' && !quoted) {
+      const newline = /^[\t ]*\r?\n/.exec(source.slice(i + 1))?.[0]
+      if (newline) {
+        continuation = i + 1 + newline.length
+        input[i] = ' ' // Keep offsets aligned with the editor.
+      }
+    } else if (char === '"') quoted = !quoted
     else if (char === '\n') line = i + 1
   }
   const masked = input.join('')
-  if (!masked.slice(0, starts[1] ?? masked.length).trim() && starts.length > 1) starts.splice(1, 1)
-  return starts.map((start, i) => ({ start, source: masked.slice(start, starts[i + 1]) }))
+  if (starts.length > 1 && !masked.slice(0, starts[1].start).trim()) {
+    starts[1].start = 0
+    starts.shift()
+  }
+  return starts.map(({ start, joinedLines }, i) => ({ start, joinedLines, source: masked.slice(start, starts[i + 1]?.start) }))
 }
 
 export function copyCommands(source: string) {

@@ -12,7 +12,7 @@ export function commandCompletion(source: string, caret: number, textures: Reado
   const chunks = splitCommands(source)
   const chunk = chunks.findLast(chunk => chunk.start <= caret)
   if (!chunk) return
-  const root = lineStart > chunk.start && /^\s*\/?[a-z]*$/i.test(line) && /^\s*\/?p(?:d(?:r(?:a(?:w)?)?)?)?$/i.test(line)
+  const root = lineStart > chunk.start && !chunk.joinedLines.has(lineStart) && /^\s*\/?p(?:d(?:r(?:a(?:w)?)?)?)?$/i.test(line)
   const start = root ? lineStart : chunk.start
   const text = root ? line : chunk.source
   const cursor = caret - start
