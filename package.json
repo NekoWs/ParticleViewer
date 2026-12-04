@@ -7,9 +7,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test",
+    "typecheck": "tsc --noEmit"
   },
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "dependencies": {
     "@codemirror/state": "^6.5.0",
     "@codemirror/view": "^6.44.2",
@@ -19,6 +22,9 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
     "vite": "^8.4.1"
   }
 }

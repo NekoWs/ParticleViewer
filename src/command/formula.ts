@@ -1,0 +1,174 @@
+import { CommandIssue, type CommandInput, type SyntaxKind } from './input.ts'
+
+type Value = number | boolean | number[] | { [key: string]: Value }
+export type Variables = Record<string, Value>
+export interface Formula { (variables: Variables): Value; offset?: number }
+type NumericOperation = (a: number, b: number) => number | boolean
+type Token = { text: string; from: number; to: number }
+const constants: Record<string, number | boolean> = {
+  PI: Math.PI, E: Math.E, TAU: 2 * Math.PI, HALF_PI: Math.PI / 2, QUARTER_PI: Math.PI / 4,
+  DEG2RAD: Math.PI / 180, RAD2DEG: 180 / Math.PI, true: true, false: false,
+}
+const mathFunctions = ['abs', 'acos', 'asin', 'atan', 'atan2', 'ceil', 'cos', 'cosh', 'exp', 'floor', 'log',
+  'log10', 'max', 'min', 'pow', 'round', 'sign', 'sin', 'sinh', 'sqrt', 'tan', 'tanh', 'trunc'] as const
+const functions: Record<string, (...args: never[]) => Value> = Object.fromEntries(mathFunctions.map(name => [name, Math[name]]))
+Object.assign(functions, {
+  vec2: (x: number, y = x) => [x, y],
+  vec3: (x: number, y = x, z = x) => [x, y, z],
+  vec4: (x: number, y = x, z = x, w = x) => [x, y, z, w],
+  clamp: (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi),
+  mix: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
+  lerp: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
+  fract: (x: number) => x - Math.floor(x),
+  mod: (x: number, y: number) => x - y * Math.floor(x / y),
+  step: (edge: number, x: number) => Number(x >= edge),
+  smoothstep: (lo: number, hi: number, x: number) => {
+    const t = Math.min(Math.max((x - lo) / (hi - lo), 0), 1)
+    return t * t * (3 - 2 * t)
+  },
+  length: (v: number[]) => Math.hypot(...v),
+  normalize: (v: number[]) => v.map(x => x / (Math.hypot(...v) || 1)),
+  dot: (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0),
+  cross: (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  rand: (seed: number) => {
+    let x = (seed | 0) + 0x6d2b79f5
+    x = Math.imul(x ^ x >>> 15, x | 1)
+    x ^= x + Math.imul(x ^ x >>> 7, x | 61)
+    return ((x ^ x >>> 14) >>> 0) / 4294967296
+  },
+})
+
+const operators: Record<string, [number, NumericOperation?]> = {
+  '||': [1], '&&': [2], '==': [3, (a, b) => a === b], '!=': [3, (a, b) => a !== b],
+  '<': [4, (a, b) => a < b], '>': [4, (a, b) => a > b],
+  '<=': [4, (a, b) => a <= b], '>=': [4, (a, b) => a >= b],
+  '+': [5, (a, b) => a + b], '-': [5, (a, b) => a - b],
+  '*': [6, (a, b) => a * b], '/': [6, (a, b) => a / b], '%': [6, (a, b) => a % b],
+  '^': [7, (a, b) => a ** b], '**': [7, (a, b) => a ** b],
+}
+const numberToken = /^(?:\d|\.\d)/
+const identifier = /^[A-Za-z_]\w*$/
+const components: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
+
+function combine(a: Value, b: Value, op: NumericOperation): Value {
+  if (Array.isArray(a)) return a.map((x, i) => Number(op(x, Array.isArray(b) ? b[i] : Number(b))))
+  if (Array.isArray(b)) return b.map(y => Number(op(Number(a), y)))
+  return op(Number(a), Number(b))
+}
+
+export function formulaTokens(source: string): Token[] {
+  const pattern = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|\{[A-Za-z0-9_.:-]+\}|[A-Za-z_]\w*|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|==|!=|<=|>=|&&|\|\||\*\*|\S/gi
+  return [...source.matchAll(pattern)].map(match => ({ text: match[0], from: match.index, to: match.index + match[0].length }))
+}
+
+function colorFormula(input: CommandInput, argument: ReturnType<CommandInput['read']>, tokens: Token[]) {
+  const { offsets, value } = argument
+  for (const token of tokens) {
+    const word = token.text
+    let kind: SyntaxKind = 'operator'
+    if (word.startsWith('"')) kind = 'string'
+    else if (numberToken.test(word) || Object.hasOwn(constants, word) && typeof constants[word] === 'number') kind = 'number'
+    else if (Object.hasOwn(functions, word) && value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
+    else if (identifier.test(word) || word.startsWith('{')) kind = 'variable'
+    input.mark(offsets[token.from], offsets[token.to], kind)
+  }
+}
+
+export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
+  const argument = input.read(label, null)
+  const { value, offsets, from } = argument
+  const tokens = formulaTokens(value)
+  colorFormula(input, argument, tokens)
+  if (value.length > 2048) input.fail('issue.formulaLength', {}, from)
+  const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens)
+  evaluate.offset = from
+  return evaluate
+}
+
+export function compileFormula(source: string, names?: ReadonlySet<string>, mapOffset = (index: number) => index, tokens = formulaTokens(source)): Formula {
+  const stream = tokens.filter(({ text }) => !text.startsWith('//') && !text.startsWith('/*'))
+  let cursor = 0
+  const peek = () => stream[cursor]?.text
+  const fail = (token = stream[cursor]): never => {
+    throw new CommandIssue('issue.formula', mapOffset(token?.from ?? source.length), { token: token?.text ?? '…' })
+  }
+  const take = (word: string) => peek() === word && Boolean(++cursor)
+  const expect = (word: string) => { if (!take(word)) fail() }
+
+  function primary(): Formula {
+    const token = stream[cursor++]
+    if (!token) fail()
+    const { text } = token
+    if (numberToken.test(text)) return () => Number(text)
+    if (text === '(') {
+      const value = expression()
+      expect(')')
+      return value
+    }
+    if (['+', '-', '!'].includes(text)) {
+      const operand = expression(7)
+      return vars => text === '!' ? !operand(vars) : combine(0, operand(vars), text === '-' ? (a, b) => a - b : (a, b) => b)
+    }
+    if (!identifier.test(text)) fail(token)
+    if (take('(')) {
+      if (!Object.hasOwn(functions, text)) fail(token)
+      const argumentsList: Formula[] = []
+      if (peek() !== ')') {
+        do argumentsList.push(expression())
+        while (take(','))
+      }
+      expect(')')
+      return vars => functions[text](...argumentsList.map(argument => argument(vars)) as never[])
+    }
+    if (Object.hasOwn(constants, text)) return () => constants[text]
+    if (names && !names.has(text)) fail(token)
+    return vars => Object.hasOwn(vars, text) ? vars[text] : NaN
+  }
+
+  function expression(min = 0): Formula {
+    let left = primary()
+    while (take('.')) {
+      const member = stream[cursor++]
+      if (!member || !identifier.test(member.text) || ['constructor', 'prototype', '__proto__'].includes(member.text)) fail(member)
+      const base = left
+      left = vars => {
+        const value = base(vars)
+        return Array.isArray(value) ? value[components[member.text]]
+          : typeof value === 'object' && Object.hasOwn(value, member.text) ? value[member.text] : NaN
+      }
+    }
+    while (Object.hasOwn(operators, peek() ?? '') && operators[peek()!][0] >= min) {
+      const op = stream[cursor++].text
+      const [priority, fn] = operators[op]
+      const right = expression(priority + Number(priority !== 7))
+      const previous = left
+      left = vars => op === '&&' ? previous(vars) && right(vars)
+        : op === '||' ? previous(vars) || right(vars) : combine(previous(vars), right(vars), fn!)
+    }
+    if (min === 0 && take('?')) {
+      const whenTrue = expression()
+      expect(':')
+      const whenFalse = expression()
+      const condition = left
+      left = vars => condition(vars) ? whenTrue(vars) : whenFalse(vars)
+    }
+    return left
+  }
+
+  const evaluate = expression()
+  if (cursor !== stream.length) fail()
+  return evaluate
+}
+
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector'): [number, number, number]
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'boolean'): boolean
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'scalar'): number
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector' | 'boolean' | 'scalar'): Value {
+  let result: Value | undefined
+  try { result = formula(vars) } catch { /* Report runtime failures at the formula argument. */ }
+  const valid = type === 'vector' ? Array.isArray(result) && result.length === 3 && result.every(Number.isFinite)
+    : type === 'boolean' ? typeof result === 'boolean'
+      : Number.isFinite(result)
+  if (!valid) throw new CommandIssue('issue.formulaResult', formula.offset ?? 0, { label: 'arg.' + type })
+  return result!
+}
