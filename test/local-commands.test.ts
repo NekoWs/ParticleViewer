@@ -3,7 +3,7 @@ import test from 'node:test'
 import { strToU8 } from 'fflate'
 import { Vector3 } from 'three'
 import { imageSample, meshSample, readObj } from '../src/assets/point-assets.ts'
-import { normalizeRef, textureCandidates, textureFrame, vanillaTextureCounts } from '../src/assets/texture-reference.ts'
+import { normalizeRef, textureCandidates, textureFrame, textureFrameRect, vanillaTextureCounts } from '../src/assets/texture-reference.ts'
 import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import { trailSegments } from '../src/preview/trails.ts'
@@ -161,6 +161,13 @@ test('26.3 texture completions use official frame counts and timing rules', () =
   assert.equal(textureFrame(20, 40, 8, 20), 4)
   assert.equal(textureFrame(59, -1, 8), 7)
   assert.equal(textureFrame(60, -1, 8), 0)
+})
+
+test('the scene and texture browser crop the same atlas frame, including the last partial row', () => {
+  const grid = { width: 16, height: 24, columns: 3, frames: 8 }
+  assert.deepEqual(textureFrameRect(grid, 4), { x: 16, y: 24, width: 16, height: 24 })
+  assert.deepEqual(textureFrameRect(grid, 999), { x: 16, y: 48, width: 16, height: 24 })
+  assert.deepEqual(textureFrameRect(grid, -1), { x: 0, y: 0, width: 16, height: 24 })
 })
 
 test('image points use pixel centers and alpha, and OBJ points preserve deterministic area sampling', () => {

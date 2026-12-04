@@ -146,7 +146,27 @@ export function mountLayout(root: HTMLElement) {
         <input id="texture-files" type="file" hidden multiple accept=".zip,.jar,.png,.obj" />
       </div>
       <div class="texture-intro"><span data-i18n="textures.summary"></span><span id="texture-import-status" aria-live="polite"></span></div>
-      <div id="texture-list" class="texture-list"></div>
+      <div class="texture-browser">
+        <div id="texture-list" class="texture-list"></div>
+        <section class="texture-preview" aria-labelledby="texture-preview-title">
+          <div class="texture-preview-heading">
+            <h3 id="texture-preview-title" data-i18n="textures.preview"></h3>
+            ${button('texture-copy', 'copy', 'textures.copySelected')}
+          </div>
+          <div class="texture-preview-stage">
+            <canvas id="texture-preview-image" width="240" height="180" aria-hidden="true"></canvas>
+            <span id="texture-preview-message" role="status"></span>
+          </div>
+          <code class="texture-preview-name" id="texture-preview-name"></code>
+          <div class="texture-preview-readout"><span id="texture-preview-size"></span><output id="texture-frame-index" for="texture-frame"></output></div>
+          <div class="texture-transport">
+            ${button('texture-previous', 'previousFrame', 'textures.previousFrame')}
+            ${button('texture-play', 'play', 'textures.playFrames')}
+            ${button('texture-next', 'nextFrame', 'textures.nextFrame')}
+            <input id="texture-frame" type="range" min="0" max="1" value="0" step="1" data-label="textures.selectFrame" />
+          </div>
+        </section>
+      </div>
     </dialog>
     <dialog class="panel formula-dialog" id="formula-dialog" aria-labelledby="formula-title">
       <div class="panel-heading">

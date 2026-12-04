@@ -1,11 +1,14 @@
 import { strFromU8, unzip } from 'fflate'
 import * as THREE from 'three'
-import { builtinTextures, minecraftClient, normalizeRef, resourceId, textureFrame, type ParticleTextureReference } from './texture-reference.ts'
+import { builtinTextures, minecraftClient, normalizeRef, resourceId, textureFrame, textureFrameRect, type ParticleTextureReference } from './texture-reference.ts'
 
-type ImageTexture = { texture: THREE.Texture; width: number; height: number; translucent: boolean }
+type ImageTexture = { texture: THREE.Texture; width: number; height: number; translucent: boolean; source?: HTMLCanvasElement }
 type Sequence = { image: ImageTexture; frames: number; width: number; height: number; columns: number; fps?: number; inset: number }
-type Entry = { state: 'loading' | 'ready' | 'missing'; sequence?: Sequence }
+type Entry = { state: 'loading' | 'ready' | 'missing'; sequence?: Sequence; promise?: Promise<Sequence | undefined> }
 export type TextureSample = { image: ImageTexture; uv: [number, number, number, number]; sizeFactor: number }
+export type TexturePreview = Pick<Sequence, 'frames' | 'width' | 'height' | 'columns' | 'fps'> & {
+  source: HTMLCanvasElement; firstFrame: number
+}
 export type AssetStatus = { sources: number; state: 'idle' | 'loading' | 'ready' | 'error'; missing: string[] }
 
 const png = /^assets\/[a-z0-9_.-]+\/textures\/.+\.png$/
@@ -22,6 +25,7 @@ export class ParticleAssets {
   private sequences = new Map<string, Entry>()
   private textures = new Set<ImageTexture>()
   private builtin = new Map<string, ImageTexture>()
+  private builtinPreviews = new Map<string, HTMLCanvasElement>()
   private versionDownload?: Promise<void>
   private active = new Set<string>()
   private packs = 0
@@ -102,6 +106,27 @@ export class ParticleAssets {
     return this.files.get(name) ?? this.files.get(name.replaceAll('\\', '/').split('/').at(-1) ?? '')
   }
 
+  async preview(name: string): Promise<TexturePreview | undefined> {
+    if (this.isBuiltin(name)) {
+      const image = this.makeBuiltin(name)
+      let source = this.builtinPreviews.get(name)
+      if (!source) {
+        source = canvasFor(image.width, image.height)
+        const data = (image.texture as THREE.DataTexture).image.data
+        if (!data) return
+        const pixels = new Uint8ClampedArray(data)
+        source.getContext('2d')!.putImageData(new ImageData(pixels, image.width, image.height), 0, 0)
+        this.builtinPreviews.set(name, source)
+      }
+      return { source, width: image.width, height: image.height, columns: 1, frames: 1, firstFrame: 0 }
+    }
+    const entry = this.request(name)
+    const sequence = entry?.sequence ?? await entry?.promise
+    if (!sequence?.image.source) return
+    return { source: sequence.image.source, width: sequence.width, height: sequence.height,
+      columns: sequence.columns, frames: sequence.frames, fps: sequence.fps, firstFrame: normalizeRef(name)?.frame ?? 0 }
+  }
+
   sample(name: string | undefined, style: string | undefined, age: number, lifetime: number, uv?: number[]): TextureSample {
     let key = name ?? (style === 'soft_dot' || style === 'line' ? 'particledrawing:builtin/' + style : 'white')
     let sequence: Sequence | undefined
@@ -119,8 +144,9 @@ export class ParticleAssets {
     const inset = sequence?.inset ?? 0
     const w = crop ? Math.max(1, Math.round(crop[2] - crop[0])) : sequence?.width ?? image.width
     const h = crop ? Math.max(1, Math.round(crop[3] - crop[1])) : sequence?.height ?? image.height
-    const x = (crop ? Math.round(crop[0]) : 0) + (sequence ? (frame % sequence.columns) * sequence.width : 0)
-    const y = (crop ? Math.round(crop[1]) : 0) + (sequence ? Math.floor(frame / sequence.columns) * sequence.height : 0)
+    const offset = sequence ? textureFrameRect(sequence, frame) : undefined
+    const x = (crop ? Math.round(crop[0]) : 0) + (offset?.x ?? 0)
+    const y = (crop ? Math.round(crop[1]) : 0) + (offset?.y ?? 0)
     const omitsDensity = key.startsWith('particle:') || key.startsWith('sheet:')
     return { image, uv: [bounded((x + inset) / image.width), bounded((y + inset) / image.height),
       bounded((x + w - inset) / image.width), bounded((y + h - inset) / image.height)],
@@ -163,24 +189,29 @@ export class ParticleAssets {
   }
 
   private request(name: string) {
-    if (this.sequences.has(name) || this.isBuiltin(name)) return
+    const previous = this.sequences.get(name)
+    if (previous || this.isBuiltin(name)) return previous
     const entry: Entry = { state: 'loading' }
     this.sequences.set(name, entry)
     const revision = this.revision
-    void this.load(name).then(sequence => {
+    entry.promise = this.load(name).then(sequence => {
       if (revision !== this.revision) {
         sequence.image.texture.dispose()
-        return
+        return undefined
       }
       this.textures.add(sequence.image)
       entry.sequence = sequence
       entry.state = 'ready'
-      this.changed()
+      if (this.active.has(name)) this.changed()
+      return sequence
     }).catch(() => {
-      if (revision !== this.revision) return
-      entry.state = 'missing'
-      this.changed()
-    })
+      if (revision === this.revision) {
+        entry.state = 'missing'
+        if (this.active.has(name)) this.changed()
+      }
+      return undefined
+    }).finally(() => { entry.promise = undefined })
+    return entry
   }
 
   private read(path: string) { return this.assets.get(path) ?? this.vanilla.get(path) }
@@ -284,7 +315,7 @@ function fromCanvas(canvas: HTMLCanvasElement): ImageTexture {
   const { width, height } = canvas
   const pixels = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height).data
   const translucent = pixels.some((byte, i) => i % 4 === 3 && byte < 255)
-  return { texture: configure(new THREE.CanvasTexture(canvas)), width, height, translucent }
+  return { texture: configure(new THREE.CanvasTexture(canvas)), width, height, translucent, source: canvas }
 }
 
 export async function bitmap(bytes?: Uint8Array) {

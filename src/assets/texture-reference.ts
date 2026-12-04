@@ -39,6 +39,12 @@ export function textureFrame(age: number, life: number, frames: number, fps?: nu
   return Math.floor(time / 60 * frames) % frames
 }
 
+export function textureFrameRect(grid: { width: number; height: number; columns: number; frames: number }, frame: number) {
+  const index = Math.max(0, Math.min(grid.frames - 1, Math.floor(frame)))
+  return { x: index % grid.columns * grid.width, y: Math.floor(index / grid.columns) * grid.height,
+    width: grid.width, height: grid.height }
+}
+
 export function textureCandidates(prefix: string, imported: ReadonlyMap<string, number> = new Map()) {
   const quoted = prefix.startsWith('"')
   const fragment = (quoted ? prefix.slice(1) : prefix).toLowerCase()
