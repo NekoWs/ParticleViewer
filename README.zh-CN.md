@@ -4,7 +4,7 @@
 
 Particle Viewer 是面向 Minecraft ParticleDrawing 命令的浏览器 3D 预览器，支持实时编辑、交互播放、嵌入场景，以及通过命令行导出 PNG、MP4 和胶片条。
 
-[ParticleDrawing 模组](https://github.com/NekoWs/ParticleDrawing) · [命令参考](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
+[在线预览](https://nekows.github.io/ParticleViewer/) · [ParticleDrawing 模组](https://github.com/NekoWs/ParticleDrawing) · [命令参考](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
 
 ## 功能
 

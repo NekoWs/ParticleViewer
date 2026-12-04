@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing commands. It supports live editing, interactive playback, embeddable scenes, and command-line export to PNG, MP4, and filmstrips.
 
-[ParticleDrawing mod](https://github.com/NekoWs/ParticleDrawing) · [Command reference](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
+[Live preview](https://nekows.github.io/ParticleViewer/) · [ParticleDrawing mod](https://github.com/NekoWs/ParticleDrawing) · [Command reference](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
 
 ## Features
 
