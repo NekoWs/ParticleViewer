@@ -16,21 +16,36 @@ npm run build
 
 ## 使用
 
-- 粘贴 `/pdraw draw`、`/pdraw particle draw` 或 `/pdraw particle emitter` 命令，预览随有效输入更新。编辑器的复制按钮会整理成便于粘贴到游戏聊天框的单行命令。
+- 粘贴一条命令或同一段 `.mcfunction` 脚本，预览随有效输入更新。脚本支持 `#` 注释和命令续行，定义在同一文档内按顺序解析。复制按钮为每条命令生成一行聊天框写法。
 - 视口可旋转、平移和缩放。时间轴按 Minecraft 的 20 刻/秒计时，支持拖动、播放、暂停、按刻和按秒跳转。工具栏可适配视图、重置镜头、切换网格或全屏。
 - 右上角可切换简体中文和英语。语言偏好保存在当前浏览器，切换时保留命令、镜头与时间轴位置。
 
-## 预览范围
+## 命令预览
 
-当前实现覆盖独立几何绘制、`also`、错峰入场、寿命曲线、常用组动作以及带本地采样和公式的发射器。`/pdraw animation` 不参与预览。游戏世界、实体、已保存对象、资源包素材、高级组程序和渲染管线相关功能需要在游戏内验证。文字使用浏览器字形，内置材质由 Three.js 近似。预览器会在编辑器中提示这些边界。持续发射使用最多 400 个模拟刻的浏览器窗口。
+- `draw` 支持独立图元、`also`、错峰入场、寿命曲线和组程序。`then morph` 支持静态与动态目标、粒子匹配、路径、错峰和属性插值。`then expression` 支持按刻更新位置、大小和颜色，以及 `then variable`、`if`、`repeat` 和程序模板调用。
+- 同一脚本内可定义点集、组、程序模板、发射器和发射模板，供后续命令引用。发射器支持本地采样、公式、固定力场、光带、子粒子，以及按分组筛选、修改或删除已出生的粒子。脚本使用共同的第 0 刻，发射器原地操作处理这一刻已经出生的粒子。持续发射的回放窗口从首个发射刻起最多 400 刻。
+- `/pdraw camera`、`/pdraw texture reload` 和 `/pdraw runtime sample coverage` 可在浏览器执行。`/pdraw animation` 已排除。实体绑定、世界碰撞/探测、服务器运行时状态、子配方事件和单粒子历史拖尾尚未模拟。
 
-预览采用脚部 `(0, 0, 0)`、面向 `+Z` 且水平视线的虚拟命令源。解析与采样依据 ParticleDrawing 提交 `7d20a935d3722069ec09b2bf18d6d205f3e09307` 的命令及客户端实现。更新上游版本时，先核对命令文档、`CommandInput`、`ClientCommandSuggestions` 和粒子采样规则。 [ParticleDrawing 命令参考](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
+预览采用脚部 `(0, 0, 0)`、面向 `+Z` 且水平视线的虚拟命令源。解析、采样和材质依据 ParticleDrawing 提交 `aabbeb66b0bf93d78732a71661c3b49cad8c424c` 的命令与 NeoForge 26.3 客户端。更新上游版本时，核对 `CommandInput`、`ClientCommandSuggestions`、粒子运行时及渲染器。 [ParticleDrawing 命令参考](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
+
+## 26.3 贴图与渲染
+
+顶部的粒子贴图面板可搜索 **115 个原版粒子贴图定义**。编辑器提供相同的命令补全，包括 `particle:minecraft:end_rod#0` 固定帧、`@20` 指定帧率，以及导入资源包后的 `sheet:` 图集。点击列表项复制引用。首次使用原版贴图会从 Mojang 下载并缓存校验过的客户端包。站点只内置贴图 ID 和帧数。
+
+通过同一面板可导入 `.zip`、`.jar`、`.png` 和 `.obj`。浏览器在当前会话使用导入资源，支持原版粒子定义、ParticleDrawing 图集、PNG 像素和 OBJ 表面采样。可从本地 26.3 客户端包重新生成索引。
+
+```sh
+node tools/update-texture-index.mjs /path/to/26.3-client.jar
+```
+
+场景采用原始贴图帧、游戏粒子四边形尺寸和朝向规则、26.3 透明度分段合成以及泛光采样。缺少浮点渲染目标的设备使用常规透明混合。环境光照、方块遮挡、场景折射和字体取决于运行环境，网页空场景和游戏场景需要分别验证。
 
 ## 维护
 
 | 目录 | 职责 |
 | --- | --- |
 | `src/command/` | 命令语法、诊断、上色范围、安全公式求值 |
+| `src/assets/` | 原版贴图索引、资源包和点采样素材 |
 | `src/preview/` | 图元取样、发射器计算、Three.js 视口 |
 | `src/ui/` | 编辑器、示例、布局和时间轴 |
 | `src/i18n/` | 以功能域命名的稳定文案键 |
