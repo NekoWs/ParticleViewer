@@ -135,6 +135,7 @@
   "notice.list": "当前脚本对象：{names}。",
   "notice.emptyList": "当前脚本中没有对应对象。",
   "notice.named": "已准备“{name}”。",
+  "notice.runtimeInstance": "运行时实例“{name}”包含 {count} 个本地成员。",
   "notice.pointset": "点集“{name}”有 {count} 个点。",
   "notice.emitterDefined": "已找到发射器“{name}”的配置。",
   "notice.group": "组“{name}”在起始帧有 {count} 个可见成员。",

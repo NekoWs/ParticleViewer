@@ -3,7 +3,7 @@ import { readFormula, type Formula } from './formula.ts'
 import { readMorph, readPointTarget, type MorphOptions, type PointTarget } from './morph.ts'
 import type { CommandInput, Vec3 } from './input.ts'
 import { readField, type FieldOp } from './fields.ts'
-import { readCoverage, type Coverage } from './coverage.ts'
+import { readRuntime, type Runtime } from './runtime.ts'
 import { readParticleOperation, type ParticleOperation } from './emitter.ts'
 
 export type Axis = 'x' | 'y' | 'z'
@@ -44,7 +44,7 @@ export type LocalCommand =
   | { kind: 'camera'; shot?: CameraShot }
   | { kind: 'textureReload' | 'help' }
   | ({ kind: 'field' } & FieldOp)
-  | { kind: 'coverage'; request: Coverage }
+  | { kind: 'runtime'; runtime: Runtime }
 
 export type LocalOperation = LocalCommand & { offset: number; dryrun: boolean }
 
@@ -119,11 +119,9 @@ export function parseCamera(input: CommandInput): LocalOperation {
 }
 
 export function parseRuntime(input: CommandInput): LocalOperation {
-  if (!input.take('sample')) {
-    return input.fail('issue.worldCommand', { token: 'runtime ' + input.peek() }, input.cursor, 'unsupported')
-  }
-  const request = readCoverage(input)
-  return { kind: 'coverage', request, offset: request.offset, dryrun: input.finish() }
+  const offset = input.skip()
+  const runtime = readRuntime(input)
+  return { kind: 'runtime', runtime, offset, dryrun: input.finish() }
 }
 
 function readPointSet(input: CommandInput, warnings: Set<string>): PointSetOp {

@@ -12,6 +12,7 @@ import { type Frame, type Preview } from './model.ts'
 import { pointSetOperation } from './pointsets.ts'
 import { forceFields } from './fields.ts'
 import { coverage } from './coverage.ts'
+import { LocalRuntime } from './runtime.ts'
 
 const origin: Vec3 = [0, 0, 0]
 type Group = { command: DrawCommand; preview?: Preview; draft?: MorphOptions; offset: number }
@@ -51,6 +52,8 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     if (!sample?.length) throw new CommandIssue('issue.pointSource', 0, { token: 'asset' in target ? target.asset : target.kind })
     return sample
   }
+  const runtime = new LocalRuntime({ emitter: name => requireName(emitters, name).declaration,
+    points: name => requireName(pointsets, name), notify })
 
   for (const { command, start } of entries) {
     offset = start
@@ -76,6 +79,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
       } catch (error) { rethrowAt(error, entry.offset) }
     }
   }
+  for (const source of runtime.sources()) previews.push(emission(source.command, source.resolve ?? resolver, fieldQuery))
   const previewPoints = !previews.length && inspection ? inspection : []
   const fallback: Frame = {
     points: previewPoints.map(position => ({ position, color: [.55, .87, 1, 1], scale: 1, look: { size: [.07, .07], glow: true } })),
@@ -130,8 +134,12 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
       case 'help': notify('notice.help'); break
       case 'textureReload': if (!command.dryrun) reloadTextures = true; notify('notice.texturesReload'); break
       case 'camera': if (!command.dryrun) camera = command.shot; notify(command.shot ? 'notice.camera' : 'notice.localReady'); break
-      case 'coverage': {
-        const result = coverage(command.request)
+      case 'runtime': {
+        if (command.runtime.op !== 'coverage') {
+          runtime.apply(command.runtime, command.dryrun)
+          break
+        }
+        const result = coverage(command.runtime.request)
         inspection = result.samples
         notify('notice.coverage', { count: result.samples.length, gap: Number(result.gap.toPrecision(4)) })
         if (result.truncated) warnings.add('warning.coverageLimit')

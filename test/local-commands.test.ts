@@ -77,6 +77,22 @@ test('fixed force fields and coverage sampling use in-script coordinates and lim
   assert.ok(probe.warnings.includes('warning.coverageLimit'))
 })
 
+test('runtime definitions instantiate point-set members with validated numeric parameters', () => {
+  const lines = [
+    '/pdraw particle emitter source sample count 1 rate 1 life 8 move vec3(0,rise,0) with variable rise 0',
+    '/pdraw particle pointset define positions formula 2 "vec3(i*3,0,0)"',
+    '/pdraw runtime definition save rise param rise number default 2 max 5 from emitter source',
+    '/pdraw runtime instantiate rise as sample from pointset positions key "p-{index}" bind per_member sample point param rise 3',
+    '/pdraw runtime instance rename sample renamed',
+    '/pdraw runtime instance stop renamed',
+    '/pdraw runtime instance members renamed p-*',
+  ]
+  const model = preview(...lines)
+  assert.deepEqual(model.frame(1).points.map(point => point.position), [[0, 3, 0], [3, 3, 0]])
+  assert.deepEqual(model.notes?.at(-1)?.args, { names: 'p-0, p-1' })
+  assert.throws(() => preview(...lines.slice(0, 3), lines[3].replace('rise 3', 'rise 9')), /issue.option/)
+})
+
 test('paired strands construct one quad per pair interval with continuous texture coordinates', () => {
   const band = preview('/pdraw particle emitter ribbon sample count 6 spawn vec3(i%2,floor(i/2),0) strand all edge_pairs rate all max all life 10 burst')
   const frame = band.frame(0)

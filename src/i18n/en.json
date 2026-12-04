@@ -135,6 +135,7 @@
   "notice.list": "Objects in this script: {names}.",
   "notice.emptyList": "This script has no matching objects.",
   "notice.named": "Prepared “{name}”.",
+  "notice.runtimeInstance": "Runtime instance “{name}” contains {count} local members.",
   "notice.pointset": "Point set “{name}” has {count} points.",
   "notice.emitterDefined": "Found the configuration for emitter “{name}”.",
   "notice.group": "Group “{name}” has {count} visible members at the start.",
