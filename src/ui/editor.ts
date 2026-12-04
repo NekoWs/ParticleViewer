@@ -114,6 +114,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })
   return {
     get source() { return editor.state.doc.toString() },
+    inspectSelection() { return inspect(editor.state.selection.main.head) },
     replaceArgument(from: number, to: number, insert: string) {
       editor.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' })
     },

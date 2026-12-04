@@ -13,6 +13,7 @@ Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing co
 - Explore 50 tutorial presets covering geometry, appearance, timing, emitters, and morphs. Open the sparkles button in the editor and select an animated thumbnail. Each lesson explains what to observe and lets you switch between two editable commands at the same playback time.
 - Orbit, pan, and zoom in the 3D viewport. Play, scrub, or step through the simulation by frame or second.
 - Dock and resize the editor or float the 3D scene. Browse animated particle textures and import local resource packs.
+- On phones and tablets, drag with one finger to orbit and pinch with two fingers to zoom. Tap a formula or color in the editor, then tap the inspection button in its toolbar.
 - Share the current command as a link or iframe and export stills, videos, or timestamped filmstrips from the CLI.
 
 ## Quick start

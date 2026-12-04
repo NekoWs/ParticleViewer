@@ -67,12 +67,12 @@ export class Viewport {
   private frame = EMPTY_FRAME
   private dirty = true
   private hasFramed = false
+  private readonly touch = matchMedia('(pointer: coarse)')
   private gridEnabled = true
 
   constructor(private host: HTMLElement, private axis: HTMLElement | undefined, assets: ParticleAssets) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true })
     this.renderer.setClearColor(0x10131c, 0)
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.transparency = new Transparency(this.renderer)
     this.sprites = new Sprites(this.scene, assets, this.transparency)
@@ -103,6 +103,9 @@ export class Viewport {
     if (!width || !height) return
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
+    const budget = this.touch.matches ? Math.max(1, Math.sqrt(1_600_000 / (width * height))) : 2
+    const ratio = Math.min(devicePixelRatio, budget, 2)
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(width, height, false)
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2())
     this.bloom.resize(size.x, size.y)

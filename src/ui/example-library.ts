@@ -6,10 +6,12 @@ import { createPreview } from '../preview/create-preview.ts'
 import type { Frame, Point, Preview } from '../preview/model.ts'
 import { particleDimensions } from '../preview/sprites.ts'
 import { examples, type ExampleId } from './examples.ts'
+import { popupSpace } from './visual-viewport.ts'
+import { touchActivation } from './touch.ts'
 
 const byId = new Map(examples.map(example => [example.id, example]))
 
-export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => void) {
+export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId, touch: boolean) => void) {
   const trigger = control.querySelector<HTMLButtonElement>('#examples')!
   const panel = control.querySelector<HTMLElement>('#examples-panel')!
   const header = control.closest<HTMLElement>('.editor-heading')!
@@ -36,9 +38,7 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => 
   }, { root: scroll, rootMargin: '48px 0px' })
 
   function positionPanel() {
-    const headerBox = header.getBoundingClientRect()
-    const below = document.documentElement.clientHeight - headerBox.bottom - 12
-    const above = headerBox.top - 12
+    const { above, below } = popupSpace(header)
     const upward = below < 300 && above > below
     panel.dataset.above = String(upward)
     panel.style.setProperty('--examples-space', Math.max(115, upward ? above : below) + 'px')
@@ -153,6 +153,7 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => 
     if (open && !control.contains(event.target as Node)) close()
   })
   window.addEventListener('resize', () => { if (open) positionPanel() })
+  window.visualViewport?.addEventListener('resize', () => { if (open) positionPanel() })
   for (const [i, tab] of tabs.entries()) {
     tab.addEventListener('click', () => selectTab(i))
     tab.addEventListener('keydown', event => {
@@ -171,9 +172,10 @@ export function exampleLibrary(control: HTMLElement, choose: (id: ExampleId) => 
     card.addEventListener('pointerleave', () => { if (playing === card && document.activeElement !== card) restore() })
     card.addEventListener('focus', () => animate(card))
     card.addEventListener('blur', () => { if (playing === card && !card.matches(':hover')) restore() })
-    card.addEventListener('click', () => {
-      close()
-      choose(cardId(card))
+    card.addEventListener('click', event => {
+      const touch = touchActivation(event)
+      close(touch)
+      choose(cardId(card), touch)
     })
   }
   return { select(id?: ExampleId) {

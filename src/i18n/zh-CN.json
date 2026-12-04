@@ -76,6 +76,8 @@
   "editor.copied": "已复制",
   "editor.copyError": "无法复制命令",
   "editor.clear": "清空命令",
+  "editor.inspect": "检查光标处的公式或颜色",
+  "editor.inspectHint": "先点按公式或颜色，再点按检查按钮。",
   "editor.readout": "{chars} 字符",
   "editor.valid": "命令有效",
   "editor.incomplete": "等待输入",

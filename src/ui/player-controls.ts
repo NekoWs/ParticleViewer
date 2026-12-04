@@ -13,7 +13,8 @@ export function playerControls(stage: HTMLElement, bar: HTMLElement, progress: H
   const owner = stage.ownerDocument
   let tap: { pointer: number; x: number; y: number } | undefined
   const toggle = () => { player.toggle(); update() }
-  const closeToStart = (event: PointerEvent) => !!tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 5
+  const closeToStart = (event: PointerEvent) =>
+    !!tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= (event.pointerType === 'touch' ? 10 : 5)
 
   stage.tabIndex = 0
   stage.setAttribute('role', 'group')
@@ -31,7 +32,7 @@ export function playerControls(stage: HTMLElement, bar: HTMLElement, progress: H
     const isTap = closeToStart(event) && stage.contains(owner.elementFromPoint(event.clientX, event.clientY))
     tap = undefined
     if (!isTap || !player.duration || event.button !== 0) return
-    stage.focus({ preventScroll: true })
+    if (event.pointerType !== 'touch') stage.focus({ preventScroll: true })
     toggle()
   }, true)
   owner.addEventListener('keydown', event => {

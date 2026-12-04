@@ -169,11 +169,13 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       label.append(check, name, value)
       legend.append(label)
     })
-    canvas.addEventListener('pointermove', event => {
+    function inspectSample(event: PointerEvent) {
       const rect = canvas.getBoundingClientRect()
       progress.value = String(Math.round((event.clientX - rect.left - left) / Math.max(1, rect.width - left - right) * Number(progress.max)))
       redraw()
-    })
+    }
+    canvas.addEventListener('pointerdown', inspectSample)
+    canvas.addEventListener('pointermove', inspectSample)
     heading.append(title, legend)
     section.append(heading, canvas)
     plots.push(plot)

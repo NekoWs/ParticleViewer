@@ -20,7 +20,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-body { min-width: 320px; margin: 0; }
+body { margin: 0; }
 button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { color: inherit; }
@@ -253,7 +253,9 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .editor-heading h2 { overflow: hidden; text-overflow: ellipsis; }
 .editor-heading .button-row { flex: none; }
 .dock-choices { top: 48px; right: 8px; padding: 5px; display: grid; grid-template-columns: repeat(2, 1fr); min-width: 184px; }
+.dock-choices[data-above=true] { top: auto; bottom: calc(100% + 4px); }
 .dock-choices button { gap: 7px; min-height: 34px; border: 1px solid transparent; border-radius: 5px; background: transparent; cursor: pointer; font-size: .8rem; color: var(--muted); }
+.dock-choices button[hidden], .touch-inspect { display: none; }
 .dock-choices button:hover, .dock-choices button[aria-pressed=true] { background: #2d3427; color: var(--accent); }
 .dock-choices svg { width: 15px; height: 15px; }
 .dock-guide { position: absolute; inset: var(--workspace-pad-top) var(--workspace-pad-x) var(--workspace-pad-bottom); z-index: 28; visibility: hidden; opacity: 0; pointer-events: none; transition: opacity var(--transition), visibility var(--transition); }
@@ -507,7 +509,7 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .example-check svg { width: 15px; height: 15px; }
 
 .preview-panel { grid-area: scene; display: grid; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; container-type: inline-size; }
-.workspace[data-floating=true] .preview-panel:not(:fullscreen) {
+.workspace[data-floating=true] .preview-panel:not(:fullscreen, [data-expanded]) {
   position: absolute; inset: 0 auto auto 0; z-index: 10;
   width: min(var(--float-width, clamp(300px, 49vw, 680px)), calc(100% - 2 * var(--workspace-pad-x)));
   height: min(var(--float-height, clamp(300px, 54dvh, 570px)), calc(100% - var(--workspace-pad-top) - var(--workspace-pad-bottom)));
@@ -515,7 +517,7 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
   border-color: #454b5f; box-shadow: 0 12px 42px #000a;
 }
 .floating-title-zone, .floating-resize { display: none; }
-.workspace[data-floating=true] .preview-panel:not(:fullscreen) :is(.floating-title-zone, .floating-resize) { display: block; }
+.workspace[data-floating=true] .preview-panel:not(:fullscreen, [data-expanded]) :is(.floating-title-zone, .floating-resize) { display: block; }
 .floating-title-zone { position: absolute; z-index: 1; inset: 0 0 auto; height: 60px; touch-action: none; }
 .floating-title-zone:focus-visible { outline: 1px solid var(--accent); outline-offset: -5px; }
 .floating-resize { position: absolute; z-index: 4; touch-action: none; }
@@ -528,8 +530,8 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .floating-resize:is([data-resize=nw], [data-resize=ne], [data-resize=se], [data-resize=sw]) { width: 12px; height: 12px; }
 .floating-resize:is([data-resize=nw], [data-resize=se]) { cursor: nwse-resize; }
 .floating-resize:is([data-resize=ne], [data-resize=sw]) { cursor: nesw-resize; }
-.workspace[data-floating=true] .preview-panel:not(:fullscreen) .viewport-actions { pointer-events: none; }
-.workspace[data-floating=true] .preview-panel:not(:fullscreen) .viewport-actions button { pointer-events: auto; }
+.workspace[data-floating=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions { pointer-events: none; }
+.workspace[data-floating=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions button { pointer-events: auto; }
 .viewport-stage {
   position: relative;
   isolation: isolate;
@@ -606,6 +608,11 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 }
 .viewport-toast[data-show=true] { opacity: 1; transform: translate(-50%, 0); }
 .preview-panel:fullscreen { width: 100%; height: 100%; border: 0; border-radius: 0; }
+body:has(.preview-panel[data-expanded]) { overflow: hidden; }
+#app .preview-panel[data-expanded] {
+  position: fixed; z-index: 60; inset: 0; width: 100%; height: var(--visual-height, 100dvh);
+  border: 0; border-radius: 0; transform: none;
+}
 
 .timeline { min-width: 0; border-top: 1px solid var(--edge); background: #191b22; padding: 5px 15px 8px; }
 .timeline[hidden] { display: none; }

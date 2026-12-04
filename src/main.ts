@@ -1,6 +1,7 @@
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './style.css'
+import './mobile.css'
 import { CommandIssue } from './command/input.ts'
 import { isPendingCompletion } from './command/completion.ts'
 import { commandColorAt, replaceColor } from './command/color-edit.ts'
@@ -26,12 +27,15 @@ import { textureLibrary } from './ui/textures.ts'
 import { dockWorkspace } from './ui/workspace.ts'
 import { formulaInspector } from './ui/formula-inspector.ts'
 import { colorPicker } from './ui/color-picker.ts'
+import { trackVisualViewport } from './ui/visual-viewport.ts'
+import { touchActivation } from './ui/touch.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const locationOptions = previewLocation(window.location.search)
 const initialCommand = locationOptions.command ?? examples[0].command
 root.dataset.previewOnly = String(locationOptions.only)
 mountLayout(root)
+trackVisualViewport()
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const slider = get<HTMLInputElement>('progress')
 const panel = get('preview-panel')
@@ -236,16 +240,16 @@ function toast(key: string) {
   }, 1800)
 }
 
-function chooseExample(id: string) {
+function chooseExample(id: string, touch: boolean) {
   const example = examples.find(example => example.id === id)
   if (!example) return
   education.show(example)
-  loadExample(example.command, example.poster)
+  loadExample(example.command, example.poster, !touch)
 }
 
-function loadExample(source: string, poster?: number) {
+function loadExample(source: string, poster?: number, focus = false) {
   const opening = poster !== undefined
-  if (editor.source !== source) editor.replace(source, opening)
+  if (editor.source !== source) editor.replace(source, focus)
   else if (!opening) return
   pendingSource = undefined
   refreshCommand(source, opening, poster ?? player.frame)
@@ -276,7 +280,10 @@ function updateTextureState() {
     ? t('textures.missing', { name: missing.join(', ') }) : ''
 }
 
-get('clear').addEventListener('click', () => editor.replace('', true))
+get('clear').addEventListener('click', event => editor.replace('', !touchActivation(event)))
+get('inspect-command').addEventListener('click', () => {
+  if (!editor.inspectSelection()) toast('editor.inspectHint')
+})
 get('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(copyCommands(editor.source))
@@ -299,18 +306,33 @@ gridButton.addEventListener('click', () => {
 })
 get('fit').addEventListener('click', () => viewport?.fit(false))
 get('reset-view').addEventListener('click', () => viewport?.fit(true))
-get('fullscreen').addEventListener('click', async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen()
-    else await panel.requestFullscreen()
-  } catch { toast('viewport.fullscreenError') }
+const fullscreenControl = get('fullscreen')
+fullscreenControl.addEventListener('click', async () => {
+  if (document.fullscreenElement === panel) {
+    await document.exitFullscreen().catch(() => toast('viewport.fullscreenError'))
+  } else if (panel.hasAttribute('data-expanded')) {
+    panel.removeAttribute('data-expanded')
+  } else {
+    if (document.fullscreenEnabled && panel.requestFullscreen) {
+      try { await panel.requestFullscreen(); return } catch { /* Use the in-page fullscreen mode. */ }
+    }
+    panel.setAttribute('data-expanded', '')
+  }
 })
-document.addEventListener('fullscreenchange', () => {
-  const full = document.fullscreenElement === panel
-  const control = get('fullscreen')
+function syncFullscreen() {
+  const expanded = panel.hasAttribute('data-expanded')
+  const full = document.fullscreenElement === panel || expanded
+  const control = fullscreenControl
   control.dataset.tip = full ? 'viewport.exitFullscreen' : 'viewport.fullscreen'
   control.replaceChildren(icon(full ? 'minimize' : 'maximize'))
+  for (const element of root.querySelectorAll<HTMLElement>('.top-bar, .sidebar, #editor-splitter')) element.inert = expanded
+  docking?.refresh()
   localize(root)
+}
+document.addEventListener('fullscreenchange', syncFullscreen)
+new MutationObserver(syncFullscreen).observe(panel, { attributeFilter: ['data-expanded'] })
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !document.querySelector('dialog[open]')) panel.removeAttribute('data-expanded')
 })
 playButton.addEventListener('click', () => { player.toggle(); updateFrame() })
 slider.addEventListener('input', () => { player.seek(slider.valueAsNumber); updateFrame() })

@@ -2,6 +2,7 @@ import type { ParticleAssets, TexturePreview } from '../assets/particle-assets.t
 import { normalizeRef, textureCandidates, textureFrameRect } from '../assets/texture-reference.ts'
 import { t } from '../i18n/locale.ts'
 import { icon } from './layout.ts'
+import { touchActivation } from './touch.ts'
 
 type Choice = ReturnType<typeof textureCandidates>[number]
 
@@ -165,10 +166,10 @@ export function textureLibrary(assets: ParticleAssets, changed: () => void, toas
     draw()
   }
 
-  document.getElementById('textures')!.addEventListener('click', () => {
+  document.getElementById('textures')!.addEventListener('click', event => {
     dialog.showModal()
     render()
-    search.focus()
+    if (!touchActivation(event)) search.focus()
   })
   document.getElementById('texture-close')!.addEventListener('click', () => dialog.close())
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })

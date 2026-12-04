@@ -76,6 +76,8 @@
   "editor.copied": "Copied",
   "editor.copyError": "Could not copy command",
   "editor.clear": "Clear command",
+  "editor.inspect": "Inspect formula or color at cursor",
+  "editor.inspectHint": "Place the cursor inside a formula or color, then tap Inspect.",
   "editor.readout": "{chars} characters",
   "editor.valid": "Valid command",
   "editor.incomplete": "Awaiting input",

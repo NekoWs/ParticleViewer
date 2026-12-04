@@ -28,14 +28,14 @@ export function resizeFloating(rect: Rectangle, area: Rectangle, edge: ResizeEdg
   return { x, y, width, height }
 }
 
-export function dockTarget(point: Position, area: Rectangle, previous?: DockEdge): DockEdge | undefined {
+export function dockTarget(point: Position, area: Rectangle, previous?: DockEdge, edges: readonly DockEdge[] = dockEdges): DockEdge | undefined {
   const x = (point.x - area.x) / area.width
   const y = (point.y - area.y) / area.height
   if (x < 0 || x > 1 || y < 0 || y > 1) return
   const distances = { top: y, right: 1 - x, bottom: 1 - y, left: x }
-  const nearest = dockEdges.reduce((best, edge) => distances[edge] < distances[best] ? edge : best)
+  const nearest = edges.reduce((best, edge) => distances[edge] < distances[best] ? edge : best)
   if (distances[nearest] > .31) return
-  return previous && distances[previous] - distances[nearest] < .04 ? previous : nearest
+  return previous && edges.includes(previous) && distances[previous] - distances[nearest] < .04 ? previous : nearest
 }
 
 export function floatingPosition(area: Rectangle, panel: Size, position: Position) {

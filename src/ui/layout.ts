@@ -84,6 +84,7 @@ export function mountLayout(root: HTMLElement) {
                   <div class="example-scroll">${exampleOptions}</div>
                 </div>
               </div>
+              ${button('inspect-command', 'chart', 'editor.inspect', 'icon-button touch-inspect', ' aria-haspopup="dialog"')}
               ${button('copy', 'copy', 'editor.copy')}
               ${button('clear', 'clear', 'editor.clear')}
             </div>

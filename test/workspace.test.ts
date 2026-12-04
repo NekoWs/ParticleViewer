@@ -12,6 +12,8 @@ test('editor docking picks all four edges, with a neutral center and stable corn
   assert.equal(dockTarget({ x: 420, y: 400 }, area), undefined)
   assert.equal(dockTarget({ x: 19, y: 300 }, area), undefined)
   assert.equal(dockTarget({ x: 32, y: 110 }, area, 'left'), 'left')
+  assert.equal(dockTarget({ x: 32, y: 110 }, area, 'left', ['top', 'bottom']), 'top')
+  assert.equal(dockTarget({ x: 32, y: 400 }, area, undefined, ['top', 'bottom']), undefined)
 })
 
 test('floating offsets remain visible after dragging past the edge and adapt to a resize', () => {
