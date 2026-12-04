@@ -1,10 +1,12 @@
 import {
   Aperture, BookOpen, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard,
-  Crosshair, Globe, Grid2X2, Maximize, Minimize, Orbit, Pause, Play, RotateCcw, SkipBack,
+  Crosshair, Globe, Grid2X2, Grip, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
+  PanelsTopLeft, Pause, PictureInPicture2, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
 } from 'lucide'
 import { examples } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
+import { dockEdges } from './dock-layout.ts'
 
 const icons = {
   aperture: Aperture, docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
@@ -12,6 +14,8 @@ const icons = {
   play: Play, pause: Pause, reset: RotateCcw, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
   clear: Trash2, previousSecond: ChevronsLeft, nextSecond: ChevronsRight,
   texture: Image, folder: FolderOpen, close: X,
+  dock: PanelsTopLeft, float: PictureInPicture2, grip: Grip,
+  top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
 }
 type IconName = keyof typeof icons
 
@@ -54,12 +58,16 @@ export function mountLayout(root: HTMLElement) {
         </a>
       </div>
     </header>
-    <div class="workspace">
+    <div class="workspace" id="workspace" data-dock="left" data-floating="false">
       <aside class="sidebar">
         <section class="panel command-panel" aria-labelledby="command-heading">
-          <div class="panel-heading">
+          <div class="panel-heading editor-heading" id="editor-heading">
             <div class="heading-label"><i data-icon="terminal"></i><h2 id="command-heading" data-i18n="editor.title"></h2></div>
             <div class="button-row">
+              ${button('dock-editor', 'dock', 'dock.editor', 'icon-button', ' aria-expanded="false" aria-controls="dock-choices"')}
+              <div class="popup dock-choices" id="dock-choices" role="group" data-label="dock.editor" inert>
+                ${dockEdges.map(edge => `<button type="button" data-edge="${edge}" aria-pressed="false"><i data-icon="${edge}"></i><span data-i18n="dock.${edge}"></span></button>`).join('')}
+              </div>
               <div class="example-control" id="example-control">
                 ${button('examples', 'sparkles', 'examples.title', 'icon-button', ' aria-expanded="false" aria-controls="examples-panel"')}
                 <div class="popup example-popover" id="examples-panel" role="group" data-label="examples.title" inert>
@@ -80,10 +88,12 @@ export function mountLayout(root: HTMLElement) {
         <div class="viewport-stage">
           <div class="canvas-host" id="viewport"></div>
           <div class="button-row viewport-actions" role="group" data-label="viewport.controls">
+            ${button('move-preview', 'grip', 'dock.movePreview')}
             ${button('grid', 'grid', 'viewport.grid', 'icon-button', ' aria-pressed="true"')}
             ${button('fit', 'fit', 'viewport.fit')}
             ${button('reset-view', 'reset', 'viewport.reset')}
             <span class="toolbar-divider"></span>
+            ${button('float-preview', 'float', 'dock.floatPreview', 'icon-button', ' aria-pressed="false"')}
             ${button('fullscreen', 'maximize', 'viewport.fullscreen')}
           </div>
           <div class="viewport-info">
@@ -119,6 +129,10 @@ export function mountLayout(root: HTMLElement) {
           <div class="timeline-footer"><span id="frame-index"></span><span id="tick-rate"></span></div>
         </div>
       </section>
+      <div class="dock-guide" id="dock-guide" aria-hidden="true">
+        <div class="dock-outline"></div>
+        ${dockEdges.map(edge => `<span data-edge="${edge}"><i data-icon="${edge}"></i><span data-i18n="dock.${edge}"></span></span>`).join('')}
+      </div>
     </div>
     <dialog class="panel texture-dialog" id="textures-dialog" aria-labelledby="textures-title">
       <div class="panel-heading">

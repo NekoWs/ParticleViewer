@@ -18,12 +18,14 @@ import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
 import { textureLibrary } from './ui/textures.ts'
+import { dockWorkspace } from './ui/workspace.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 mountLayout(root)
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const slider = get<HTMLInputElement>('progress')
 const panel = get('preview-panel')
+const docking = dockWorkspace(get('workspace'))
 const diagnostic = get('diagnostic-content')
 const playButton = get<HTMLButtonElement>('play')
 const gridButton = get<HTMLButtonElement>('grid')
@@ -191,6 +193,7 @@ function refreshLocale() {
   localize(root)
   document.title = t('app.title')
   languages.refresh()
+  docking.refresh()
   editor.setLanguage(t('editor.label'), t('editor.placeholder'))
   library.refreshLocale()
   updateTextureState()
