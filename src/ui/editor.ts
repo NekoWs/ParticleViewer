@@ -1,12 +1,12 @@
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { acceptCompletion, autocompletion, completionStatus, type Completion } from '@codemirror/autocomplete'
+import { acceptCompletion, autocompletion, completionStatus, pickedCompletion, startCompletion, type Completion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
 import { completionHint, hintText } from '../command/hints.ts'
-import { completionHintData, editorHints } from './editor-hints.ts'
+import { hintContent, keywordHover, selectCompletionOnHover } from './editor-hints.ts'
 import { icon } from './layout.ts'
 
 type CommandOption = Completion & { candidate: Candidate }
@@ -43,14 +43,19 @@ const colors = StateField.define({
 export function makeEditor(parent: HTMLElement, document: string, changed: (source: string) => void,
   catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number) => boolean) {
   const copy = new Compartment()
-  const insert = (view: EditorView, from: number, to: number, candidate: Candidate) => {
+  const insert = (view: EditorView, from: number, to: number, candidate: Candidate, option?: Completion) => {
     const suffix = view.state.sliceDoc(to, to + 1)
-    const text = candidate.insert + (candidate.kind !== 'formula' && (!suffix || !/\s/.test(suffix)) ? ' ' : '')
-    view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.complete' })
+    const separated = candidate.kind !== 'formula'
+    const space = separated && (suffix === ' ' || suffix === '\t')
+    const text = candidate.insert + (separated && !space ? ' ' : '')
+    view.dispatch({
+      changes: { from, to, insert: text }, selection: { anchor: from + text.length + Number(space) },
+      annotations: option ? pickedCompletion.of(option) : undefined, userEvent: 'input.complete',
+    })
   }
   const extensions: Extension[] = [
     colors,
-    editorHints,
+    keywordHover,
     lineNumbers(),
     EditorView.lineWrapping,
     copy.of([]),
@@ -74,31 +79,34 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
           const glyph = view.dom.ownerDocument.createElement('span')
           glyph.className = 'command-completion-icon'
           glyph.append(icon(completionIcons[item.kind]))
+          selectCompletionOnHover(glyph, option, view)
           return glyph
-        } },
-        { position: 100, render(option, _, view) {
-          const item = candidateOf(option)
-          const hint = item && completionHint(item)
-          return hint ? completionHintData(hint.label, hintText(hint), view.dom.ownerDocument) : null
         } },
       ], override: [context => {
       const result = commandCompletion(context.state.doc.toString(), context.pos, catalog())
       if (!result) return null
-      const options: CommandOption[] = result.options.map(item => ({
-        label: item.label, detail: item.frames === undefined ? undefined : describe(item.frames),
-        candidate: item,
-        apply: (view, _completion, from, to) => insert(view, from, to, item),
-      }))
+      const options: CommandOption[] = result.options.map(item => {
+        const hint = completionHint(item)
+        return {
+          label: item.label, detail: item.frames === undefined ? undefined : describe(item.frames),
+          candidate: item, info: hint ? () => hintContent(hint.label, hintText(hint)) : undefined,
+          apply: (view, completion, from, to) => insert(view, from, to, item, completion),
+        }
+      })
       return { ...result, options, filter: false }
     }] }),
     Prec.highest(keymap.of([{ key: 'Ctrl-Enter', run: view => inspect(view.state.selection.main.head) },
       { key: 'Meta-Enter', run: view => inspect(view.state.selection.main.head) }, { key: 'Tab', run(view) {
-      if (completionStatus(view.state) === 'active' && acceptCompletion(view)) return true
+      if (completionStatus(view.state) === 'active' && acceptCompletion(view)) {
+        startCompletion(view)
+        return true
+      }
       const { main } = view.state.selection
       if (!main.empty) return false
       const result = commandCompletion(view.state.doc.toString(), main.head, catalog())
       if (!result) return false
       insert(view, result.from, result.to, result.options[0])
+      startCompletion(view)
       return true
     } }])),
     keymap.of([...defaultKeymap, ...historyKeymap]),
