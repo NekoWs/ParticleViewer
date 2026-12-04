@@ -42,7 +42,22 @@ export function readExpression(input: CommandInput): ExpressionProgram {
     if (next === ')' || next === ']') depth--
   }
   if (!statements.length) input.fail('issue.formula', { token: '…' }, text.from)
+  const assigned = [...new Set(statements.flatMap(statement => statement.targets))]
+  text.inspection.assigned = assigned
+  text.inspection.evaluate = variables => {
+    const state = evaluateScope(variables)
+    const channels: Variables = {}
+    if (assigned.some(target => target.startsWith('pos.'))) channels.pos = state.position
+    if (assigned.some(target => target.startsWith('color.'))) channels.color = state.color
+    for (const target of assigned) if (!target.includes('.')) channels[target] = state.scope[target]
+    return channels
+  }
   return variables => {
+    const { position, color, scope } = evaluateScope(variables)
+    return { position, color, scale: Math.max(0, Number(scope.scale)) }
+  }
+
+  function evaluateScope(variables: Variables) {
     const position: Vec3 = [0, 0, 0]
     const color: RGBA = [1, 1, 1, 1]
     const scope: Variables = { ...variables, pos: position, color, scale: 1, velocity: [0, 0, 0], glow: 0, light: 0 }
@@ -58,7 +73,7 @@ export function readExpression(input: CommandInput): ExpressionProgram {
       if (targets.length > 1 && !Array.isArray(value)) throw new CommandIssue('issue.formulaResult', from, { label: 'arg.vector' })
       targets.forEach((name, i) => write(name, targets.length > 1 ? (value as number[])[i] : value, operator, from, scope))
     }
-    return { position, color, scale: Math.max(0, Number(scope.scale)) }
+    return { position, color, scope }
   }
 }
 

@@ -1,6 +1,7 @@
 import { chatCommand, CommandInput, CommandIssue, type CompletionSink, type Span } from './input.ts'
 import { parseDraw, type DrawCommand } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
+import type { FormulaInspection } from './formula.ts'
 import { emitterControls, localVerbs, parseCamera, parseEmitterControl, parseLocal, parseRuntime, type LocalOperation, type LocalVerb } from './local.ts'
 
 export type Command = DrawCommand | EmitterCommand | LocalOperation
@@ -10,6 +11,7 @@ export interface ParseResult {
   command?: ParsedCommand
   issue?: CommandIssue
   spans: Span[]
+  formulas: FormulaInspection[]
   warnings: string[]
 }
 
@@ -17,19 +19,21 @@ export function parseCommand(source: string): ParseResult {
   const chunks = splitCommands(source)
   if (chunks.length === 1) return parseSingle(chunks[0].source)
   const spans: Span[] = []
+  const formulas: FormulaInspection[] = []
   const warnings = new Set<string>()
   const commands: CommandEntry[] = []
   for (const chunk of chunks) {
     const parsed = parseSingle(chunk.source)
     spans.push(...parsed.spans.map(span => ({ ...span, from: span.from + chunk.start, to: span.to + chunk.start })))
+    formulas.push(...parsed.formulas.map(formula => ({ ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start })))
     parsed.warnings.forEach(warning => warnings.add(warning))
     if (parsed.issue) {
       const issue = new CommandIssue(parsed.issue.key, parsed.issue.offset + chunk.start, parsed.issue.args, parsed.issue.kind)
-      return { spans, issue, warnings: [...warnings] }
+      return { spans, formulas, issue, warnings: [...warnings] }
     }
     if (parsed.command) commands.push({ command: parsed.command, start: chunk.start })
   }
-  return { spans, warnings: [...warnings], command: { kind: 'sequence', commands } }
+  return { spans, formulas, warnings: [...warnings], command: { kind: 'sequence', commands } }
 }
 
 export function splitCommands(source: string) {
@@ -101,12 +105,19 @@ export function parseSingle(source: string, completions?: CompletionSink): Omit<
         command = { kind: 'help', offset: input.last, dryrun: input.finish() }
       } else if (particleRoots.includes(input.peek())) return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
       else return input.fail('issue.unknownCommand', {}, input.cursor)
-    } else if (input.done) return { spans: input.spans, warnings: [], issue: new CommandIssue('issue.empty', source.length, {}, 'incomplete') }
+    } else if (input.done) return { spans: input.spans, formulas: input.formulas, warnings: [], issue: new CommandIssue('issue.empty', source.length, {}, 'incomplete') }
     else if (input.peek() === 'light') return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
     else return input.fail('issue.unknownCommand', {}, input.cursor)
-    return { command, spans: input.spans, warnings: [...warnings] }
+    return { command, spans: input.spans, formulas: input.formulas, warnings: [...warnings] }
   } catch (error) {
     if (!(error instanceof CommandIssue)) throw error
-    return { issue: error, spans: input.spans, warnings: [...warnings] }
+    return { issue: error, spans: input.spans, formulas: input.formulas, warnings: [...warnings] }
   }
+}
+
+export function formulaAt(source: string, position: number) {
+  const chunk = splitCommands(source).findLast(command => command.start <= position)
+  if (!chunk) return
+  const formula = parseSingle(chunk.source).formulas.find(formula => formula.from <= position - chunk.start && formula.to > position - chunk.start)
+  if (formula) return { ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start }
 }

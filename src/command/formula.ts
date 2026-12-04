@@ -4,6 +4,10 @@ import { fbm, mulberry, noise3D } from './noise.ts'
 export type Value = number | boolean | number[] | { [key: string]: Value }
 export type Variables = Record<string, Value>
 export interface Formula { (variables: Variables): Value; offset?: number }
+export type FormulaInspection = {
+  from: number; to: number; source: string; label: string
+  evaluate?: Formula; assigned?: string[]
+}
 type NumericOperation = (a: number, b: number) => number | boolean
 export type FormulaToken = { text: string; from: number; to: number }
 const constants: Record<string, number | boolean> = {
@@ -109,16 +113,30 @@ export function readFormulaText(input: CommandInput, label = 'arg.formula') {
   const argument = input.read(label, null)
   const tokens = formulaTokens(argument.value)
   colorFormula(input, argument, tokens)
+  const inspection: FormulaInspection = { from: argument.from, to: argument.to, source: argument.value, label }
+  input.formulas.push(inspection)
   if (!argument.value.trim() || argument.value.length > 2048) input.fail('issue.formulaLength', {}, argument.from)
-  return { ...argument, tokens }
+  return { ...argument, tokens, inspection }
 }
 
 export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
   if (names) input.suggest(names, 'formula')
-  const { value, offsets, from, tokens } = readFormulaText(input, label)
+  const { value, offsets, from, tokens, inspection } = readFormulaText(input, label)
   const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens)
   evaluate.offset = from
+  inspection.evaluate = evaluate
   return evaluate
+}
+
+export function formulaInputs(source: string, assigned: readonly string[] = []) {
+  const tokens = formulaTokens(source)
+  const names = new Set<string>()
+  for (const [i, token] of tokens.entries()) {
+    const name = token.text
+    if (identifier.test(name) && tokens[i - 1]?.text !== '.' && tokens[i + 1]?.text !== '(' &&
+      !assigned.includes(name) && !Object.hasOwn(constants, name) && !Object.hasOwn(functions, name)) names.add(name)
+  }
+  return [...names]
 }
 
 export function compileFormula(source: string, names?: ReadonlySet<string>, mapOffset = (index: number) => index, tokens = formulaTokens(source)): Formula {

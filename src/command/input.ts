@@ -1,3 +1,5 @@
+import type { FormulaInspection } from './formula.ts'
+
 export type MessageArgs = Record<string, string | number>
 export type IssueKind = 'error' | 'incomplete' | 'unsupported'
 export type SyntaxKind = 'keyword' | 'value' | 'number' | 'string' | 'function' | 'variable' | 'operator' | 'error'
@@ -31,6 +33,7 @@ export function chatCommand(source: string) {
 
 export class CommandInput {
   spans: Span[] = []
+  formulas: FormulaInspection[] = []
   cursor = 0
   last = 0
   readonly source: string

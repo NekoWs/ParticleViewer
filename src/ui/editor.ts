@@ -3,21 +3,25 @@ import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips } fr
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { acceptCompletion, autocompletion, completionStatus, type Completion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
+import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
 
-const highlight = StateEffect.define<{ spans: Span[]; issue?: CommandIssue }>()
+const highlight = StateEffect.define<{ spans: Span[]; formulas: FormulaInspection[]; issue?: CommandIssue }>()
 const colors = StateField.define({
   create: () => Decoration.none,
   update(value, transaction) {
     value = value.map(transaction.changes)
     for (const effect of transaction.effects) {
       if (!effect.is(highlight)) continue
-      const { spans, issue } = effect.value
+      const { spans, issue, formulas } = effect.value
       const errorStart = issue?.kind === 'error' ? issue.offset : transaction.newDoc.length
       const ranges = []
       for (const span of spans) {
         const until = Math.min(span.to, errorStart)
         if (span.from < until) ranges.push(Decoration.mark({ class: 'syntax-' + span.kind }).range(span.from, until))
+      }
+      for (const formula of formulas) {
+        if (formula.from < formula.to) ranges.push(Decoration.mark({ class: 'formula-fragment' }).range(formula.from, formula.to))
       }
       if (errorStart < transaction.newDoc.length) {
         ranges.push(Decoration.mark({ class: 'syntax-error' }).range(errorStart, transaction.newDoc.length))
@@ -30,7 +34,7 @@ const colors = StateField.define({
 })
 
 export function makeEditor(parent: HTMLElement, document: string, changed: (source: string) => void,
-  catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string) {
+  catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number) => boolean) {
   const copy = new Compartment()
   const insert = (view: EditorView, from: number, to: number, candidate: Candidate) => {
     const suffix = view.state.sliceDoc(to, to + 1)
@@ -46,6 +50,13 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       if (update.docChanged) changed(update.state.doc.toString())
     }),
     history(),
+    EditorView.domEventHandlers({ mousedown(event, view) {
+      if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return false
+      const position = view.posAtCoords({ x: event.clientX, y: event.clientY })
+      if (position === null || !inspect(position)) return false
+      event.preventDefault()
+      return true
+    } }),
     tooltips({ parent: window.document.body }),
     autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, override: [context => {
       const result = commandCompletion(context.state.doc.toString(), context.pos, catalog())
@@ -57,7 +68,8 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       }))
       return { ...result, options, filter: false }
     }] }),
-    Prec.highest(keymap.of([{ key: 'Tab', run(view) {
+    Prec.highest(keymap.of([{ key: 'Ctrl-Enter', run: view => inspect(view.state.selection.main.head) },
+      { key: 'Meta-Enter', run: view => inspect(view.state.selection.main.head) }, { key: 'Tab', run(view) {
       if (completionStatus(view.state) === 'active' && acceptCompletion(view)) return true
       const { main } = view.state.selection
       if (!main.empty) return false
@@ -79,12 +91,12 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       })
       if (focus) editor.focus()
     },
-    highlight(spans: Span[], issue?: CommandIssue) {
-      editor.dispatch({ effects: highlight.of({ spans, issue }) })
+    highlight(spans: Span[], issue?: CommandIssue, formulas: FormulaInspection[] = []) {
+      editor.dispatch({ effects: highlight.of({ spans, issue, formulas }) })
     },
     setLanguage(label: string, hint: string) {
       editor.dispatch({ effects: copy.reconfigure([
-        EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off' }),
+        EditorView.contentAttributes.of({ 'aria-label': label, 'aria-keyshortcuts': 'Control+Enter', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off' }),
         placeholder(hint),
       ]) })
     },

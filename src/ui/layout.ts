@@ -1,5 +1,5 @@
 import {
-  Aperture, BookOpen, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard,
+  Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard,
   Crosshair, Globe, Grid2X2, Grip, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
@@ -16,6 +16,7 @@ const icons = {
   texture: Image, folder: FolderOpen, close: X,
   dock: PanelsTopLeft, float: PictureInPicture2, grip: Grip,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
+  chart: ChartSpline,
 }
 type IconName = keyof typeof icons
 
@@ -146,6 +147,26 @@ export function mountLayout(root: HTMLElement) {
       </div>
       <div class="texture-intro"><span data-i18n="textures.summary"></span><span id="texture-import-status" aria-live="polite"></span></div>
       <div id="texture-list" class="texture-list"></div>
+    </dialog>
+    <dialog class="panel formula-dialog" id="formula-dialog" aria-labelledby="formula-title">
+      <div class="panel-heading">
+        <div class="heading-label"><i data-icon="chart"></i><h2 id="formula-title" data-i18n="formula.title"></h2></div>
+        ${button('formula-close', 'close', 'formula.close')}
+      </div>
+      <div class="formula-body">
+        <pre class="formula-code" id="formula-code"></pre>
+        <div class="formula-settings">
+          <div class="formula-axes-row"><span data-i18n="formula.horizontal"></span><div class="formula-axes" id="formula-axes" role="group" data-label="formula.horizontal"></div></div>
+          <div class="formula-inputs" id="formula-inputs"></div>
+          <p class="formula-context" data-i18n="formula.context"></p>
+        </div>
+        <div class="formula-cursor" id="formula-cursor" hidden>
+          <input id="formula-progress" type="range" min="0" step="1" data-label="formula.cursor"/>
+          <output id="formula-x" for="formula-progress"></output>
+        </div>
+        <p class="formula-status" id="formula-status" role="status" hidden></p>
+        <div class="formula-plots" id="formula-plots"></div>
+      </div>
     </dialog>
   `
   for (const element of root.querySelectorAll<HTMLElement>('[data-icon]')) element.replaceChildren(icon(element.dataset.icon as IconName))

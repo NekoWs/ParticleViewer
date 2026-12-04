@@ -5,7 +5,7 @@ import { CommandIssue } from './command/input.ts'
 import { isPendingCompletion } from './command/completion.ts'
 import { ParticleAssets } from './assets/particle-assets.ts'
 import { pointAssets } from './assets/point-assets.ts'
-import { copyCommands, parseCommand } from './command/parse.ts'
+import { copyCommands, formulaAt, parseCommand } from './command/parse.ts'
 import { language, localize, t } from './i18n/locale.ts'
 import { diagnosticText } from './i18n/diagnostics.ts'
 import { createPreview } from './preview/create-preview.ts'
@@ -19,6 +19,7 @@ import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
 import { textureLibrary } from './ui/textures.ts'
 import { dockWorkspace } from './ui/workspace.ts'
+import { formulaInspector } from './ui/formula-inspector.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 mountLayout(root)
@@ -59,8 +60,15 @@ let playShown: boolean | undefined
 let toastKey = ''
 let toastTimeout = 0
 let copiedTimeout = 0
+const formulaView = formulaInspector(get('formula-dialog'))
 const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source },
-  () => assets.catalog, frames => t('textures.frames', { count: frames }))
+  () => assets.catalog, frames => t('textures.frames', { count: frames }), offset => {
+    const formula = formulaAt(editor.source, offset)
+    if (!formula) return false
+    const ms = 1000 / TICKS_PER_SECOND
+    formulaView.open(formula, { time: player.frame * ms, duration: player.duration * ms, members: Math.max(1, frame.count) })
+    return true
+  })
 const loadPoints = pointAssets(assets, () => { pendingSource = editor.source })
 const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
@@ -104,7 +112,7 @@ function refreshCommand(source: string, reset = false) {
     }
   }
   selected = examples.find(example => example.command === source)?.id
-  editor.highlight(parsed.spans, issue)
+  editor.highlight(parsed.spans, issue, parsed.formulas)
   refreshReadouts()
   updateFrame()
 }
@@ -137,7 +145,8 @@ function updateFrame() {
       issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', editor.source.length)
       if (!(error instanceof CommandIssue)) console.error(error)
       player.playing = false
-      editor.highlight(parseCommand(editor.source).spans, issue)
+      const parsed = parseCommand(editor.source)
+      editor.highlight(parsed.spans, issue, parsed.formulas)
       refreshReadouts()
     }
     viewport?.setFrame(frame)
@@ -196,6 +205,7 @@ function refreshLocale() {
   docking.refresh()
   editor.setLanguage(t('editor.label'), t('editor.placeholder'))
   library.refreshLocale()
+  formulaView.refreshLocale()
   updateTextureState()
   if (toastKey) get('viewport-toast').textContent = t(toastKey)
   refreshReadouts()
@@ -251,7 +261,7 @@ slider.addEventListener('input', () => { player.seek(slider.valueAsNumber); upda
 for (const { button, by } of jumps) button.addEventListener('click', () => { player.step(by); updateFrame() })
 document.addEventListener('keydown', event => {
   const target = event.target as HTMLElement
-  if (target.closest('input, select, button, a, [contenteditable]') || event.metaKey || event.ctrlKey || event.altKey) return
+  if (target.closest('input, select, button, a, [contenteditable], dialog') || event.metaKey || event.ctrlKey || event.altKey) return
   if (event.code === 'Space') player.toggle()
   else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     player.step((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? TICKS_PER_SECOND : 1))
