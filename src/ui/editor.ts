@@ -1,7 +1,9 @@
 import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { autocompletion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
+import { textureCandidates } from '../assets/texture-reference.ts'
 
 const highlight = StateEffect.define<{ spans: Span[]; issue?: CommandIssue }>()
 const colors = StateField.define({
@@ -27,7 +29,8 @@ const colors = StateField.define({
   provide: field => EditorView.decorations.from(field),
 })
 
-export function makeEditor(parent: HTMLElement, document: string, changed: (source: string) => void) {
+export function makeEditor(parent: HTMLElement, document: string, changed: (source: string) => void,
+  catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string) {
   const copy = new Compartment()
   const extensions: Extension[] = [
     colors,
@@ -38,6 +41,15 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       if (update.docChanged) changed(update.state.doc.toString())
     }),
     history(),
+    autocompletion({ activateOnTyping: true, maxRenderedOptions: 12, override: [context => {
+      const typed = context.matchBefore(/(?:^|\s)texture[ \t]+(?:"[^"\r\n]*|[^\s"]*)$/)
+      if (!typed) return null
+      const prefix = typed.text.trimStart().replace(/^texture[ \t]+/, '')
+      const tail = context.state.sliceDoc(context.pos, context.state.doc.length)
+      const suffix = prefix.startsWith('"') ? /^[^"\r\n]*"?/.exec(tail)?.[0] ?? '' : /^\S*/.exec(tail)?.[0] ?? ''
+      const options = textureCandidates(prefix, catalog()).map(item => ({ label: item.label, apply: item.apply, detail: describe(item.frames), type: 'constant' }))
+      return { from: context.pos - prefix.length, to: context.pos + suffix.length, options, filter: false }
+    }] }),
     keymap.of([...defaultKeymap, ...historyKeymap]),
   ]
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })

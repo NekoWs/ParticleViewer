@@ -1,7 +1,7 @@
 import {
   Aperture, BookOpen, Box, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Command,
   Crosshair, Globe, Grid2X2, Maximize, Minimize, Mouse, Orbit, Pause, Play, RotateCcw, SkipBack,
-  SkipForward, Sparkles, Terminal, Trash2, Waves, createElement,
+  SkipForward, Sparkles, Terminal, Trash2, Waves, X, Image, FolderOpen, createElement,
 } from 'lucide'
 import { examples } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
@@ -11,6 +11,7 @@ const icons = {
   fit: Crosshair, globe: Globe, grid: Grid2X2, maximize: Maximize, minimize: Minimize, mouse: Mouse, orbit: Orbit,
   play: Play, pause: Pause, reset: RotateCcw, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
   clear: Trash2, waves: Waves, previousSecond: ChevronsLeft, nextSecond: ChevronsRight, command: Command,
+  texture: Image, folder: FolderOpen, close: X,
 }
 type IconName = keyof typeof icons
 
@@ -40,6 +41,9 @@ export function mountLayout(root: HTMLElement) {
         <span class="brand-context" data-i18n="app.context"></span>
       </div>
       <div class="header-actions">
+        <button class="docs-button texture-button" type="button" id="textures" data-tip="textures.title">
+          <i data-icon="texture"></i><span data-i18n="textures.title"></span>
+        </button>
         <label class="language-control">
           <i data-icon="globe"></i>
           <select id="language" data-tip="header.language">${languageOptions}</select>
@@ -94,6 +98,7 @@ export function mountLayout(root: HTMLElement) {
           <div class="viewport-info">
             <div class="view-mode"><span class="camera-dot"></span><span data-i18n="viewport.perspective"></span></div>
             <div id="particle-count" class="particle-count"></div>
+            <div id="texture-state" class="texture-state" role="status"></div>
           </div>
           <div class="viewport-empty" id="viewport-empty"><i data-icon="orbit"></i><span id="viewport-message"></span></div>
           <div class="viewport-hints">
@@ -130,6 +135,19 @@ export function mountLayout(root: HTMLElement) {
         </div>
       </section>
     </div>
+    <dialog class="panel texture-dialog" id="textures-dialog" aria-labelledby="textures-title">
+      <div class="panel-heading">
+        <div class="heading-label"><i data-icon="texture"></i><h2 id="textures-title" data-i18n="textures.heading"></h2></div>
+        ${button('texture-close', 'close', 'textures.close')}
+      </div>
+      <div class="texture-tools">
+        <input id="texture-search" type="search" data-tip="textures.search" />
+        <button id="texture-import" class="docs-button" type="button"><i data-icon="folder"></i><span data-i18n="textures.import"></span></button>
+        <input id="texture-files" type="file" hidden multiple accept=".zip,.jar,.png,.obj" />
+      </div>
+      <div class="texture-intro"><span data-i18n="textures.summary"></span><span id="texture-import-status" aria-live="polite"></span></div>
+      <div id="texture-list" class="texture-list"></div>
+    </dialog>
   `
   for (const element of root.querySelectorAll<HTMLElement>('[data-icon]')) element.replaceChildren(icon(element.dataset.icon as IconName))
 }

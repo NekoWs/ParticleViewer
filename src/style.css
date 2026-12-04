@@ -98,6 +98,25 @@ svg { display: block; flex: none; }
 .language-control option { background: var(--surface); }
 .docs-button { padding: 0 11px; white-space: nowrap; }
 .docs-button svg { color: var(--muted); width: 16px; height: 16px; }
+.texture-button { cursor: pointer; }
+.texture-state { max-width: min(56vw, 440px); color: #e9c486; font-size: .76rem; overflow-wrap: anywhere; }
+.texture-state[data-asset-state=loading] { color: var(--muted); }
+.texture-state:empty { display: none; }
+.texture-dialog { color: var(--text); width: min(680px, calc(100vw - 24px)); max-height: min(680px, calc(100dvh - 28px)); }
+.texture-dialog::backdrop { background: #07080bd4; }
+.texture-tools { display: flex; gap: 8px; padding: 14px 14px 8px; }
+.texture-tools input[type=search] { flex: 1; min-width: 0; background: #13151b; color: var(--text); border: 1px solid var(--edge-light); border-radius: 7px; padding: 7px 10px; font-size: .88rem; }
+.texture-tools button { cursor: pointer; }
+.texture-intro { display: grid; gap: 4px; padding: 0 14px 10px; color: var(--muted); font-size: .77rem; line-height: 1.5; }
+.texture-intro span:empty { display: none; }
+.texture-list { max-height: min(428px, 55dvh); overflow: auto; border-top: 1px solid var(--edge); padding: 4px 8px 8px; }
+.texture-list p { color: var(--muted); margin: 10px; font-size: .85rem; }
+.texture-choice { width: 100%; min-height: 38px; padding: 7px 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; text-align: left; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; font-size: .76rem; }
+.texture-choice:hover { background: #232631; border-color: var(--edge-light); }
+.texture-choice code { font: .78rem var(--mono); color: #8ff6f1; overflow-wrap: anywhere; }
+.cm-tooltip.cm-tooltip-autocomplete { z-index: 20; background: #1d202a; border: 1px solid #3c4150; color: var(--text); }
+.cm-tooltip-autocomplete .cm-completionDetail { color: var(--muted); }
+.cm-tooltip-autocomplete ul li[aria-selected=true] { background: #343e28; color: var(--accent); }
 
 .workspace {
   display: grid;
@@ -196,7 +215,7 @@ svg { display: block; flex: none; }
 .diagnostic-content:not(:empty)::before, .diagnostic-content:not(:empty)::after { content: ''; display: block; height: 7px; }
 
 .example-panel .panel-heading { min-height: 48px; }
-.example-list { display: grid; gap: 5px; padding: 9px; }
+.example-list { display: grid; gap: 5px; padding: 9px; max-height: 250px; overflow: auto; scrollbar-width: thin; }
 .example {
   display: flex;
   align-items: center;

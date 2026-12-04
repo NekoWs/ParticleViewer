@@ -2,6 +2,7 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './style.css'
 import { chatCommand, CommandIssue } from './command/input.ts'
+import { ParticleAssets } from './assets/particle-assets.ts'
 import { parseCommand } from './command/parse.ts'
 import { language, localize, setLanguage, t } from './i18n/locale.ts'
 import { createPreview } from './preview/create-preview.ts'
@@ -11,6 +12,7 @@ import { makeEditor } from './ui/editor.ts'
 import { examples, type ExampleId } from './ui/examples.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
+import { textureLibrary } from './ui/textures.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 mountLayout(root)
@@ -32,8 +34,12 @@ const jumps = [
 ]
 
 let viewport: Viewport | undefined
+const assets = new ParticleAssets(() => {
+  viewport?.setFrame(frame)
+  updateTextureState()
+})
 try {
-  viewport = new Viewport(get('viewport'), get('axes'))
+  viewport = new Viewport(get('viewport'), get('axes'), assets)
 } catch (error) {
   console.error(error)
 }
@@ -50,7 +56,9 @@ let playShown: boolean | undefined
 let toastKey = ''
 let toastTimeout = 0
 let copiedTimeout = 0
-const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source })
+const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source },
+  () => assets.catalog, frames => t('textures.frames', { count: frames }))
+const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
 let formatter = new Intl.NumberFormat(language())
 const number = (value: number) => formatter.format(value)
 function write(id: string, value: string) {
@@ -67,6 +75,8 @@ function refreshCommand(source: string, reset = false) {
     try {
       const model = createPreview(parsed.command)
       preview = model
+      const looks = parsed.command.kind === 'draw' ? parsed.command.figures.map(figure => figure.look) : [parsed.command.look]
+      assets.setActive(looks.flatMap(look => look.texture ? [look.texture] : []))
       warnings = [...new Set([...warnings, ...model.warnings])]
       player.replace(model.duration, reset)
       viewport?.setPreview(model, reset)
@@ -82,6 +92,7 @@ function refreshCommand(source: string, reset = false) {
       preview = undefined
       player.replace(0, true)
       viewport?.setPreview(undefined)
+      assets.setActive([])
       previousTick = -1
     }
     presentingStale = Boolean(preview)
@@ -186,9 +197,19 @@ function refreshLocale() {
   document.title = t('app.title')
   languagePicker.value = language()
   editor.setLanguage(t('editor.label'), t('editor.placeholder'))
+  library.refreshLocale()
+  updateTextureState()
   if (toastKey) get('viewport-toast').textContent = t(toastKey)
   refreshReadouts()
   updateFrame()
+}
+
+function updateTextureState() {
+  const { state, missing } = assets.status
+  const element = get('texture-state')
+  element.dataset.assetState = state
+  element.textContent = state === 'loading' ? t('textures.loading') : state === 'error'
+    ? t('textures.missing', { name: missing.join(', ') }) : ''
 }
 
 for (const button of exampleButtons) button.addEventListener('click', () => chooseExample(button.dataset.example!))

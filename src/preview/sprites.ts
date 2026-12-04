@@ -1,0 +1,197 @@
+import * as THREE from 'three'
+import { ParticleAssets, type TextureSample } from '../assets/particle-assets.ts'
+import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import type { Point } from './model.ts'
+
+const vertex = `
+  attribute vec3 center;
+  attribute vec2 dimensions;
+  attribute vec4 tint;
+  attribute vec4 crop;
+  attribute vec4 rotation;
+  attribute vec4 effects;
+  varying vec4 pColor;
+  varying vec2 pUv;
+  varying float emission;
+  vec3 rotateVertex(vec3 v, vec4 q) {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+  }
+  void main() {
+    vec3 delta = rotateVertex(vec3(position.xy * dimensions, position.z * dimensions.x), rotation);
+    vec4 view = modelViewMatrix * vec4(center, 1.0);
+    if (effects.x > 0.5) view.xyz += delta;
+    else view = modelViewMatrix * vec4(center + delta, 1.0);
+    gl_Position = projectionMatrix * view;
+    pUv = mix(crop.xy, crop.zw, vec2(uv.x, 1.0 - uv.y));
+    pColor = vec4(tint.rgb * effects.y, tint.a);
+    emission = effects.z;
+  }
+`
+const fragment = `
+  uniform sampler2D sprite;
+  uniform bool bloom;
+  varying vec4 pColor;
+  varying vec2 pUv;
+  varying float emission;
+  void main() {
+    vec4 texel = texture2D(sprite, pUv);
+    vec4 rgba = texel * pColor;
+    if (bloom) {
+      if (emission <= 0.0 || rgba.a == 0.0) discard;
+      gl_FragColor = vec4(rgba.rgb * rgba.a * emission, 0.0);
+    } else {
+      if (rgba.a < 0.10) discard;
+      gl_FragColor = rgba;
+    }
+  }
+`
+
+const plane = new THREE.PlaneGeometry(1, 1)
+const cube = new THREE.BoxGeometry(1, 1, 1)
+const octahedron = new THREE.OctahedronGeometry(.5)
+
+type ParticleSample = { point: Point; texture: TextureSample; depth: number }
+type Batch = ReturnType<typeof batch>
+
+export class Sprites {
+  private batches = new Map<string, Batch>()
+  private rotation = new THREE.Quaternion()
+  private euler = new THREE.Euler()
+  private alignment = new THREE.Vector3()
+  private frame = 0
+  private emits = false
+
+  constructor(private scene: THREE.Scene, private assets: ParticleAssets) {}
+
+  write(points: Point[], camera: THREE.Camera) {
+    this.frame++
+    this.emits = false
+    const grouped = new Map<string, { settings: BatchMode; samples: ParticleSample[] }>()
+    const matrix = camera.matrixWorldInverse.elements
+    for (const point of points) {
+      const { look, position, scale, color } = point
+      if (look.light_only || scale <= 0 || color[3] <= 0) continue
+      const texture = this.assets.sample(look.texture, look.style, point.age ?? 0, point.life ?? -1, look.uv)
+      const model = look.model === 'particledrawing:builtin/cube' ? cube : look.model === 'particledrawing:builtin/octahedron' ? octahedron : plane
+      const additive = Boolean(look.additive)
+      const opaque = !additive && !texture.image.translucent && color[3] >= 1
+      const through = Boolean(look.through_blocks)
+      const key = [texture.image.texture.id, model.id, Number(additive), Number(opaque), Number(through)].join('/')
+      let group = grouped.get(key)
+      if (!group) {
+        group = { settings: { texture: texture.image.texture, model, additive, opaque, through }, samples: [] }
+        grouped.set(key, group)
+      }
+      const depth = position[0] * matrix[2] + position[1] * matrix[6] + position[2] * matrix[10] + matrix[14]
+      group.samples.push({ point, texture, depth })
+      this.emits ||= (look.emission ?? 0) > 0
+    }
+    for (const [key, group] of grouped) {
+      const { settings, samples } = group
+      let current = this.batches.get(key)
+      if (!current || current.capacity < samples.length) {
+        if (current) this.dispose(current)
+        current = batch(settings, Math.min(MAX_PARTICLES, 2 ** Math.ceil(Math.log2(Math.max(8, samples.length)))))
+        this.batches.set(key, current)
+        this.scene.add(current.object)
+      }
+      if (!settings.additive && !settings.opaque) samples.sort((a, b) => a.depth - b.depth)
+      current.object.visible = true
+      current.frame = this.frame
+      current.emission = samples.some(({ point }) => (point.look.emission ?? 0) > 0)
+      current.object.position.set(...samples[0].point.position)
+      const base = samples[0].point.position
+      for (let i = 0; i < samples.length; i++) {
+        const { point, texture } = samples[i]
+        const { look, position, velocity, scale, color } = point
+        const dimensions = particleDimensions(point, texture.sizeFactor)
+        const billboard = settings.model === plane && look.billboard !== false && point.yaw === undefined && point.pitch === undefined
+        const orientation = this.rotation
+        orientation.identity()
+        if (look.align_velocity !== false && (look.align_velocity || (look.stretch ?? 0) > 0) && velocity && Math.hypot(...velocity) > 1e-5) {
+          const direction = this.alignment.set(...velocity)
+          if (billboard) direction.transformDirection(camera.matrixWorldInverse)
+          const theta = Math.atan2(direction.y, direction.x)
+          orientation.setFromAxisAngle(Z, theta)
+        } else if (!billboard) {
+          const [pitch, yaw, roll] = look.spin ?? [0, 0, 0]
+          const rad = Math.PI / 180
+          orientation.setFromEuler(this.euler.set((point.pitch ?? pitch) * rad, (point.yaw ?? yaw) * rad, roll * rad,
+            look.spin_space === 'world' ? 'ZYX' : 'XYZ'))
+        }
+        current.center.setXYZ(i, position[0] - base[0], position[1] - base[1], position[2] - base[2])
+        current.dimensions.setXY(i, ...dimensions)
+        current.tint.setXYZW(i, ...color)
+        current.crop.setXYZW(i, ...texture.uv)
+        current.rotation.setXYZW(i, orientation.x, orientation.y, orientation.z, orientation.w)
+        current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, scale)
+      }
+      current.geometry.instanceCount = samples.length
+      for (const attribute of current.attributes) attribute.needsUpdate = true
+    }
+    for (const [key, current] of this.batches) {
+      if (current.frame === this.frame) continue
+      if (this.frame - current.frame > 90) {
+        this.dispose(current)
+        this.batches.delete(key)
+      } else current.object.visible = false
+    }
+  }
+
+  get hasEmission() { return this.emits }
+
+  emissionPass(enabled: boolean) {
+    for (const batch of this.batches.values()) {
+      const active = batch.frame === this.frame
+      batch.object.visible = active && (!enabled || batch.emission)
+      batch.object.material = enabled ? batch.emitter : batch.material
+    }
+  }
+
+  private dispose(batch: Batch) {
+    this.scene.remove(batch.object)
+    batch.geometry.dispose()
+    batch.material.dispose()
+    batch.emitter.dispose()
+  }
+}
+
+const Z = new THREE.Vector3(0, 0, 1)
+export function particleDimensions({ look, scale, velocity }: Point, density: number): [number, number] {
+  const explicit = look.size
+  const axis = explicit && !look.relativeSize ? 1 : .2 * density
+  const base = explicit ?? [1, 1]
+  const gain = look.align_velocity !== false && velocity ? 1 + Math.hypot(...velocity) * (look.stretch ?? 0) : 1
+  return [(base[0] > 0 ? base[0] * axis : .2 * density) * scale * gain,
+    (base[1] > 0 ? base[1] * axis : .2 * density) * scale]
+}
+
+type BatchMode = { texture: THREE.Texture; model: THREE.BufferGeometry; additive: boolean; opaque: boolean; through: boolean }
+
+function batch({ texture, model, additive, opaque, through }: BatchMode, capacity: number) {
+  const geometry = new THREE.InstancedBufferGeometry()
+  geometry.copy(model as THREE.InstancedBufferGeometry)
+  const attribute = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(THREE.DynamicDrawUsage)
+  const center = attribute(3), dimensions = attribute(2), tint = attribute(4), crop = attribute(4), rotation = attribute(4), effects = attribute(4)
+  const attributes = [center, dimensions, tint, crop, rotation, effects]
+  geometry.setAttribute('center', center).setAttribute('dimensions', dimensions).setAttribute('tint', tint).setAttribute('crop', crop)
+    .setAttribute('rotation', rotation).setAttribute('effects', effects)
+  const material = new THREE.ShaderMaterial({
+    uniforms: { sprite: { value: texture }, bloom: { value: false } }, vertexShader: vertex, fragmentShader: fragment,
+    transparent: !opaque, depthTest: !through, depthWrite: opaque && !through,
+    side: THREE.DoubleSide, forceSinglePass: true,
+    blending: additive ? THREE.CustomBlending : opaque ? THREE.NoBlending : THREE.NormalBlending,
+    blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+    toneMapped: false,
+  })
+  const emitter = new THREE.ShaderMaterial({
+    uniforms: { sprite: { value: texture }, bloom: { value: true } }, vertexShader: vertex, fragmentShader: fragment,
+    transparent: true, depthWrite: false, depthTest: !through, side: THREE.DoubleSide, forceSinglePass: true,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, toneMapped: false,
+  })
+  const object = new THREE.Mesh(geometry, material)
+  object.frustumCulled = false
+  object.renderOrder = through ? 4 : additive ? 3 : opaque ? 1 : 2
+  return { object, geometry, center, dimensions, tint, crop, rotation, effects, attributes, capacity, material, emitter, frame: 0, emission: false }
+}

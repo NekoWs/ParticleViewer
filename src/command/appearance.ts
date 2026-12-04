@@ -1,6 +1,7 @@
 import { namedColors } from './colors.ts'
 import { readFormula, type Formula } from './formula.ts'
 import { decimal, type CommandInput, type Vec3 } from './input.ts'
+import { normalizeRef } from '../assets/texture-reference.ts'
 
 export type RGBA = [number, number, number, number]
 export type Curve = { tick: number; value: number; ease: string }[]
@@ -140,8 +141,8 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
         case 'size':
         case 'size_world':
         case 'size_relative': {
-          const width = input.number(key, Number.MIN_VALUE)
-          look.size = [width, key === 'size' ? width : input.number(key, Number.MIN_VALUE)]
+          const width = input.number(key, -1024, 1024)
+          look.size = [width, key === 'size' ? width : input.number(key, -1024, 1024)]
           look.relativeSize = key === 'size_relative'
           break
         }
@@ -151,13 +152,15 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
         }
         case 'texture':
           look.texture = input.value('arg.texture')
-          if (!/^(?:particledrawing:)?(?:builtin[/:])?(?:soft_dot|square|line)$/.test(look.texture)) warnings.add('warning.resource')
+          if (look.texture.length > 256 || /^(particle|sheet):/.test(look.texture) && !normalizeRef(look.texture)) {
+            input.fail('issue.textureReference', { token: look.texture })
+          }
           break
         case 'model':
           look.model = input.value('arg.model')
           if (!['none', 'particledrawing:builtin/cube', 'particledrawing:builtin/octahedron'].includes(look.model)) warnings.add('warning.resource')
           break
-        case 'uv': look.uv = [0, 0, 0, 0].map(() => input.number(key, 0, 1)); break
+        case 'uv': look.uv = [0, 0, 0, 0].map(() => input.number(key)); break
         case 'spin': look.spin = input.vector(key); break
         case 'spin_space': look.spin_space = input.choice(['world', 'local']); break
         case 'trail_width': look.trail_width = [input.number(key, 0), input.number(key, 0)]; break

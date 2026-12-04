@@ -1,47 +1,11 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
-import type { Look } from '../command/appearance.ts'
-import { EMPTY_FRAME, type Frame, type Point, type Preview, type Segment } from './model.ts'
+import type { ParticleAssets } from '../assets/particle-assets.ts'
+import { Sprites } from './sprites.ts'
+import { Bloom } from './bloom.ts'
+import { EMPTY_FRAME, type Frame, type Preview, type Segment } from './model.ts'
 
-const pointVertex = `
-  attribute vec4 tint;
-  attribute vec4 sprite;
-  attribute vec2 look;
-  uniform float pixelScale;
-  uniform float maxPointSize;
-  varying vec4 vTint;
-  varying vec4 vSprite;
-  varying vec2 vLook;
-  void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * mv;
-    float size = max(sprite.x, sprite.y);
-    gl_PointSize = clamp(size * pixelScale / max(0.001, -mv.z) * 2.6, 1.0, maxPointSize);
-    vTint = tint;
-    vSprite = vec4(sprite.xy / max(size, 0.00001), sprite.zw);
-    vLook = look;
-  }
-`
-const pointFragment = `
-  varying vec4 vTint;
-  varying vec4 vSprite;
-  varying vec2 vLook;
-  void main() {
-    vec2 uv = (gl_PointCoord * 2.0 - 1.0) * 2.6;
-    float c = cos(vSprite.w), s = sin(vSprite.w);
-    vec2 p = mat2(c, s, -s, c) * uv / max(vSprite.xy, vec2(0.03));
-    float r = length(p);
-    float soft = exp(-r * r * 2.1) * (1.0 - smoothstep(1.0, 1.55, r));
-    float square = 1.0 - smoothstep(0.86, 1.04, max(abs(p.x), abs(p.y)));
-    float line = (1.0 - smoothstep(0.11, 0.23, abs(p.x + p.y))) * square;
-    float alpha = vSprite.z > 1.5 ? line : vSprite.z > 0.5 ? square : soft;
-    float bloom = exp(-r * r * 0.62) * (1.0 - smoothstep(1.8, 2.6, r)) * vLook.x;
-    vec3 rgb = mix(vTint.rgb, vec3(1.0), soft * vLook.x * 0.24) * vLook.y;
-    gl_FragColor = vec4(rgb, min(1.0, alpha + bloom) * vTint.a);
-    if (gl_FragColor.a < 0.003) discard;
-  }
-`
 const gridVertex = `
   varying vec3 world;
   void main() {
@@ -75,26 +39,6 @@ const gridFragment = `
   }
 `
 
-function makePoints(additive: boolean) {
-  const geometry = new THREE.BufferGeometry()
-  const location = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES * 3), 3)
-  const tint = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES * 4), 4)
-  const sprite = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES * 4), 4)
-  const look = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES * 2), 2)
-  for (const attribute of [location, tint, sprite, look]) attribute.setUsage(THREE.DynamicDrawUsage)
-  geometry.setAttribute('position', location).setAttribute('tint', tint).setAttribute('sprite', sprite).setAttribute('look', look)
-  geometry.setDrawRange(0, 0)
-  const material = new THREE.ShaderMaterial({
-    uniforms: { pixelScale: { value: 1 }, maxPointSize: { value: 128 } },
-    vertexShader: pointVertex, fragmentShader: pointFragment, transparent: true, depthWrite: false,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-  })
-  const object = new THREE.Points(geometry, material)
-  object.frustumCulled = false
-  object.renderOrder = additive ? 3 : 2
-  return { object, geometry, material, location, tint, sprite, look }
-}
-
 function makeStrips(additive: boolean) {
   const geometry = new THREE.BufferGeometry()
   const position = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES * 18), 3).setUsage(THREE.DynamicDrawUsage)
@@ -110,11 +54,6 @@ function makeStrips(additive: boolean) {
   return { object, geometry, position, tint }
 }
 
-const styleCodes = { soft_dot: 0, square: 1, line: 2 }
-const textureStyle = (look: Look) => {
-  const texture = look.texture?.split(/[:/]/).at(-1)
-  return texture && Object.hasOwn(styleCodes, texture) ? styleCodes[texture as keyof typeof styleCodes] : styleCodes[look.style ?? 'soft_dot']
-}
 const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -123,9 +62,9 @@ export class Viewport {
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(38, 1, .02, 20000)
   private controls: OrbitControls
-  private dots = [makePoints(false), makePoints(true)]
+  private sprites: Sprites
+  private bloom: Bloom
   private strips = [makeStrips(false), makeStrips(true)]
-  private models = this.makeModels()
   private grid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     vertexShader: gridVertex, fragmentShader: gridFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { focus: { value: new THREE.Vector2() }, extent: { value: 36 }, opacity: { value: 1 } },
@@ -140,11 +79,13 @@ export class Viewport {
   private hasFramed = false
   private gridEnabled = true
 
-  constructor(private host: HTMLElement, private axis: HTMLElement) {
+  constructor(private host: HTMLElement, private axis: HTMLElement, assets: ParticleAssets) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true })
     this.renderer.setClearColor(0x10131c, 0)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.sprites = new Sprites(this.scene, assets)
+    this.bloom = new Bloom(this.renderer)
     this.host.append(this.renderer.domElement)
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
     this.camera.position.copy(defaultDirection).multiplyScalar(12)
@@ -159,23 +100,9 @@ export class Viewport {
     this.grid.rotation.x = -Math.PI / 2
     this.grid.renderOrder = 0
     this.grid.scale.setScalar(36)
-    const gl = this.renderer.getContext()
-    const [, maxPointSize] = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array
-    this.dots.forEach(({ material }) => { material.uniforms.maxPointSize.value = maxPointSize })
-    this.scene.add(this.grid, ...this.dots.map(dots => dots.object), ...this.strips.map(strip => strip.object), ...Object.values(this.models))
+    this.scene.add(this.grid, ...this.strips.map(strip => strip.object))
     new ResizeObserver(() => this.resize()).observe(host)
     this.resize()
-  }
-
-  private makeModels() {
-    const create = (geometry: THREE.BufferGeometry) => {
-      const object = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), MAX_PARTICLES)
-      object.count = 0
-      object.frustumCulled = false
-      object.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-      return object
-    }
-    return { cube: create(new THREE.BoxGeometry()), octahedron: create(new THREE.OctahedronGeometry(.6)) }
   }
 
   private resize() {
@@ -184,10 +111,8 @@ export class Viewport {
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(width, height, false)
-    const pixelHeight = height * this.renderer.getPixelRatio()
-    this.dots.forEach(({ material }) => {
-      material.uniforms.pixelScale.value = pixelHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)))
-    })
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2())
+    this.bloom.resize(size.x, size.y)
     this.dirty = true
   }
 
@@ -262,52 +187,24 @@ export class Viewport {
     }
     if (!this.dirty) return
     this.grid.material.uniforms.focus.value.set(this.controls.target.x, this.controls.target.z)
-    if (this.changed) this.updatePoints(this.frame.points)
+    this.camera.updateMatrixWorld()
+    this.sprites.write(this.frame.points, this.camera)
     if (this.frame.segments.length || this.changed) this.updateStrips(this.frame.segments)
     this.updateAxis()
+    if (this.sprites.hasEmission) {
+      const grid = this.grid.visible
+      this.grid.visible = false
+      for (const { object } of this.strips) object.visible = false
+      this.sprites.emissionPass(true)
+      this.bloom.collect(this.scene, this.camera)
+      this.sprites.emissionPass(false)
+      this.grid.visible = grid
+      for (const { object } of this.strips) object.visible = true
+    }
     this.renderer.render(this.scene, this.camera)
+    if (this.sprites.hasEmission) this.bloom.composite()
     this.changed = false
     this.dirty = false
-  }
-
-  private updatePoints(points: Point[]) {
-    const indices = [0, 0]
-    const transform = new THREE.Object3D()
-    for (const model of Object.values(this.models)) model.count = 0
-    for (const particle of points) {
-      const { look, color, scale, position, velocity } = particle
-      if (color[3] <= 0 || look.light_only || scale <= 0) continue
-      const model = look.model === 'particledrawing:builtin/cube' ? this.models.cube
-        : look.model === 'particledrawing:builtin/octahedron' ? this.models.octahedron : undefined
-      const [width, height] = look.size ?? [.14, .14]
-      const relative = look.relativeSize ? .14 : 1
-      if (model) {
-        transform.position.set(...position)
-        transform.rotation.set(...(look.spin ?? [0, 0, 0]).map(THREE.MathUtils.degToRad) as Vec3)
-        transform.scale.set(width * relative * scale, height * relative * scale, width * relative * scale)
-        transform.updateMatrix()
-        model.setMatrixAt(model.count, transform.matrix)
-        model.setColorAt(model.count++, new THREE.Color().setRGB(color[0], color[1], color[2], THREE.SRGBColorSpace))
-        continue
-      }
-      const layer = Number(Boolean(look.additive))
-      const i = indices[layer]++
-      if (i >= MAX_PARTICLES) continue
-      const dots = this.dots[layer]
-      dots.location.setXYZ(i, ...position)
-      dots.tint.setXYZW(i, ...color)
-      const stretch = velocity ? 1 + Math.hypot(...velocity) * (look.stretch ?? 0) : 1
-      dots.sprite.setXYZW(i, width * scale * relative, height * stretch * scale * relative, textureStyle(look), (look.spin?.[2] ?? 0) * Math.PI / 180)
-      dots.look.setXY(i, Math.min(.7, (look.emission ?? 0) * .17 + (look.additive ? .1 : 0)), look.glow ? 1 : .87)
-    }
-    this.dots.forEach((dots, i) => {
-      dots.geometry.setDrawRange(0, Math.min(indices[i], MAX_PARTICLES))
-      for (const attr of [dots.location, dots.tint, dots.sprite, dots.look]) attr.needsUpdate = true
-    })
-    for (const model of Object.values(this.models)) {
-      model.instanceMatrix.needsUpdate = true
-      if (model.instanceColor) model.instanceColor.needsUpdate = true
-    }
   }
 
   private updateStrips(segments: Segment[]) {

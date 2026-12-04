@@ -132,7 +132,9 @@ export function emission(command: EmitterCommand): Preview {
         color[3] = clamp01(color[3] * curveAt(look.alpha_curve, age))
         const view: Point = {
           position: mixPosition(add(p.anchor, p.position), add(b.anchor, b.position), fraction), color,
-          look, scale: mix(p.scale, b.scale, fraction) * curveAt(look.size_curve, age), velocity: p.velocity,
+          look: Boolean(p.glow) === Boolean(look.glow) ? look : { ...look, glow: Boolean(p.glow) },
+          scale: mix(p.scale, b.scale, fraction) * curveAt(look.size_curve, age), velocity: p.velocity,
+          age, life: curve ? curve.duration - p.born : command.life,
         }
         if (command.strand) keyed.set(p.serial, view)
         else points.push(view)
