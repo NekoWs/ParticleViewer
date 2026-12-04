@@ -1,7 +1,7 @@
 import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
   Crosshair, Globe, Grid2X2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
-  PanelsTopLeft, Pause, PictureInPicture2, Play, RotateCcw, SkipBack,
+  PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
 } from 'lucide'
 import { examples } from './examples.ts'
@@ -16,7 +16,7 @@ const icons = {
   texture: Image, folder: FolderOpen, close: X,
   dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
-  chart: ChartSpline, code: Code, hash: Hash,
+  chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette,
 }
 type IconName = keyof typeof icons
 
@@ -168,6 +168,33 @@ export function mountLayout(root: HTMLElement) {
             <input id="texture-frame" type="range" min="0" max="1" value="0" step="1" data-label="textures.selectFrame" />
           </div>
         </section>
+      </div>
+    </dialog>
+    <dialog class="panel color-dialog" id="color-dialog" aria-labelledby="color-title">
+      <div class="panel-heading">
+        <div class="heading-label"><i data-icon="pipette"></i><h2 id="color-title" data-i18n="color.title"></h2></div>
+        ${button('color-close', 'close', 'color.close')}
+      </div>
+      <div class="color-body">
+        <div class="color-plane" id="color-plane" tabindex="0" role="group" data-label="color.plane">
+          <span id="color-point" aria-hidden="true"></span>
+        </div>
+        <div class="color-sliders">
+          <label class="color-slider"><span data-i18n="color.hue"></span><input id="color-hue" type="range" min="0" max="360" step="1" /></label>
+          <label class="color-slider"><span data-i18n="color.alpha"></span><input id="color-alpha" type="range" min="0" max="100" step=".1" /></label>
+          <div class="color-chip" aria-hidden="true"><span id="color-original"></span><span id="color-current"></span></div>
+        </div>
+        <div class="color-modes" role="tablist" data-label="color.format">
+          <button type="button" role="tab" id="color-tab-hsv" aria-controls="color-fields" aria-selected="true" data-mode="hsv">HSV</button>
+          <button type="button" role="tab" id="color-tab-rgb" aria-controls="color-fields" aria-selected="false" data-mode="rgb" tabindex="-1">RGBA</button>
+          <button type="button" role="tab" id="color-tab-hex" aria-controls="color-fields" aria-selected="false" data-mode="hex" tabindex="-1">HEX</button>
+        </div>
+        <div class="color-fields" id="color-fields" role="tabpanel" aria-labelledby="color-tab-hsv"></div>
+        <p class="color-error" id="color-error" role="status" hidden></p>
+      </div>
+      <div class="color-footer">
+        <button class="color-cancel" id="color-cancel" type="button" data-i18n="color.cancel"></button>
+        <button class="color-apply" id="color-apply" type="button" data-i18n="color.apply"></button>
       </div>
     </dialog>
     <dialog class="panel formula-dialog" id="formula-dialog" aria-labelledby="formula-title">

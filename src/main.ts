@@ -3,6 +3,7 @@ import '@fontsource-variable/jetbrains-mono'
 import './style.css'
 import { CommandIssue } from './command/input.ts'
 import { isPendingCompletion } from './command/completion.ts'
+import { commandColorAt, replaceColor } from './command/color-edit.ts'
 import { ParticleAssets } from './assets/particle-assets.ts'
 import { pointAssets } from './assets/point-assets.ts'
 import { compileFormulaDraft, copyCommands, formulaAt, parseCommand } from './command/parse.ts'
@@ -20,6 +21,7 @@ import { Timeline, timecode } from './ui/timeline.ts'
 import { textureLibrary } from './ui/textures.ts'
 import { dockWorkspace } from './ui/workspace.ts'
 import { formulaInspector } from './ui/formula-inspector.ts'
+import { colorPicker } from './ui/color-picker.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 mountLayout(root)
@@ -61,9 +63,19 @@ let toastKey = ''
 let toastTimeout = 0
 let copiedTimeout = 0
 const formulaView = formulaInspector(get('formula-dialog'))
+const colors = colorPicker(get('color-dialog'))
 const editor = makeEditor(get('editor'), examples[0].command, source => { pendingSource = source },
-  () => assets.catalog, frames => t('textures.frames', { count: frames }), offset => {
+  () => assets.catalog, frames => t('textures.frames', { count: frames }), (offset, pointer) => {
     let source = editor.source
+    const color = pointer ? commandColorAt(source, offset) : undefined
+    if (color) {
+      colors.open(color.rgba, value => {
+        if (source !== editor.source) return false
+        editor.replaceArgument(color.from, color.to, replaceColor(color, value))
+        return true
+      })
+      return true
+    }
     const initial = formulaAt(source, offset)
     if (!initial) return false
     let formula = initial
@@ -72,7 +84,7 @@ const editor = makeEditor(get('editor'), examples[0].command, source => { pendin
       compile: text => compileFormulaDraft(source, formula, text),
       apply(draft) {
         if (!draft.formula || editor.source !== source) return false
-        editor.replaceFormula(formula.from, formula.to, draft.insert)
+        editor.replaceArgument(formula.from, formula.to, draft.insert)
         source = editor.source
         formula = draft.formula
         return true

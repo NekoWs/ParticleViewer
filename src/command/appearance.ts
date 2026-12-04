@@ -1,9 +1,9 @@
-import { namedColors } from './colors.ts'
+import { namedColors, parseCommandColor, type RGBA } from './colors.ts'
 import { readFormula, type Formula } from './formula.ts'
 import { decimal, type CommandInput, type Vec3 } from './input.ts'
 import { normalizeRef } from '../assets/texture-reference.ts'
 
-export type RGBA = [number, number, number, number]
+export type { RGBA } from './colors.ts'
 export type Curve = { tick: number; value: number; ease: string }[]
 export type Style = 'soft_dot' | 'square' | 'line'
 export type Look = {
@@ -81,11 +81,8 @@ function readCurve(input: CommandInput, key: string): Curve {
 
 export function color(input: CommandInput, value?: string): RGBA {
   if (value === undefined) input.suggest(Object.keys(namedColors), 'value')
-  const raw = value ?? input.value('arg.color')
-  const key = raw.trim().toLowerCase()
-  const hex = (Object.hasOwn(namedColors, key) ? namedColors[key] : raw).replace(/^#/, '')
-  if (!/^(?:[\da-f]{6}|[\da-f]{8})$/i.test(hex)) input.fail('issue.color', { token: raw })
-  return [0, 2, 4, 6].map(i => i === 6 && hex.length === 6 ? 1 : parseInt(hex.slice(i, i + 2), 16) / 255) as RGBA
+  const raw = value ?? input.value('arg.color', 'color')
+  return parseCommandColor(raw) ?? input.fail('issue.color', { token: raw })
 }
 
 const alias: Record<string, string> = { glowing: 'glow', intensity: 'light_intensity' }
@@ -175,7 +172,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
         case 'spin_space': look.spin_space = input.choice(['world', 'local']); break
         case 'trail_width': look.trail_width = [input.number(key, 0, 8), input.number(key, 0, 8)]; break
         case 'trail_color': {
-          const stop = () => { const raw = input.value('arg.color'); return raw === 'inherit' ? null : color(input, raw) }
+          const stop = () => { const raw = input.value('arg.color', 'color'); return raw === 'inherit' ? null : color(input, raw) }
           look.trail_color = [stop(), stop()]
           break
         }

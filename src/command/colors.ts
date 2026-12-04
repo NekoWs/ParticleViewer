@@ -1,3 +1,5 @@
+export type RGBA = [number, number, number, number]
+
 // Named colors from ParticleDrawing ParticleCommandOptions.
 export const namedColors: Record<string, string> = {
   black: '#000000',
@@ -128,4 +130,15 @@ export const namedColors: Record<string, string> = {
   thistle: '#D8BFD8',
   whitesmoke: '#F5F5F5',
   yellowgreen: '#9ACD32',
+}
+
+export function parseHexColor(source: string): RGBA | undefined {
+  const hex = source.replace(/^#/, '')
+  if (!/^(?:[\da-f]{6}|[\da-f]{8})$/i.test(hex)) return
+  return [0, 2, 4, 6].map(i => i === 6 && hex.length === 6 ? 1 : parseInt(hex.slice(i, i + 2), 16) / 255) as RGBA
+}
+
+export function parseCommandColor(source: string): RGBA | undefined {
+  const name = source.trim().toLowerCase()
+  return parseHexColor(Object.hasOwn(namedColors, name) ? namedColors[name] : source)
 }

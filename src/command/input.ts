@@ -2,7 +2,7 @@ import type { FormulaInspection } from './formula.ts'
 
 export type MessageArgs = Record<string, string | number>
 export type IssueKind = 'error' | 'incomplete' | 'unsupported'
-export type SyntaxKind = 'keyword' | 'value' | 'number' | 'string' | 'function' | 'variable' | 'operator' | 'error'
+export type SyntaxKind = 'keyword' | 'value' | 'color' | 'number' | 'string' | 'function' | 'variable' | 'operator' | 'error'
 export interface Span { from: number; to: number; kind: SyntaxKind }
 export type Vec3 = [number, number, number]
 export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formula'

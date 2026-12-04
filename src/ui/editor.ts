@@ -41,7 +41,7 @@ const colors = StateField.define({
 })
 
 export function makeEditor(parent: HTMLElement, document: string, changed: (source: string) => void,
-  catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number) => boolean) {
+  catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number, pointer?: boolean) => boolean) {
   const copy = new Compartment()
   const insert = (view: EditorView, from: number, to: number, candidate: Candidate, option?: Completion) => {
     const suffix = view.state.sliceDoc(to, to + 1)
@@ -66,7 +66,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
     EditorView.domEventHandlers({ mousedown(event, view) {
       if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return false
       const position = view.posAtCoords({ x: event.clientX, y: event.clientY })
-      if (position === null || !inspect(position)) return false
+      if (position === null || !inspect(position, true)) return false
       event.preventDefault()
       return true
     } }),
@@ -114,7 +114,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })
   return {
     get source() { return editor.state.doc.toString() },
-    replaceFormula(from: number, to: number, insert: string) {
+    replaceArgument(from: number, to: number, insert: string) {
       editor.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' })
     },
     replace(source: string, focus = false) {
