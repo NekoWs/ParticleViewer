@@ -65,6 +65,11 @@ export class ParticleAssets {
     this.changed()
   }
 
+  async prepareActive() {
+    await Promise.all([...this.active].map(name => this.sequences.get(name)?.promise))
+    return this.status.missing
+  }
+
   async importFiles(files: Iterable<File>) {
     const assets = new Map<string, Uint8Array>()
     const raw = new Map<string, Uint8Array>()

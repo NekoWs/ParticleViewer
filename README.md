@@ -22,9 +22,12 @@ npm run build
 - 按住 Ctrl 点击公式，或在公式内按 Ctrl+Enter，可查看位置、颜色、标量和中间变量的曲线。可以切换横轴、调节输入参数，或直接修改上方的公式试算。点击「应用」后写回命令，关闭窗口会丢弃未应用的修改。
 - 按住 Ctrl 点击命令中的命名颜色、十六进制颜色或使用固定数值的 `color(...)`，可在 HSV、RGBA、HEX 之间切换取色。将光标放在命名颜色或十六进制颜色中也可用 Ctrl+Enter 打开取色器。点击「应用」后，选中的颜色才写回命令。
 - 视口可旋转、平移和缩放。播放器显示当前时间和总时长，支持拖动、播放、暂停、按帧和按秒跳转，以及全屏。场景工具栏可适配视图、重置镜头和切换网格。
+- 开启时间轴时，单击场景或按空格播放或暂停。左右方向键跳转一秒，按住 Shift 再按左右键逐帧查看。拖动场景仍然调整视角。
 - 右上角可切换简体中文和英语。语言偏好保存在当前浏览器，切换时保留命令、镜头与时间轴位置。
 
 ## 嵌入预览
+
+点击场景工具栏的「复制预览链接」，可用当前编辑器中的完整命令生成链接。勾选或取消「显示时间轴」，再复制链接或 iframe 代码。
 
 `?preview=1` 让场景填满页面或 iframe。`timeline=0` 隐藏播放条，`timeline=1` 显示播放条。纯场景预览默认自动循环，加入 `autoplay=0` 可从暂停状态开始。用 `command` 传入经 URL 编码的命令或脚本，省略时播放默认示例。
 
@@ -37,6 +40,17 @@ npm run build
   allowfullscreen
 ></iframe>
 ```
+
+## Agent 渲染工具
+
+安装项目开发依赖后，可用脚本在本地 Chromium 渲染命令。首次使用可运行 `npx playwright install chromium`，或用 `--channel chrome` / `--channel msedge` 调用已安装的浏览器。只有 MP4 导出需要 PATH 上带 libx264 的 FFmpeg。
+
+```sh
+npm run --silent render -- --command "/pdraw draw circle radius 3 count 96" --output scene.png
+npm run --silent render -- --command-file demo.mcfunction --output scene.mp4 --filmstrip strip.png --seconds 4 --samples 8
+```
+
+也可用 `--stdin` 输入命令。用 `--start` 设置起始秒数，`--fps` 设置帧率，`--width` 和 `--height` 设置分辨率。胶片条按时间均匀采样，`--columns` 可控制每行缩略图数量。可重复使用 `--asset` 载入本地资源包、PNG 或 OBJ。成功时 stdout 返回一行 JSON，包含输出路径和采样时间或帧数。使用 `--help` 查看全部参数。
 
 ## 命令预览
 

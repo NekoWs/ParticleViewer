@@ -1,0 +1,195 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { constants } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, resolve } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+import type {} from './render-page.ts'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const help = `Render a ParticleDrawing command using the same scene renderer as Particle Viewer.
+
+  npm run --silent render -- --command "/pdraw draw circle radius 3" --output render.png
+  npm run --silent render -- --command-file demo.mcfunction --output render.mp4 --filmstrip strip.png
+
+Input (choose one)
+  --command TEXT | --command-file PATH | --stdin
+  --asset PATH        Local ZIP, JAR, PNG or OBJ. Repeat to load more.
+
+Output (choose one or both)
+  --output PATH       PNG still at --start, or H.264 MP4 (requires ffmpeg on PATH).
+  --filmstrip PATH    PNG contact sheet with timestamps and film perforations.
+  --start SECONDS     Start at this timestamp (default 0).
+  --seconds SECONDS   Clip/filmstrip span, capped at scene end (default 5).
+  --fps NUMBER        MP4 frame rate (default 24).
+  --samples NUMBER    Number of filmstrip thumbnails (default 8).
+  --columns NUMBER    Filmstrip columns (default: one row).
+  --width / --height  Render dimensions (default 640 x 360).
+  --grid              Include the scene grid.
+  --channel NAME      Playwright channel, e.g. chrome or msedge.
+
+Install a browser with npx playwright install chromium, or use an installed Chrome/Edge.
+The result is one JSON object on stdout. Existing files are preserved.`
+
+function parseOptions() {
+  const { values } = parseArgs({ options: {
+    help: { type: 'boolean', short: 'h' }, command: { type: 'string' },
+    'command-file': { type: 'string' }, stdin: { type: 'boolean' }, asset: { type: 'string', multiple: true },
+    output: { type: 'string' }, filmstrip: { type: 'string' }, start: { type: 'string' },
+    seconds: { type: 'string' }, fps: { type: 'string' }, samples: { type: 'string' },
+    columns: { type: 'string' }, width: { type: 'string' }, height: { type: 'string' },
+    grid: { type: 'boolean' }, channel: { type: 'string' },
+  } })
+  if (values.help) return
+  if ([values.command !== undefined, Boolean(values['command-file']), Boolean(values.stdin)].filter(Boolean).length !== 1) {
+    throw new Error('Choose exactly one of --command, --command-file or --stdin.')
+  }
+  const output = values.output && resolve(values.output), filmstrip = values.filmstrip && resolve(values.filmstrip)
+  if (!output && !filmstrip) throw new Error('Choose --output, --filmstrip, or both.')
+  const ext = extname(output ?? '').toLowerCase()
+  if (output && !['.png', '.mp4'].includes(ext) || filmstrip && extname(filmstrip).toLowerCase() !== '.png') {
+    throw new Error('Use a .png or .mp4 output and a .png filmstrip.')
+  }
+  if (output && filmstrip && output === filmstrip) throw new Error('Choose distinct output paths.')
+  const width = numeric('width', values.width, 640, 64, 1920)
+  const height = numeric('height', values.height, 360, 64, 1080)
+  if (ext === '.mp4' && (width % 2 || height % 2)) throw new Error('MP4 dimensions must be even.')
+  const samples = numeric('samples', values.samples, 8, 1, 24)
+  return {
+    values, output, filmstrip, ext, width, height, samples, columns: numeric('columns', values.columns, samples, 1, samples),
+    start: numeric('start', values.start, 0, 0, Infinity, false),
+    seconds: numeric('seconds', values.seconds, 5, .05, 60, false),
+    fps: numeric('fps', values.fps, 24, 1, 60),
+  }
+}
+
+function numeric(name: string, raw: string | undefined, fallback: number, min: number, max: number, integer = true) {
+  if (raw === undefined) return fallback
+  const value = raw.trim() ? Number(raw) : NaN
+  if (!Number.isFinite(value) || value < min || value > max || integer && !Number.isInteger(value)) {
+    throw new Error('Invalid --' + name + '. Expected ' + (integer ? 'an integer' : 'a number') + ' between ' + min + ' and ' + max + '.')
+  }
+  return value
+}
+
+async function openBrowser(channel?: string) {
+  let lastError: unknown
+  for (const name of channel ? [channel] : ['chromium', 'chrome', 'msedge']) {
+    try { return await chromium.launch({ channel: name, args: ['--enable-unsafe-swiftshader'] }) }
+    catch (error) { lastError = error }
+  }
+  throw new Error('Unable to launch Chromium. Install it with npx playwright install chromium or pass --channel chrome.', { cause: lastError })
+}
+
+async function renderVideo(path: string, fps: number, frames: AsyncIterable<Buffer>) {
+  const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin',
+    '-f', 'image2pipe', '-framerate', String(fps), '-vcodec', 'png', '-i', 'pipe:0',
+    '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path],
+  { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
+  let errors = ''
+  let launchError: NodeJS.ErrnoException | undefined
+  child.stderr.on('data', chunk => { errors = (errors + String(chunk)).slice(-8000) })
+  const closed = once(child, 'close').then(([code]) => Number(code ?? 1), error => { launchError = error; return 1 })
+  try {
+    await pipeline(Readable.from(frames), child.stdin)
+  } catch (error) {
+    child.kill()
+    await closed
+    if (launchError?.code === 'ENOENT') throw new Error('MP4 output requires FFmpeg on PATH.')
+    if (errors.trim()) throw new Error('FFmpeg: ' + errors.trim())
+    throw error
+  }
+  if (await closed) {
+    if (launchError?.code === 'ENOENT') throw new Error('MP4 output requires FFmpeg on PATH.')
+    throw new Error(errors.trim() ? 'FFmpeg: ' + errors.trim() : 'FFmpeg failed. Install a build with libx264 support.')
+  }
+}
+
+async function checkOutput(path: string) {
+  try { await stat(path) }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error }
+  throw new Error('Output already exists: ' + path)
+}
+
+async function readStdin() {
+  const chunks: Buffer[] = []
+  for await (const part of process.stdin) chunks.push(Buffer.from(part))
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+async function main() {
+  const options = parseOptions()
+  if (!options) { console.log(help); return }
+  const { values, width, height, output, filmstrip, start } = options
+  for (const target of [output, filmstrip]) if (target) await checkOutput(target)
+  const command = values.command ?? (values['command-file'] ? await readFile(values['command-file'], 'utf8') : await readStdin())
+  if (!command.trim()) throw new Error('The command input is empty.')
+
+  const server = await createServer({ root, logLevel: 'silent', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } })
+  let browser: Awaited<ReturnType<typeof openBrowser>> | undefined
+  let temporary: string | undefined
+  try {
+    await server.listen()
+    const address = server.httpServer?.address()
+    if (!address || typeof address === 'string') throw new Error('Unable to start the local render page.')
+    browser = await openBrowser(values.channel)
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
+    await page.goto('http://127.0.0.1:' + address.port + '/tools/render-scene.html')
+    await page.waitForFunction(() => Boolean(window.particleRender))
+    if (values.asset?.length) await page.locator('#render-assets').setInputFiles(values.asset)
+    const { seconds: duration } = await page.evaluate(({ command, grid }) => window.particleRender.prepare(command, grid),
+      { command: command.replace(/^\uFEFF/, ''), grid: Boolean(values.grid) })
+    if (start > duration || start === duration && (options.ext === '.mp4' || filmstrip)) throw new Error('--start is outside the render interval.')
+    const seconds = Math.min(options.seconds, duration - start)
+    temporary = await mkdtemp(join(tmpdir(), 'particle-viewer-render-'))
+    const artifacts: { path: string; file: string; format: string; times?: number[]; frames?: number; fps?: number }[] = []
+    const data = (uri: string) => Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')
+    const image = async (at: number) => data(await page.evaluate(time => window.particleRender.image(time), at))
+
+    if (output && options.ext === '.png') {
+      const file = join(temporary, 'scene.png')
+      await writeFile(file, await image(start))
+      artifacts.push({ path: output, file, format: 'png', times: [start] })
+    }
+    if (filmstrip) {
+      const times = Array.from({ length: options.samples }, (_, i) => start + i * seconds / options.samples)
+      const file = join(temporary, 'filmstrip.png')
+      const strip = await page.evaluate(({ times, columns }) => window.particleRender.filmstrip(times, columns),
+        { times, columns: options.columns })
+      await writeFile(file, data(strip))
+      artifacts.push({ path: filmstrip, file, format: 'filmstrip', times: times.map(time => Number(time.toFixed(4))) })
+    }
+    if (output && options.ext === '.mp4') {
+      const frames = Math.max(1, Math.ceil(seconds * options.fps - 1e-9))
+      const file = join(temporary, 'scene.mp4')
+      const sequence = async function* () {
+        for (let i = 0; i < frames; i++) yield await image(start + i / options.fps)
+      }
+      await renderVideo(file, options.fps, sequence())
+      artifacts.unshift({ path: output, file, format: 'mp4', frames, fps: options.fps })
+    }
+    for (const { file, path } of artifacts) {
+      await mkdir(dirname(path), { recursive: true })
+      await copyFile(file, path, constants.COPYFILE_EXCL)
+    }
+    console.log(JSON.stringify({
+      width, height, start, duration,
+      artifacts: artifacts.map(({ file: _, ...metadata }) => metadata),
+    }))
+  } finally {
+    await browser?.close().catch(() => {})
+    await server.close().catch(() => {})
+    if (temporary) await rm(temporary, { recursive: true, force: true })
+  }
+}
+
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exitCode = 1
+})

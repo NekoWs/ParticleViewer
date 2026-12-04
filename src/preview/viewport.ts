@@ -69,7 +69,7 @@ export class Viewport {
   private hasFramed = false
   private gridEnabled = true
 
-  constructor(private host: HTMLElement, private axis: HTMLElement, assets: ParticleAssets) {
+  constructor(private host: HTMLElement, private axis: HTMLElement | undefined, assets: ParticleAssets) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true })
     this.renderer.setClearColor(0x10131c, 0)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -253,11 +253,13 @@ export class Viewport {
   }
 
   private updateAxis() {
+    const axesElement = this.axis
+    if (!axesElement) return
     const cameraSpace = this.camera.quaternion.clone().invert()
     const axes: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
     axes.forEach((axis, i) => {
       const point = new THREE.Vector3(...axis).applyQuaternion(cameraSpace)
-      const row = this.axis.children[i] as HTMLElement
+      const row = axesElement.children[i] as HTMLElement
       const radius = Math.hypot(point.x, point.y) * 21
       row.style.setProperty('--angle', Math.atan2(-point.y, point.x) + 'rad')
       row.style.setProperty('--axis-length', radius + 'px')

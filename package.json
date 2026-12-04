@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "render": "node tools/render.ts",
     "test": "node --test",
     "typecheck": "tsc --noEmit"
   },
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
+    "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   }
