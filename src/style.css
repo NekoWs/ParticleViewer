@@ -382,6 +382,20 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .color-footer .color-apply { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
 .color-footer button:disabled { opacity: .5; cursor: default; }
 
+.share-dialog { width: min(400px, calc(100vw - 24px)); color: var(--text); padding: 0; }
+.share-dialog::backdrop { background: #07080bbc; }
+.share-body { display: grid; gap: 13px; padding: 14px; }
+.share-option { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: .86rem; cursor: pointer; }
+.share-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.share-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.share-actions button { min-height: 35px; gap: 7px; padding: 4px 10px; border: 1px solid var(--edge-light); border-radius: 6px; background: var(--surface-raised); cursor: pointer; font-size: .81rem; }
+.share-actions button:hover { background: #30343f; }
+.share-actions #share-link { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
+.share-actions #share-link:hover { background: #e8ffa5; }
+.share-actions svg { width: 15px; height: 15px; }
+.share-value { width: 100%; resize: vertical; padding: 8px; background: #13151d; color: var(--text); border: 1px solid var(--edge-light); border-radius: 6px; font: .78rem var(--mono); }
+.share-status { margin: 0; color: var(--muted); font-size: .8rem; }
+
 .formula-dialog { color: var(--text); width: min(760px, calc(100vw - 24px)); max-height: min(880px, calc(100dvh - 28px)); padding: 0; }
 .formula-dialog[open] { display: flex; flex-direction: column; }
 .formula-dialog::backdrop { background: #07080bbc; }
@@ -480,6 +494,7 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
   background: radial-gradient(ellipse at 52% 46%, #232337 0%, #191d2b 44%, #11141e 77%, #0f121a 100%);
 }
 .canvas-host { position: absolute; inset: 0; }
+.canvas-host:focus-visible { z-index: 1; outline: 1px solid var(--accent); outline-offset: -3px; }
 .canvas-host canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .canvas-host canvas:active { cursor: grabbing; }
 .viewport-actions {

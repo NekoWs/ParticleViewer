@@ -17,13 +17,13 @@ export class Timeline {
     this.playing = !this.playing
   }
 
-  seek(frame: number) {
-    this.playing = false
+  seek(frame: number, keepPlaying = false) {
     this.frame = Math.max(0, Math.min(this.duration, frame))
+    if (!keepPlaying || this.frame >= this.duration) this.playing = false
   }
 
-  step(by: number) {
-    this.seek(Math.round(this.frame) + by)
+  step(by: number, keepPlaying = false) {
+    this.seek(Math.round(this.frame) + by, keepPlaying)
   }
 
   advance(seconds: number, loop = false) {

@@ -14,3 +14,17 @@ export function previewLocation(search: string) {
     command: parameters.get('command') ?? undefined,
   }
 }
+
+export function previewLink(base: string, command: string, timeline: boolean) {
+  const url = new URL(base)
+  url.search = new URLSearchParams({ preview: '1', timeline: timeline ? '1' : '0', command }).toString()
+  url.hash = ''
+  return url.href
+}
+
+export function previewIframe(link: string, title: string) {
+  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  return '<iframe src="' + escape(link) + '" title="' + escape(title) +
+    '" width="640" height="360" style="border:0" allowfullscreen></iframe>'
+}

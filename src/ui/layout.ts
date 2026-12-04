@@ -1,6 +1,6 @@
 import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
-  Crosshair, Globe, Grid2X2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
+  Crosshair, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, createElement,
 } from 'lucide'
@@ -16,7 +16,7 @@ const icons = {
   texture: Image, folder: FolderOpen, close: X,
   dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
-  chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette,
+  chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette, link: Link2,
 }
 type IconName = keyof typeof icons
 
@@ -96,6 +96,7 @@ export function mountLayout(root: HTMLElement) {
             ${button('reset-view', 'reset', 'viewport.reset')}
             <span class="toolbar-divider"></span>
             ${button('float-preview', 'float', 'dock.floatPreview', 'icon-button', ' aria-pressed="false"')}
+            ${button('share-preview', 'link', 'share.title', 'icon-button', ' aria-haspopup="dialog"')}
           </div>
           <div class="viewport-info">
             <div class="view-mode"><span class="camera-dot"></span><span data-i18n="viewport.perspective"></span></div>
@@ -132,6 +133,21 @@ export function mountLayout(root: HTMLElement) {
         ${dockEdges.map(edge => `<span data-edge="${edge}"><i data-icon="${edge}"></i><span data-i18n="dock.${edge}"></span></span>`).join('')}
       </div>
     </div>
+    <dialog class="panel share-dialog" id="share-dialog" aria-labelledby="share-title">
+      <div class="panel-heading">
+        <div class="heading-label"><i data-icon="link"></i><h2 id="share-title" data-i18n="share.title"></h2></div>
+        ${button('share-close', 'close', 'share.close')}
+      </div>
+      <div class="share-body">
+        <label class="share-option"><input type="checkbox" id="share-timeline" checked><span data-i18n="share.timeline"></span></label>
+        <textarea id="share-value" class="share-value" readonly hidden rows="3" data-label="share.value"></textarea>
+        <p class="share-status" id="share-status" role="status" hidden></p>
+        <div class="share-actions">
+          <button type="button" id="share-iframe"><i data-icon="code"></i><span data-i18n="share.iframe"></span></button>
+          <button type="button" id="share-link"><i data-icon="copy"></i><span data-i18n="share.link"></span></button>
+        </div>
+      </div>
+    </dialog>
     <dialog class="panel texture-dialog" id="textures-dialog" aria-labelledby="textures-title">
       <div class="panel-heading">
         <div class="heading-label"><i data-icon="texture"></i><h2 id="textures-title" data-i18n="textures.heading"></h2></div>

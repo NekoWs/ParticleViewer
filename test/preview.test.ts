@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { previewLocation } from '../src/ui/preview-location.ts'
+import { previewIframe, previewLink, previewLocation } from '../src/ui/preview-location.ts'
+import { playbackShortcut } from '../src/ui/player-controls.ts'
 import { chatCommand } from '../src/command/input.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
@@ -118,6 +119,32 @@ test('embedded playback wraps without stopping and regular playback ends at its 
   player.toggle()
   player.advance(.05)
   assert.equal(player.frame, 10)
+  assert.equal(player.playing, false)
+})
+
+test('shared preview links round-trip the entire editor source and iframe attributes are escaped', () => {
+  const command = '/pdraw draw circle look color #12345680\n# 示例 & +'
+  const url = previewLink('https://example.test/studio?autoplay=0#editor', command, false)
+  assert.deepEqual(previewLocation(new URL(url).search), { only: true, timeline: false, autoplay: true, command })
+  assert.equal(new URL(url).hash, '')
+  assert.match(previewIframe(url, '3D "scene"'), /timeline=0&amp;command=/)
+  assert.match(previewIframe(url, '3D "scene"'), /title="3D &quot;scene&quot;"/)
+})
+
+test('player shortcuts skip one second while playing, or pause on a shifted single-frame step', () => {
+  const modifiers = { shiftKey: false, metaKey: false, ctrlKey: false, altKey: false }
+  assert.deepEqual(playbackShortcut({ ...modifiers, key: ' ' }), { type: 'toggle' })
+  assert.deepEqual(playbackShortcut({ ...modifiers, key: 'ArrowRight' }), { type: 'step', ticks: 20, keepPlaying: true })
+  assert.deepEqual(playbackShortcut({ ...modifiers, key: 'ArrowLeft', shiftKey: true }), { type: 'step', ticks: -1, keepPlaying: false })
+  assert.equal(playbackShortcut({ ...modifiers, key: 'ArrowLeft', altKey: true }), undefined)
+  const player = new Timeline()
+  player.replace(80, true)
+  player.toggle()
+  player.step(20, true)
+  assert.equal(player.frame, 20)
+  assert.equal(player.playing, true)
+  player.step(-1)
+  assert.equal(player.frame, 19)
   assert.equal(player.playing, false)
 })
 

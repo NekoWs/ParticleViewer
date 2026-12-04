@@ -19,6 +19,8 @@ import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
 import { previewLocation } from './ui/preview-location.ts'
+import { playerControls } from './ui/player-controls.ts'
+import { sharePreview } from './ui/share-preview.ts'
 import { textureLibrary } from './ui/textures.ts'
 import { dockWorkspace } from './ui/workspace.ts'
 import { formulaInspector } from './ui/formula-inspector.ts'
@@ -32,11 +34,13 @@ mountLayout(root)
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const slider = get<HTMLInputElement>('progress')
 const panel = get('preview-panel')
+const bar = get('timeline')
 const docking = locationOptions.only ? undefined : dockWorkspace(get('workspace'))
-get('timeline').hidden = !locationOptions.timeline
+bar.hidden = !locationOptions.timeline
 const diagnostic = get('diagnostic-content')
 const playButton = get<HTMLButtonElement>('play')
 const gridButton = get<HTMLButtonElement>('grid')
+const shareButton = get<HTMLButtonElement>('share-preview')
 const player = new Timeline()
 const jumps = [
   { button: get<HTMLButtonElement>('previous-second'), by: -TICKS_PER_SECOND },
@@ -101,6 +105,8 @@ const editor = makeEditor(get('editor'), initialCommand, source => { pendingSour
     return true
   })
 const loadPoints = pointAssets(assets, () => { pendingSource = editor.source })
+sharePreview(shareButton, get('share-dialog'), () => editor.source)
+if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
 const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
 const sampleLibrary = exampleLibrary(get('example-control'), chooseExample)
@@ -159,6 +165,7 @@ function refreshReadouts() {
   sampleLibrary.select(selected)
   get<HTMLButtonElement>('copy').disabled = !editor.source
   get<HTMLButtonElement>('clear').disabled = !editor.source
+  shareButton.disabled = !editor.source.trim()
   get('endcode').textContent = timecode(player.duration)
   slider.max = String(Math.max(1, player.duration))
 }
@@ -286,18 +293,7 @@ document.addEventListener('fullscreenchange', () => {
 })
 playButton.addEventListener('click', () => { player.toggle(); updateFrame() })
 slider.addEventListener('input', () => { player.seek(slider.valueAsNumber); updateFrame() })
-for (const { button, by } of jumps) button.addEventListener('click', () => { player.step(by); updateFrame() })
-document.addEventListener('keydown', event => {
-  const target = event.target as HTMLElement
-  if (!locationOptions.timeline || target.closest('input, select, button, a, [contenteditable], dialog') ||
-    event.metaKey || event.ctrlKey || event.altKey) return
-  if (event.code === 'Space') player.toggle()
-  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-    player.step((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? TICKS_PER_SECOND : 1))
-  } else return
-  event.preventDefault()
-  updateFrame()
-})
+for (const { button, by } of jumps) button.addEventListener('click', () => { player.step(by, Math.abs(by) > 1); updateFrame() })
 
 function render(time: number) {
   const dt = (time - previousTime) / 1000
