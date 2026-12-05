@@ -20,6 +20,8 @@ Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing co
 
 Open **Download playback** in the preview toolbar. The start and end times default to the full timeline. Both formats use the current camera and grid setting. The filmstrip contains eight evenly spaced frames, and MP4 exports run at 30 fps for up to 60 seconds per clip. Browser MP4 export requires a secure context such as HTTPS or localhost and a browser that supports H.264 encoding through WebCodecs.
 
+For MP4, choose a landscape or portrait resolution from 480p through 1440p. Enter a target bitrate from 0.5 to 50 Mbps, or leave it blank to use the automatic target shown for that resolution. The encoder varies the bitrate with scene complexity.
+
 MP4 files are produced with [Mediabunny](https://github.com/Vanilagy/mediabunny), whose source is available under the MPL-2.0 license.
 
 ## Quick start
@@ -88,7 +90,7 @@ npm run --silent render -- --command-file demo.mcfunction --output scene.mp4 --f
 npm run --silent render -- --help
 ```
 
-Use `--stdin` for piped input, `--start` to select the first timestamp, and `--fps`, `--width`, and `--height` to control video output. Repeat `--asset` to load local ZIP, JAR, PNG, or OBJ files. The CLI writes one JSON result with the output paths and timing metadata.
+Use `--stdin` for piped input and `--start` to select the first timestamp. Set video dimensions with `--width` and `--height`, the frame rate with `--fps`, and the MP4 target bitrate in Mbps with `--bitrate`. Repeat `--asset` to load local ZIP, JAR, PNG, or OBJ files. The CLI writes one JSON result with the output paths and timing metadata.
 
 ## Compatibility
 

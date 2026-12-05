@@ -28,6 +28,7 @@ Output (choose one or both)
   --start SECONDS     Start at this timestamp (default 0).
   --seconds SECONDS   Clip/filmstrip span, capped at scene end (default 5).
   --fps NUMBER        MP4 frame rate (default 24).
+  --bitrate NUMBER    MP4 target bitrate in Mbps, from 0.5 to 50 (optional).
   --samples NUMBER    Number of filmstrip thumbnails (default 8).
   --columns NUMBER    Filmstrip columns (default: one row).
   --width / --height  Render dimensions (default 640 x 360).
@@ -42,7 +43,7 @@ function parseOptions() {
     help: { type: 'boolean', short: 'h' }, command: { type: 'string' },
     'command-file': { type: 'string' }, stdin: { type: 'boolean' }, asset: { type: 'string', multiple: true },
     output: { type: 'string' }, filmstrip: { type: 'string' }, start: { type: 'string' },
-    seconds: { type: 'string' }, fps: { type: 'string' }, samples: { type: 'string' },
+    seconds: { type: 'string' }, fps: { type: 'string' }, bitrate: { type: 'string' }, samples: { type: 'string' },
     columns: { type: 'string' }, width: { type: 'string' }, height: { type: 'string' },
     grid: { type: 'boolean' }, channel: { type: 'string' },
   } })
@@ -57,8 +58,9 @@ function parseOptions() {
     throw new Error('Use a .png or .mp4 output and a .png filmstrip.')
   }
   if (output && filmstrip && output === filmstrip) throw new Error('Choose distinct output paths.')
-  const width = numeric('width', values.width, 640, 64, 1920)
-  const height = numeric('height', values.height, 360, 64, 1080)
+  if (values.bitrate !== undefined && ext !== '.mp4') throw new Error('--bitrate requires an MP4 output.')
+  const width = numeric('width', values.width, 640, 64, ext === '.mp4' ? 2560 : 1920)
+  const height = numeric('height', values.height, 360, 64, ext === '.mp4' ? 2560 : 1080)
   if (ext === '.mp4' && (width % 2 || height % 2)) throw new Error('MP4 dimensions must be even.')
   const samples = numeric('samples', values.samples, 8, 1, 24)
   return {
@@ -66,6 +68,7 @@ function parseOptions() {
     start: numeric('start', values.start, 0, 0, Infinity, false),
     seconds: numeric('seconds', values.seconds, 5, .05, 60, false),
     fps: numeric('fps', values.fps, 24, 1, 60),
+    bitrateMbps: values.bitrate === undefined ? undefined : numeric('bitrate', values.bitrate, 4, .5, 50, false),
   }
 }
 
@@ -87,10 +90,11 @@ async function openBrowser(channel?: string) {
   throw new Error('Unable to launch Chromium. Install it with npx playwright install chromium or pass --channel chrome.', { cause: lastError })
 }
 
-async function renderVideo(path: string, fps: number, frames: AsyncIterable<Buffer>) {
+async function renderVideo(path: string, fps: number, frames: AsyncIterable<Buffer>, bitrateMbps?: number) {
+  const bitrate = bitrateMbps === undefined ? [] : ['-b:v', String(Math.round(bitrateMbps * 1_000_000))]
   const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin',
     '-f', 'image2pipe', '-framerate', String(fps), '-vcodec', 'png', '-i', 'pipe:0',
-    '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path],
+    '-an', '-c:v', 'libx264', ...bitrate, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path],
   { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
   let errors = ''
   let launchError: NodeJS.ErrnoException | undefined
@@ -148,7 +152,7 @@ async function main() {
     if (start > duration || start === duration && (options.ext === '.mp4' || filmstrip)) throw new Error('--start is outside the render interval.')
     const seconds = Math.min(options.seconds, duration - start)
     temporary = await mkdtemp(join(tmpdir(), 'particle-viewer-render-'))
-    const artifacts: { path: string; file: string; format: string; times?: number[]; frames?: number; fps?: number }[] = []
+    const artifacts: { path: string; file: string; format: string; times?: number[]; frames?: number; fps?: number; bitrateMbps?: number }[] = []
     const data = (uri: string) => Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')
     const image = async (at: number) => data(await page.evaluate(time => window.particleRender.image(time), at))
 
@@ -171,8 +175,8 @@ async function main() {
       const sequence = async function* () {
         for (let i = 0; i < frames; i++) yield await image(start + i / options.fps)
       }
-      await renderVideo(file, options.fps, sequence())
-      artifacts.unshift({ path: output, file, format: 'mp4', frames, fps: options.fps })
+      await renderVideo(file, options.fps, sequence(), options.bitrateMbps)
+      artifacts.unshift({ path: output, file, format: 'mp4', frames, fps: options.fps, bitrateMbps: options.bitrateMbps })
     }
     for (const { file, path } of artifacts) {
       await mkdir(dirname(path), { recursive: true })

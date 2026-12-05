@@ -13,19 +13,19 @@ const shots = 8
 
 class ExportIssue extends Error {}
 
-async function encodeMp4(canvas: HTMLCanvasElement, seconds: number, draw: (time: number) => void,
+async function encodeMp4(canvas: HTMLCanvasElement, seconds: number, bitrate: number, draw: (time: number) => void,
   report: (progress: number) => Promise<void>, signal: AbortSignal) {
   if (typeof VideoEncoder === 'undefined') throw new ExportIssue('export.unsupported')
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, canEncodeVideo } = await import('mediabunny')
-  const quality = new Quality('high')
+  const quality = new Quality({ bitrate, bitrateMode: 'variable' })
   if (!await canEncodeVideo('avc', { width: canvas.width, height: canvas.height, quality, frameRate: fps })) {
-    throw new ExportIssue('export.unsupported')
+    throw new ExportIssue('export.settingsUnsupported')
   }
   signal.throwIfAborted()
   const target = new BufferTarget()
   const output = new Output({ format: new Mp4OutputFormat(), target })
   const source = new CanvasSource(canvas, { codec: 'avc', quality, latencyMode: 'quality' })
-  output.addVideoTrack(source)
+  output.addVideoTrack(source, { frameRate: fps })
   try {
     await output.start()
     const frames = Math.max(1, Math.ceil(seconds * fps - 1e-9))
@@ -49,12 +49,25 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   const get = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#' + id)!
   const start = get<HTMLInputElement>('export-start')
   const end = get<HTMLInputElement>('export-end')
+  const resolution = get<HTMLSelectElement>('export-resolution')
+  const bitrate = get<HTMLInputElement>('export-bitrate')
   const mp4 = get<HTMLButtonElement>('export-mp4')
   const png = get<HTMLButtonElement>('export-png')
   const cancel = get<HTMLButtonElement>('export-cancel')
   const progress = get<HTMLProgressElement>('export-progress')
   const status = get('export-status')
   let active: AbortController | undefined
+  let opened = false
+
+  function videoSettings() {
+    const [width, height] = resolution.value.split('x').map(Number)
+    const automatic = Math.max(.5, Math.round(4 * ((width * height) / (1280 * 720)) ** .9))
+    return { width, height, automatic }
+  }
+
+  function updateBitrateHint() {
+    bitrate.placeholder = t('export.autoBitrate', { rate: videoSettings().automatic })
+  }
 
   function show(key?: string, args: Record<string, string | number> = {}) {
     status.textContent = key ? t(key, args) : ''
@@ -62,7 +75,7 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   }
 
   function busy(value: boolean) {
-    for (const control of [start, end, mp4, png]) control.disabled = value
+    for (const control of [start, end, resolution, bitrate, mp4, png]) control.disabled = value
     cancel.hidden = progress.hidden = !value
   }
 
@@ -80,10 +93,20 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
       show('export.videoLimit', { seconds: maxVideoSeconds })
       return
     }
+    const settings = videoSettings()
+    const rate = bitrate.value === '' ? settings.automatic : bitrate.valueAsNumber
+    if (format === 'mp4' && (!bitrate.validity.valid || !(rate >= .5 && rate <= 50))) {
+      show('export.bitrateError')
+      return
+    }
+    if (format === 'mp4' && !viewport.supportsCaptureSize(settings)) {
+      show('export.resolutionUnsupported')
+      return
+    }
     const controller = new AbortController()
     active = controller
     const { signal } = controller
-    const view = viewport.captureView()
+    const view = viewport.captureView(format === 'mp4' ? settings : undefined)
     progress.removeAttribute('value')
     busy(true)
     cancel.focus()
@@ -110,14 +133,13 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
         show('textures.missing', { name: missing.join(', ') })
         return
       }
-      const scale = format === 'mp4' ? Math.min(1, 1280 / view.width, 720 / view.height) : Math.min(1, 320 / view.width, 320 / view.height)
-      const unit = format === 'mp4' ? 2 : 1
-      const size = (pixels: number) => Math.max(unit, Math.floor(pixels * scale / unit) * unit)
+      const scale = format === 'mp4' ? 1 : Math.min(1, 320 / view.width, 320 / view.height)
+      const size = (pixels: number) => Math.max(1, Math.floor(pixels * scale))
       const output = sceneCanvas(size(view.width), size(view.height))
       const draw = (time: number) => view.draw(preview.frame((from + time) * TICKS_PER_SECOND), output.draw)
       let blob: Blob
       if (format === 'mp4') {
-        blob = await encodeMp4(output.canvas, seconds, draw, report, signal)
+        blob = await encodeMp4(output.canvas, seconds, Math.round(rate * 1_000_000), draw, report, signal)
       } else {
         const strip = filmstripCanvas(output.canvas, shots, shots)
         for (let index = 0; index < shots; index++) {
@@ -152,6 +174,7 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
         show('export.failed')
       }
     } finally {
+      if ('dispose' in view) view.dispose()
       active = undefined
       const restoreFocus = dialog.open && document.activeElement === cancel
       busy(false)
@@ -165,9 +188,15 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     start.value = '0'
     start.max = end.max = end.value = String(current.preview.duration / TICKS_PER_SECOND)
     show()
+    if (!opened) {
+      resolution.value = current.viewport.aspect < 1 ? '720x1280' : '1280x720'
+      opened = true
+    }
+    updateBitrateHint()
     openDialog(dialog)
   })
-  for (const field of [start, end]) field.addEventListener('input', () => show())
+  for (const field of [start, end, bitrate]) field.addEventListener('input', () => show())
+  resolution.addEventListener('change', () => { updateBitrateHint(); show() })
   mp4.addEventListener('click', () => void download('mp4'))
   png.addEventListener('click', () => void download('png'))
   cancel.addEventListener('click', () => active?.abort())

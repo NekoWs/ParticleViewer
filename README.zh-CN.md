@@ -20,6 +20,8 @@ Particle Viewer 是面向 Minecraft ParticleDrawing 命令的浏览器 3D 预览
 
 点击预览工具栏的「下载播放效果」。起止时间默认覆盖整段时间轴，两种格式都会沿用当前视角和网格设置。胶片条包含 8 张等距采样的画面，MP4 以 30 fps 导出，单段最长 60 秒。网页端导出 MP4 需要 HTTPS 或 localhost 等安全上下文，以及支持 WebCodecs H.264 编码的浏览器。
 
+MP4 可选 480p 至 1440p，支持横屏和竖屏。可输入 0.5–50 Mbps 的目标码率，也可留空使用界面显示的自动码率。编码器会根据画面复杂度调整实际码率。
+
 MP4 由 [Mediabunny](https://github.com/Vanilagy/mediabunny) 生成，其源代码采用 MPL-2.0 许可证。
 
 ## 快速开始
@@ -88,7 +90,7 @@ npm run --silent render -- --command-file demo.mcfunction --output scene.mp4 --f
 npm run --silent render -- --help
 ```
 
-用 `--stdin` 从管道读取命令，`--start` 指定起始时间，`--fps`、`--width` 和 `--height` 控制视频输出。可重复使用 `--asset` 载入本地 ZIP、JAR、PNG 或 OBJ。工具通过一行 JSON 返回输出路径和采样时间信息。
+用 `--stdin` 从管道读取命令，`--start` 指定起始时间。`--width` 和 `--height` 设置视频尺寸，`--fps` 设置帧率，`--bitrate` 以 Mbps 指定 MP4 的目标码率。可重复使用 `--asset` 载入本地 ZIP、JAR、PNG 或 OBJ。工具通过一行 JSON 返回输出路径和采样时间信息。
 
 ## 兼容性
 

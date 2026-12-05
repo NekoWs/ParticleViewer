@@ -172,6 +172,19 @@ export function mountLayout(root: HTMLElement) {
               <label><span data-i18n="export.start"></span><input id="export-start" type="number" min="0" step="any"></label>
               <label><span data-i18n="export.end"></span><input id="export-end" type="number" min="0" step="any"></label>
             </div>
+            <div class="export-range">
+              <label><span data-i18n="export.resolution"></span><select id="export-resolution">
+                <option value="854x480">854 × 480</option>
+                <option value="1280x720" selected>1280 × 720</option>
+                <option value="1920x1080">1920 × 1080</option>
+                <option value="2560x1440">2560 × 1440</option>
+                <option value="480x854">480 × 854</option>
+                <option value="720x1280">720 × 1280</option>
+                <option value="1080x1920">1080 × 1920</option>
+                <option value="1440x2560">1440 × 2560</option>
+              </select></label>
+              <label><span data-i18n="export.bitrate"></span><input id="export-bitrate" type="number" min="0.5" max="50" step="any" inputmode="decimal"></label>
+            </div>
             <progress id="export-progress" max="1" data-label="export.progress" hidden></progress>
             <p id="export-status" class="export-status" role="status" hidden></p>
             <div class="export-actions">

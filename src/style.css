@@ -460,7 +460,8 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 
 .export-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .export-range label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
-.export-range input { width: 100%; min-height: 35px; padding: 5px 8px; border: 1px solid var(--edge-light); border-radius: 6px; background: #13151d; color: var(--text); font-family: var(--mono); }
+.export-range :is(input, select) { width: 100%; min-height: 35px; padding: 5px 8px; border: 1px solid var(--edge-light); border-radius: 6px; background: #13151d; color: var(--text); font: inherit; font-family: var(--mono); }
+.export-range select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #export-progress { width: 100%; accent-color: var(--accent); }
 .export-actions button:disabled { opacity: .5; cursor: default; }
 

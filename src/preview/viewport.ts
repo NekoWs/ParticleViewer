@@ -45,6 +45,7 @@ const gridFragment = `
 
 const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+type CaptureSize = { width: number; height: number }
 
 export class Viewport {
   private renderer: THREE.WebGLRenderer
@@ -71,7 +72,8 @@ export class Viewport {
   private readonly touch = matchMedia('(pointer: coarse)')
   private gridEnabled = true
 
-  constructor(private host: HTMLElement, private axis: HTMLElement | undefined, assets: ParticleAssets) {
+  constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets,
+    captureSize?: CaptureSize) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true })
     this.renderer.setClearColor(0x10131c, 0)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -83,9 +85,9 @@ export class Viewport {
     this.bloom = new Bloom(this.renderer)
     this.host.append(this.renderer.domElement)
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
-    suppressOrbitContextMenu(this.renderer.domElement)
+    if (!captureSize) suppressOrbitContextMenu(this.renderer.domElement)
     this.camera.position.copy(defaultDirection).multiplyScalar(12)
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement)
+    this.controls = new OrbitControls(this.camera, captureSize ? null : this.renderer.domElement)
     this.controls.enableDamping = true
     this.controls.dampingFactor = .12
     this.controls.minDistance = .15
@@ -97,8 +99,11 @@ export class Viewport {
     this.grid.renderOrder = 0
     this.grid.scale.setScalar(36)
     this.scene.add(this.grid)
-    new ResizeObserver(() => this.resize()).observe(host)
-    this.resize()
+    if (captureSize) this.resizeRenderer(captureSize.width, captureSize.height, 1)
+    else {
+      new ResizeObserver(() => this.resize()).observe(host)
+      this.resize()
+    }
   }
 
   private resize() {
@@ -107,7 +112,10 @@ export class Viewport {
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
     const budget = this.touch.matches ? Math.max(1, Math.sqrt(1_600_000 / (width * height))) : 2
-    const ratio = Math.min(devicePixelRatio, budget, 2)
+    this.resizeRenderer(width, height, Math.min(devicePixelRatio, budget, 2))
+  }
+
+  private resizeRenderer(width: number, height: number, ratio: number) {
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(width, height, false)
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2())
@@ -216,12 +224,52 @@ export class Viewport {
     this.dirty = false
   }
 
-  captureView() {
+  get aspect() { return this.camera.aspect }
+
+  supportsCaptureSize({ width, height }: CaptureSize) {
+    const gl = this.renderer.getContext()
+    const limit = Math.min(this.renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
+    return Math.max(width, height) <= limit
+  }
+
+  captureView(size?: CaptureSize) {
     const canvas = this.renderer.domElement
     const camera = this.camera.clone()
     const target = this.controls.target.clone()
     const gridEnabled = this.gridEnabled
     const gridPosition = this.grid.position.clone()
+    if (size) {
+      // Keep the original view inside the new frame when its aspect ratio is narrower.
+      const aspect = size.width / size.height
+      if (aspect < camera.aspect) {
+        const halfFov = THREE.MathUtils.degToRad(camera.fov / 2)
+        camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfFov) * camera.aspect / aspect))
+      }
+      camera.aspect = aspect
+      camera.updateProjectionMatrix()
+      const scale = this.grid.scale.clone()
+      const extent = this.grid.material.uniforms.extent.value
+      let capture: Viewport | undefined
+      return {
+        ...size,
+        draw: (frame: Frame, copy: (source: HTMLCanvasElement) => void) => {
+          if (!capture) {
+            capture = new Viewport(document.createElement('div'), undefined, this.assets, size)
+            capture.grid.visible = gridEnabled
+            capture.grid.position.copy(gridPosition)
+            capture.grid.scale.copy(scale)
+            capture.grid.material.uniforms.extent.value = extent
+          }
+          capture.drawFrame(frame, camera, target)
+          copy(capture.renderer.domElement)
+        },
+        dispose: () => {
+          capture?.renderer.dispose()
+          capture?.renderer.forceContextLoss()
+          capture = undefined
+        },
+      }
+    }
     return {
       width: canvas.width, height: canvas.height,
       draw: (frame: Frame, copy: (source: HTMLCanvasElement) => void) => {
