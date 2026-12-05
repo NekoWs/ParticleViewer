@@ -4,6 +4,7 @@ import type { RGBA } from './appearance.ts'
 
 export type PointTarget =
   | { kind: 'formula'; count?: number; position: Formula }
+  | { kind: 'points'; points: Vec3[] }
   | { kind: 'text'; count?: number; text: string; height: number }
   | { kind: 'pointset' | 'group'; name: string }
   | { kind: 'image'; asset: string; resource: boolean; spacing: number; alpha: number; stride: number; plane: 'xy' | 'xz' | 'yz' }
@@ -27,10 +28,11 @@ const fields = ['yaw', 'pitch', 'size', 'control1', 'control2', 'ticks', 'stagge
   'converge', 'path', 'easing', 'wobble', 'allocation', 'dynamic', 'keep_velocity', 'attributes', 'space'] as const
 
 export function readPointTarget(input: CommandInput, allowAll: boolean): PointTarget {
-  const kind = input.choice(['formula', 'text', 'image', 'mesh', 'group', 'pointset'])
+  const kind = input.choice(['formula', 'points', 'text', 'image', 'mesh', 'group', 'pointset'])
   switch (kind) {
     case 'formula': return { kind, count: allowAll && input.take('all') ? undefined : input.integer('count', 1, MAX_PARTICLES),
       position: readFormula(input, 'arg.formula', slotVars) }
+    case 'points': return { kind, points: Array.from({ length: input.integer('count', 1, MAX_PARTICLES) }, () => input.vector('point')) }
     case 'text': {
       const text = input.value('arg.text')
       if (!text.trim() || text.length > 512) input.fail('issue.geometry', { token: 'text' })

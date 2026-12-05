@@ -97,6 +97,7 @@ export function parseEmitterControl(input: CommandInput): LocalOperation {
   }
   const name = op === 'list' ? undefined : input.name('emitter')
   const overrides = op === 'edit' ? input.source.slice(input.skip()) : undefined
+  if (op === 'edit' && name) annotateEmitterOverrides(input, name, {})
   if (op === 'edit') input.cursor = input.source.length
   return { kind: 'emitterControl', op, offset, name, overrides, dryrun: input.finish() }
 }
@@ -238,8 +239,7 @@ function readTemplate(input: CommandInput, warnings: Set<string>): LocalCommand 
   const from = input.skip()
   const body = input.source.slice(from).replace(/(?:^|\s+)dryrun\s*$/, '')
   const end = from + body.length
-  const declaration = new CommandInput(input.source.slice(0, end), parameters)
-  declaration.cursor = from
+  const declaration = input.fork(parameters, end)
   try {
     parseEmitter(declaration, warnings, undefined, name)
   } finally {

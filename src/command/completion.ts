@@ -16,6 +16,23 @@ export function commandCompletion(source: string, caret: number, textures: Reado
   const start = root ? lineStart : chunk.start
   const text = root ? line : chunk.source
   const cursor = caret - start
+  const assignmentOptions = new Map<string, Candidate>()
+  let assignmentFrom = cursor
+  let assignmentTo = cursor
+  if (text.slice(0, cursor).includes('{')) parseSingle(text.slice(0, cursor), (values, kind, _, from) => {
+    if (from === undefined) return
+    assignmentFrom = from
+    assignmentTo = cursor + (kind === 'formula' ? /^\w*/ : /^[\w.]*/).exec(text.slice(cursor))![0].length
+    const prefix = text.slice(from, cursor).toLowerCase()
+    for (const value of values) {
+      if (value.toLowerCase().startsWith(prefix) && (value !== text.slice(from, cursor) || assignmentTo > cursor)) {
+        assignmentOptions.set(value, { label: value, insert: value, kind })
+      }
+    }
+  })
+  if (assignmentOptions.size) {
+    return { from: start + assignmentFrom, to: start + assignmentTo, options: [...assignmentOptions.values()] }
+  }
   const token = [...text.matchAll(/"(?:\\[\s\S]|[^"\\])*(?:"|$)|[^\s"]+/g)]
     .find(entry => entry.index <= cursor && entry.index + entry[0].length >= cursor)
   const from = token?.index ?? cursor
@@ -23,7 +40,8 @@ export function commandCompletion(source: string, caret: number, textures: Reado
   const prefix = text.slice(from, cursor)
   const options = new Map<string, Candidate>()
   let formula = false
-  parseSingle(text.slice(0, from), (values, kind, names) => {
+  parseSingle(text.slice(0, from), (values, kind, names, explicitFrom) => {
+    if (explicitFrom !== undefined) return
     if (kind === 'texture') {
       for (const item of textureCandidates(prefix, textures)) {
         if (item.apply !== prefix || to > cursor) options.set(item.apply, { label: item.label, insert: item.apply, kind, frames: item.frames })

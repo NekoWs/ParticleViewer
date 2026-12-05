@@ -99,10 +99,12 @@ Use `--stdin` for piped input and `--start` to select the first timestamp. Set v
 ## Compatibility
 
 - The browser simulates shapes, emitters, point sets, groups, templates, and group actions including `then morph` and `then expression`. Commands in a script share the same starting tick.
+- Emitter declarations accept assignment blocks such as `spawn { pos.x = u * 4; color.a = 0.8 }`. Point-set definitions and morph targets accept ordered coordinates such as `points 2 0 0 0 4 0 0`.
+- Ordinary draw groups support up to 1,000,000 members. Programmed groups and text sampling support up to 8,192. Each emitter previews up to 65,536 live particles and birth attempts per tick, or 8,192 with trails or subemitters.
 - The texture browser supports Minecraft 26.3 vanilla particle textures and custom resource packs. The app downloads the vanilla client on demand and caches it locally. Imported ZIP, JAR, PNG, and OBJ files are available for the current browser session.
 - `/pdraw animation`, entity binding, world collision and probes, server persistence, and some runtime branches require the game or server. Scene lighting, occlusion, refraction, and font rendering can differ from Minecraft.
 
-The implementation follows the ParticleDrawing command and rendering behavior at commit [`aabbeb6`](https://github.com/NekoWs/ParticleDrawing/commit/aabbeb66b0bf93d78732a71661c3b49cad8c424c).
+The preview follows the ParticleDrawing command and rendering behavior through commit `c8dff97`.
 
 ## Development
 

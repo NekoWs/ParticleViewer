@@ -2,8 +2,9 @@ import { clamp01, mix } from '../command/appearance.ts'
 import { evaluateFormula } from '../command/formula.ts'
 import { CommandIssue, type Vec3 } from '../command/input.ts'
 import type { MorphOptions, PointResolver } from '../command/morph.ts'
-import { add, mixPosition, multiply, progress, subtract, tau, textPoints } from './geometry.ts'
+import { add, mixPosition, multiply, progress, subtract, tau } from './geometry.ts'
 import { allocateMorph, distanceSquared } from './morph-allocation.ts'
+import { pointSource } from './pointsets.ts'
 
 export type Pose = { position: Vec3; velocity?: Vec3; yaw?: number; pitch?: number; size?: number }
 type Slot = Pose & { control1?: Vec3; control2?: Vec3 }
@@ -21,15 +22,14 @@ const easings: Record<MorphOptions['easing'], (t: number) => number> = {
   out_back: t => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2,
 }
 
-export function prepareSlots(options: MorphOptions, members: number, initialAnchor: Vec3, resolve?: PointResolver): (ticks: number) => Slot[] {
+function prepareSlots(options: MorphOptions, members: number, anchor: Vec3, source?: Vec3[]): (ticks: number) => Slot[] {
   const { target, space } = options
   if (target.kind !== 'formula') {
-    const source = target.kind === 'text' ? textPoints(target.text, target.height, target.count ?? members) : resolve?.(target, members)
     if (!source?.length) throw new CommandIssue('issue.pointSource', options.offset,
       { token: 'asset' in target ? target.asset : 'name' in target ? target.name : target.kind })
     const positions = source.map(position => {
-      if (target.kind === 'group') return space === 'local' ? subtract(position, initialAnchor) : position
-      return space === 'world' ? add(position, initialAnchor) : position
+      if (target.kind === 'group') return space === 'local' ? subtract(position, anchor) : position
+      return space === 'world' ? add(position, anchor) : position
     })
     const slots = positions.map(position => ({ position }))
     return () => slots
@@ -48,8 +48,9 @@ export function prepareSlots(options: MorphOptions, members: number, initialAnch
   })
 }
 
-export function makeMorph(options: MorphOptions, start: Pose[], anchor: Vec3, resolve?: PointResolver, initialAnchor = anchor) {
-  const slotsAt = prepareSlots(options, start.length, initialAnchor, resolve)
+export function makeMorph(options: MorphOptions, start: Pose[], anchor: Vec3, resolve?: PointResolver, targetPoints?: Vec3[]) {
+  const slotsAt = prepareSlots(options, start.length, anchor,
+    options.target.kind === 'formula' ? undefined : targetPoints ?? pointSource(options.target, start.length, resolve))
   const cells = slotsAt(0)
   const local = options.space === 'local'
   const origins = start.map(pose => local ? { ...pose, position: subtract(pose.position, anchor) } : pose)
@@ -140,12 +141,12 @@ export function makeMorph(options: MorphOptions, start: Pose[], anchor: Vec3, re
     duration: Math.ceil(nominal),
     bounds: cells.flatMap(slot => [slot.position, slot.control1, slot.control2]
       .filter((value): value is Vec3 => Boolean(value)).map(value => local ? add(value, anchor) : value)),
-    sample(elapsed: number, currentAnchor: Vec3): (index: number) => Pose | undefined {
+    sample(elapsed: number, currentAnchor: Vec3): (index: number) => Pose {
       // The client advances one game tick immediately after installing a morph.
       const time = Math.max(0, elapsed + 1)
       if (analytic) return index => {
         const track = tracks[index]
-        if (track.slot < 0) return undefined
+        if (track.slot < 0) return world(track.pose, currentAnchor, local)
         const at = (tick: number) => along(options, track, cells[track.slot], clamp01((tick - track.delay) / track.duration), index)
         const base = Math.floor(time)
         return world(interpolate(at(base), at(base + 1), time - base), currentAnchor, local)
@@ -155,8 +156,7 @@ export function makeMorph(options: MorphOptions, start: Pose[], anchor: Vec3, re
       const completedAt = completed.completedAt
       if (completedAt !== undefined && time >= completedAt) return index => {
         const track = completed.tracks[index]
-        if (track.slot < 0) return undefined
-        const pose = options.keep_velocity
+        const pose = options.keep_velocity && track.slot >= 0
           ? { ...track.pose, position: add(track.pose.position, multiply(track.pose.velocity ?? zero, time - completedAt)) }
           : track.pose
         return world(pose, currentAnchor, local)
@@ -164,7 +164,7 @@ export function makeMorph(options: MorphOptions, start: Pose[], anchor: Vec3, re
       const a = before, b = after
       return index => {
         const track = b.tracks[index]
-        if (track.slot < 0) return undefined
+        if (track.slot < 0) return world(track.pose, currentAnchor, local)
         return world(interpolate(a.tracks[index].pose, track.pose, clamp01(time - a.tick)), currentAnchor, local)
       }
     },

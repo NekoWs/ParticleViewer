@@ -81,3 +81,47 @@ test('morph rejects incompatible expression and point-source options', () => {
   assert.equal(parseCommand('/pdraw draw dot then expression 0 pos.x=1 then morph slots all vec3(0)').issue?.key, 'issue.morphExpression')
   assert.equal(parseCommand('/pdraw draw dot then morph target text "Hi" dynamic true').issue?.key, 'issue.morphStatic')
 })
+
+test('a named group chains local point targets from its current position and keeps the last same-tick target', () => {
+  const source = [
+    'pdraw draw dot as named group_pivot ~1000 ~64 ~-300 at ~1000.2 ~64 ~-300 life 50',
+    'pdraw particle group named program then morph target points 2 0 0 0 8 0 0 space local ticks 4',
+    '  then delay 4 then morph target points 1 -8 0 0 space local ticks 4',
+    '  then morph target points 2 8 0 0 0 2 0 space local ticks 4',
+  ].join('\n')
+  const model = view(source)
+  assert.deepEqual(model.frame(3).points[0].position, [1000, 64, -300])
+  assert.deepEqual(model.frame(4).points[0].position, [1000, 64.5, -300])
+  assert.deepEqual(model.frame(7).points[0].position, [1000, 66, -300])
+  assert.deepEqual(model.frame(4).points[0].position, [1000, 64.5, -300])
+})
+
+test('morph uses the point set at command time and reads it again for a new stage', () => {
+  const model = view([
+    'pdraw particle pointset define target points 1 4 0 0',
+    'pdraw draw dot as named at ~10 ~2 ~ life 50',
+    'pdraw particle group named program then morph target pointset target ticks 4 then delay 4',
+    'pdraw particle pointset define target points 1 0 4 0',
+    'pdraw particle group named program then morph target pointset target ticks 4',
+  ].join('\n'))
+  assert.deepEqual(model.frame(3).points[0].position, [14, 2, 0])
+  assert.deepEqual(model.frame(7).points[0].position, [10, 6, 0])
+})
+
+test('members without a slot in a later morph stay at their previous position', () => {
+  const model = view('pdraw draw line from ~ ~ ~ to ~2 ~ ~ count 2 life 50 ' +
+    'then morph target points 2 4 0 0 8 0 0 allocation index ticks 4 ' +
+    'then delay 4 then morph target points 1 4 2 0 allocation index ticks 4')
+  assert.deepEqual(model.frame(3).points.map(point => point.position), [[4, 0, 0], [8, 0, 0]])
+  assert.deepEqual(model.frame(7).points.map(point => point.position), [[4, 2, 0], [8, 0, 0]])
+})
+
+test('a delayed group expression holds its final output while lifetime curves keep sampling', () => {
+  const model = view('pdraw draw dot at ~2 ~ ~ look alpha_curve 0:1,10:0 life 30 ' +
+    'then delay 2 then expression 4 "pos=lerp(vec3(2,0,0),vec3(6,0,0),t/200); color=color(0,1,0,1)"')
+  assert.deepEqual(model.frame(1).points[0].position, [2, 0, 0])
+  assert.deepEqual(model.frame(4).points[0].position, [4, 0, 0])
+  assert.deepEqual(model.frame(6.5).points[0].position, [6, 0, 0])
+  assert.deepEqual(model.frame(9.5).points[0].position, [6, 0, 0])
+  assert.ok(model.frame(6.5).points[0].color[3] > model.frame(9.5).points[0].color[3])
+})

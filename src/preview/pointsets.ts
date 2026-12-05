@@ -7,13 +7,14 @@ import { add, multiply, progress, textPoints } from './geometry.ts'
 type PointOperation = Extract<LocalOperation, { kind: 'pointset' }>
 const axes = { x: 0, y: 1, z: 2 }
 
-export function pointSource(target: PointTarget, count: number, resolve: PointResolver): Vec3[] {
+export function pointSource(target: PointTarget, count: number, resolve?: PointResolver): Vec3[] {
   if (target.kind === 'formula') {
     const n = target.count ?? count
     return Array.from({ length: n }, (_, i) => evaluateFormula(target.position, { i, n, u: progress(i, n), t: 0 }, 'vector'))
   }
   if (target.kind === 'text') return textPoints(target.text, target.height, target.count ?? count)
-  return resolve(target, count)
+  if (target.kind === 'points') return target.points
+  return resolve?.(target, count) ?? []
 }
 
 export function pointSetOperation(command: PointOperation, sets: Map<string, Vec3[]>, resolve: PointResolver): Vec3[] | undefined {
@@ -61,7 +62,7 @@ export function pointSetOperation(command: PointOperation, sets: Map<string, Vec
       case 'shuffle': result = shuffle(points, command.seed); break
     }
   }
-  if (result.length > MAX_PARTICLES || !sets.has(command.name) && sets.size >= 256 ||
+  if (result.length > MAX_PARTICLES || !sets.has(command.name) && sets.size >= 1_000_000 ||
     result.some(point => !point.every(Number.isFinite))) throw new CommandIssue('issue.particleLimit', command.offset)
   if (!command.dryrun) sets.set(command.name, result)
   return result

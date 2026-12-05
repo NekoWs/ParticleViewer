@@ -52,6 +52,88 @@ test('emitter templates expand parameters and use named anchors and point-set sa
   assert.deepEqual(model.frame(1).points[0].position, [0, 6, 0])
 })
 
+test('emitter assignment blocks preserve phase snapshots and work in templates, edits and motion overrides', () => {
+  const template = 'pdraw particle template wave param height 3 with variable drift 1 with variable previous 0 ' +
+    'with state elapsed 0 sample count 2 rate all max all life 8'
+  const blocked = [
+    template,
+    '  let { /* braces and separators: }; */ step = drift / 2; rise = age * step; }',
+    '  update { drift = drift + dt; previous = drift }',
+    '  both {pos.x=u; pos.y=rise} spawn {scale = previous}',
+    '  with change { color.a = 0.5 }',
+    'pdraw particle use wave as band arg height 4 burst',
+    'pdraw particle emitter edit band spawn { pos.z = 4; }',
+    'pdraw particle emitter apply band',
+    'pdraw particle emitter motion band { velocity.y = age * 2 } where i==0',
+  ].join('\n')
+  const separate = [
+    template + ' let step "drift / 2" let rise "age * step" update set drift "drift + dt" set previous drift ' +
+      'both set pos.x u set pos.y rise spawn set scale previous with change color.a 0.5',
+    'pdraw particle use wave as band arg height 4 burst',
+    'pdraw particle emitter edit band spawn set pos.z 4',
+    'pdraw particle emitter apply band',
+    'pdraw particle emitter motion band set velocity.y "age * 2" where i==0',
+  ].join('\n')
+  const model = preview(blocked), reference = preview(separate)
+  for (const tick of [0, 1, 2.5, 0]) assert.deepEqual(model.frame(tick), reference.frame(tick))
+  assert.deepEqual(model.frame(0).points.map(point => [point.position, point.scale, point.color[3]]),
+    [[[0, 0, 4], 1, .5], [[1, 0, 4], 1, .5]])
+  assert.equal(model.frame(1).points[0].position[1], 2)
+})
+
+test('assignment blocks retain template placeholders and quoted delimiters when commands are copied', () => {
+  const source = [
+    'pdraw particle template wave param height "1 + 2" param position vec3(0,0,0) sample count 2 rate all',
+    '  spawn {position} move {',
+    '    // A line comment may contain a closing brace } and an unmatched quote "',
+    '    pos.y = when (i) { 0 -> {height}; else -> ("};" == "};" ? 2 : 3) };',
+    '  }',
+    'pdraw particle use wave as band arg height 4 burst',
+  ].join('\n')
+  const copied = copyCommands(source)
+  assert.equal(copied.split('\n').length, 2)
+  assert.match(copied, /spawn \{position\}/)
+  assert.doesNotMatch(copied, /line comment/)
+  for (const input of [source, copied]) {
+    const model = preview(input)
+    assert.deepEqual(model.frame(1).points.map(point => point.position), [[0, 4, 0], [0, 2, 0]])
+  }
+  const emitter = 'pdraw particle emitter band '
+  for (const suffix of ['let { }', 'both { pos.x 1 }', 'move { pos.x = }', 'move { pos.x = 1;',
+    'let rise 1 let { rise = 2 }', 'spawn { pos = vec3(0,0,0) } both { pos.x = 1 }',
+    'update { missing = 0 }']) assert.ok(parseCommand(emitter + suffix).issue, suffix)
+})
+
+test('draw capacity counts all figures and keeps the lower ceiling for programmed groups and text', () => {
+  const draw = 'pdraw draw field as dense count 8193'
+  assert.equal(preview(draw).frame(0).count, 8193)
+  assert.equal(preview('pdraw draw sphere count 130000 life 1', 'pdraw draw dot life 1').frame(0).count, 130001)
+  assert.equal(parseCommand('pdraw draw field count 1000000').issue, undefined)
+  assert.equal(parseCommand('pdraw draw field count 1000001').issue?.key, 'issue.range')
+  assert.equal(parseCommand('pdraw draw text text A count 8193').issue?.key, 'issue.range')
+  assert.throws(() => preview(draw + ' then delay 1'), { key: 'issue.particleLimit' })
+  assert.throws(() => preview(draw, 'pdraw particle group dense program then delay 1'), { key: 'issue.particleLimit' })
+  assert.throws(() => preview('pdraw draw field count 2 also field count 999999'), { key: 'issue.particleLimit' })
+})
+
+test('emitters follow the new rate and maximum ranges and preview more than 8192 live particles', () => {
+  const emitter = 'pdraw particle emitter dense sample count 8192 '
+  const definition = parseCommand(emitter + 'rate 1048576 max 2147483647').command
+  assert.ok(definition?.kind === 'emitter')
+  assert.equal(definition.maximum, 2147483647)
+  assert.equal(definition.rate, 1048576)
+  assert.equal(parseCommand(emitter + 'rate 1048577').issue?.key, 'issue.range')
+  assert.equal(parseCommand(emitter + 'max 2147483648').issue?.key, 'issue.range')
+  const model = preview(emitter + 'rate 1048576 window 0 for 1 start')
+  assert.equal(model.frame(0).count, 65536)
+  assert.equal(model.frame(3).count, 65536)
+  assert.ok(model.warnings.includes('warning.emitterCapacity'))
+  const ordinary = preview(emitter + 'rate 8192 window 0 for 2 start')
+  assert.equal(ordinary.frame(1).count, 16384)
+  assert.ok(!ordinary.warnings.includes('warning.emitterCapacity'))
+  assert.equal(preview(emitter + 'rate 8192 max 4096 start').frame(1).count, 4096)
+})
+
 test('named control commands, camera and texture reload use the in-script state', () => {
   const model = preview(
     '/pdraw draw circle as first count 4',

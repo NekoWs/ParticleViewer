@@ -50,6 +50,18 @@ test('completion suggests objects of the expected kind from earlier commands in 
   assert.deepEqual(labels(definitions + '/pdraw draw circle then morph target group po'), ['pool'])
 })
 
+test('assignment block completion replaces compact targets and formula identifiers independently', () => {
+  const source = '/pdraw particle emitter demo let { spread = 2 } both {pos.x=spread; velocit=vec3(0)}'
+  const target = commandCompletion(source, source.indexOf('velocit') + 'velocit'.length)!
+  assert.equal(source.slice(target.from, target.to), 'velocit')
+  assert.ok(target.options.some(option => option.insert === 'velocity'))
+  const value = commandCompletion(source, source.indexOf('=spread') + '=spre'.length)!
+  assert.equal(source.slice(value.from, value.to), 'spread')
+  assert.ok(value.options.some(option => option.insert === 'spread'))
+  assert.ok(labels('/pdraw particle emitter demo with variable drift 0 update { dr')?.includes('drift'))
+  assert.ok(labels('/pdraw draw dot then morph target po')?.includes('points'))
+})
+
 test('numeric diagnostics use the game translations and an unfinished keyword stays pending', () => {
   const badCount = parseCommand('/pdraw draw circle count 2.5').issue!
   assert.equal(gameError(badCount, 'zh-CN'), '需要有效整数')

@@ -1,12 +1,13 @@
-import { CommandIssue, type CommandInput, type SyntaxKind } from './input.ts'
+import { CommandIssue, substitute, type CommandInput, type SyntaxKind } from './input.ts'
 import { fbm, mulberry, noise3D } from './noise.ts'
 
-export type Value = number | boolean | number[] | { [key: string]: Value }
+export type Value = number | boolean | string | number[] | { [key: string]: Value }
 export type Variables = Record<string, Value>
 export interface Formula { (variables: Variables): Value; offset?: number }
 export type FormulaInspection = {
   from: number; to: number; source: string; label: string
   evaluate?: Formula; assigned?: string[]; expandedSource?: string
+  inBlock?: true
 }
 type NumericOperation = (a: number, b: number) => number | boolean
 export type FormulaToken = { text: string; from: number; to: number }
@@ -91,7 +92,7 @@ function combine(a: Value, b: Value, op: NumericOperation): Value {
 }
 
 export function formulaTokens(source: string): FormulaToken[] {
-  const pattern = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|\{[A-Za-z0-9_.:-]+\}|[A-Za-z_]\w*|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|==|!=|<=|>=|&&|\|\||\*\*|[+\-*/%^]=|\S/gi
+  const pattern = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|\{[A-Za-z0-9_.:-]+\}|[A-Za-z_]\w*|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|==|!=|<=|>=|&&|\|\||\*\*|->|[+\-*/%^]=|\S/gi
   return [...source.matchAll(pattern)].map(match => ({ text: match[0], from: match.index, to: match.index + match[0].length }))
 }
 
@@ -101,7 +102,8 @@ export function colorFormula(input: CommandInput, argument: Pick<ReturnType<Comm
   for (const token of tokens) {
     const word = token.text
     let kind: SyntaxKind = 'operator'
-    if (word.startsWith('"')) kind = 'string'
+    if (word.startsWith('"') || word.startsWith('//') || word.startsWith('/*')) kind = 'string'
+    else if (word === 'when' || word === 'else') kind = 'keyword'
     else if (numberToken.test(word) || Object.hasOwn(constants, word) && typeof constants[word] === 'number') kind = 'number'
     else if (Object.hasOwn(functions, word) && value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
     else if (identifier.test(word) || word.startsWith('{')) kind = 'variable'
@@ -116,12 +118,16 @@ export function colorFormula(input: CommandInput, argument: Pick<ReturnType<Comm
 
 export function readFormulaText(input: CommandInput, label = 'arg.formula') {
   input.suggest([...Object.keys(functions), ...Object.keys(constants)], 'formula')
-  const argument = input.read(label, null)
+  return inspectFormula(input, label, input.read(label, null))
+}
+
+function inspectFormula(input: CommandInput, label: string, argument: ReturnType<CommandInput['read']>, inBlock?: true) {
   const tokens = formulaTokens(argument.value)
   const { value, rawValue, from, to } = argument
   const substituted = rawValue !== value
   colorFormula(input, { ...argument, value: rawValue }, substituted ? formulaTokens(rawValue) : tokens)
   const inspection: FormulaInspection = { from, to, source: rawValue, label }
+  if (inBlock) inspection.inBlock = true
   if (substituted) inspection.expandedSource = value
   input.formulas.push(inspection)
   if (!argument.value.trim() || argument.value.length > 2048) input.fail('issue.formulaLength', {}, argument.from)
@@ -130,11 +136,88 @@ export function readFormulaText(input: CommandInput, label = 'arg.formula') {
 
 export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
   if (names) input.suggest(names, 'formula')
-  const { value, offsets, from, tokens, inspection } = readFormulaText(input, label)
+  return compileInspected(readFormulaText(input, label), names)
+}
+
+function compileInspected({ value, offsets, from, tokens, inspection }: ReturnType<typeof inspectFormula>, names?: ReadonlySet<string>) {
   const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens)
   evaluate.offset = from
   inspection.evaluate = evaluate
   return evaluate
+}
+
+export const assignmentStart = /^\{(?=\s|$|[A-Za-z_][\w.]*\s*=(?!=))/
+const assignmentComment = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/y
+const assignmentDelimiters = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|[{};]/g
+
+export function readAssignmentBlock(input: CommandInput, label: string, targets: Iterable<string>,
+  names: ReadonlySet<string>, assign: (target: string, formula: Formula) => void) {
+  input.suggest(['{'])
+  const rest = input.source.slice(input.skip())
+  if (!assignmentStart.test(rest) && !/^\{[A-Za-z_][\w.]*$/.test(rest)) return false
+  symbol('{')
+  trivia()
+  while (true) {
+    const from = input.cursor
+    const target = /^[A-Za-z_][\w.]*/.exec(input.source.slice(from))?.[0] ?? ''
+    input.cursor += target.length
+    input.last = from
+    input.mark(from, input.cursor, 'variable')
+    input.suggest(targets, 'value', undefined, from)
+    if (!target) input.want(label)
+    trivia()
+    if (!symbol('=')) input.want('=')
+
+    const start = input.skip()
+    let end = input.source.length
+    let depth = 0
+    for (const match of input.source.slice(start).matchAll(assignmentDelimiters)) {
+      const token = match[0]
+      if (depth === 0 && (token === '}' || token === ';')) {
+        end = start + match.index
+        break
+      }
+      if (token === '{') depth++
+      if (token === '}') depth--
+    }
+    input.cursor = end
+    input.last = start
+    const rawValue = input.source.slice(start, end).trimEnd()
+    if (input.done) {
+      const fragment = /[A-Za-z_]\w*$/.exec(input.source.slice(start, end))
+      input.suggest([...Object.keys(functions), ...Object.keys(constants), ...names], 'formula', undefined,
+        fragment ? start + fragment.index : input.cursor)
+    }
+    if (!rawValue) {
+      if (input.done) input.expectMore('arg.formula')
+      input.fail('issue.formulaLength', {}, start)
+    }
+    const value = substitute(rawValue, input.substitutions)
+    const offsets = Array.from({ length: rawValue.length + 1 }, (_, i) => start + i)
+    const argument = { value, rawValue, offsets, from: start, to: start + rawValue.length }
+    assign(target, compileInspected(inspectFormula(input, target, argument, true)))
+    if (symbol('}')) return true
+    if (!symbol(';')) input.want('; or }')
+    trivia()
+    if (symbol('}')) return true
+  }
+
+  function symbol(char: string) {
+    if (input.source[input.cursor] !== char) return false
+    const from = input.cursor++
+    input.mark(from, input.cursor, 'operator')
+    return true
+  }
+
+  function trivia() {
+    while (true) {
+      const from = input.skip()
+      assignmentComment.lastIndex = from
+      if (!assignmentComment.test(input.source)) return
+      input.cursor = assignmentComment.lastIndex
+      input.mark(from, input.cursor, 'string')
+    }
+  }
 }
 
 export function formulaInputs(source: string, assigned: readonly string[] = []) {
@@ -163,6 +246,34 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
     if (!token) fail()
     const { text } = token
     if (numberToken.test(text)) return () => Number(text)
+    if (text.startsWith('"')) {
+      let value: string
+      try { value = JSON.parse(text) } catch { return fail(token) }
+      return () => value
+    }
+    if (text === 'when' && take('(')) {
+      const subject = expression()
+      expect(')')
+      expect('{')
+      const choices: { label: Formula; result: Formula }[] = []
+      while (!take('else')) {
+        const label = expression()
+        expect('->')
+        choices.push({ label, result: expression() })
+        if (peek() !== 'else') expect(';')
+      }
+      expect('->')
+      const otherwise = expression()
+      expect('}')
+      return vars => {
+        const value = subject(vars)
+        const choice = choices.find(choice => {
+          const label = choice.label(vars)
+          return typeof label === 'number' && typeof value === 'number' ? Math.abs(label - value) <= 1e-6 : label === value
+        })
+        return (choice?.result ?? otherwise)(vars)
+      }
+    }
     if (text === '(') {
       const value = expression()
       expect(')')
@@ -235,8 +346,18 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       const [priority, fn] = operators[op]
       const right = expression(priority + Number(priority !== 7))
       const previous = left
-      left = vars => op === '&&' ? previous(vars) && right(vars)
-        : op === '||' ? previous(vars) || right(vars) : combine(previous(vars), right(vars), fn!)
+      left = vars => {
+        const a = previous(vars)
+        if (op === '&&') return a && right(vars)
+        if (op === '||') return a || right(vars)
+        const b = right(vars)
+        if (typeof a === 'string' || typeof b === 'string') {
+          if (op === '==') return a === b
+          if (op === '!=') return a !== b
+          return NaN
+        }
+        return combine(a, b, fn!)
+      }
     }
     if (min === 0 && take('?')) {
       const whenTrue = expression()

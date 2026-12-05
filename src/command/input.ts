@@ -7,7 +7,7 @@ export interface Span { from: number; to: number; kind: SyntaxKind }
 export type Vec3 = [number, number, number]
 export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formula'
 export type NameCatalog = 'pointset' | 'emitter' | 'group' | 'template' | 'program'
-export type CompletionSink = (values: Iterable<string>, kind: CompletionKind, names?: NameCatalog) => void
+export type CompletionSink = (values: Iterable<string>, kind: CompletionKind, names?: NameCatalog, from?: number) => void
 
 export class CommandIssue extends Error {
   declare key: string
@@ -22,6 +22,7 @@ export class CommandIssue extends Error {
 }
 
 export const MAX_PARTICLES = 8192
+export const MAX_DRAW_MEMBERS = 1_000_000
 export const MAX_TICK = 2147483647
 export const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
 
@@ -46,8 +47,14 @@ export class CommandInput {
     this.completions = completions
   }
 
-  suggest(values: Iterable<string>, kind: CompletionKind = 'keyword', names?: NameCatalog) {
-    if (this.completions && this.done) this.completions(values, kind, names)
+  suggest(values: Iterable<string>, kind: CompletionKind = 'keyword', names?: NameCatalog, from?: number) {
+    if (this.completions && this.done) this.completions(values, kind, names, from)
+  }
+
+  fork(substitutions: Readonly<Record<string, string>>, end = this.source.length) {
+    const input = new CommandInput(this.source.slice(0, end), substitutions, this.completions)
+    input.cursor = this.cursor
+    return input
   }
 
   skip() {

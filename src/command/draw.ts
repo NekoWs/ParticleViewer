@@ -1,6 +1,6 @@
 import { color, drawingVariables, ease, readLook, type Look, type RGBA } from './appearance.ts'
 import { colorFormula, compileFormula, formulaTokens, readFormula, type Formula } from './formula.ts'
-import { decimal, CommandInput, CommandIssue, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
+import { decimal, CommandInput, CommandIssue, MAX_DRAW_MEMBERS, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
 import { readExpression, type ExpressionProgram } from './expression.ts'
 import { readMorph, type MorphOptions } from './morph.ts'
 
@@ -27,7 +27,7 @@ export type Action =
   | (Timed & { type: 'fade_in' | 'fade_out' | 'fade_out_keep' | 'stop_continuous' | 'destroy_after' | 'retire' })
   | (Timed & { type: 'pulse'; peak: number; period: number; cycles: number })
   | (Timed & { type: 'expression'; local: boolean; evaluate: ExpressionProgram; offset: number })
-  | (Timed & { type: 'morph'; options: MorphOptions })
+  | (Timed & { type: 'morph'; options: MorphOptions; targetPoints?: Vec3[] })
   | (Timed & { type: 'variable'; name: string; mode: 'set' | 'live' | 'ease'; value: number | Formula; offset: number })
   | (Timed & { type: 'delay' })
   | (Timed & { type: 'repeat'; times: number; body: string; offset: number })
@@ -92,7 +92,7 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
   for (const [key, fallback, type] of geometry[shape] ?? []) {
     if (cubeSize !== undefined && ['width', 'height', 'depth'].includes(key)) data[key] = cubeSize
     else if (!required(key)) data[key] = fallback
-    else if (type === 'count') data[key] = input.integer(key, key === 'density' ? 2 : 1, MAX_PARTICLES)
+    else if (type === 'count') data[key] = input.integer(key, key === 'density' ? 2 : 1, key === 'count' ? MAX_DRAW_MEMBERS : MAX_PARTICLES)
     else data[key] = input.number(key, type === 'signed' ? -Infinity : 0)
   }
   if ((shape === 'cuboid' || shape === 'rect') && Math.max(data.width, data.height, data.depth ?? 0) === 0) {

@@ -1,7 +1,7 @@
 import { chatCommand, CommandInput, CommandIssue, type CompletionSink, type Span } from './input.ts'
 import { parseDraw, type DrawCommand, type ProgramTemplate } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
-import type { FormulaInspection } from './formula.ts'
+import { assignmentStart, type FormulaInspection } from './formula.ts'
 import { emitterControls, localVerbs, parseCamera, parseEmitterControl, parseLocal, parseRuntime, type LocalOperation, type LocalVerb } from './local.ts'
 
 export type Command = DrawCommand | EmitterCommand | LocalOperation
@@ -46,18 +46,21 @@ function rememberTemplate(command: Command, parameters: Map<string, ProgramTempl
   }
 }
 
-export function splitCommands(source: string) {
+export function splitCommands(source: string, forChat = false) {
   const starts = [{ start: 0, joinedLines: new Set<number>() }]
   let quoted = false
   let line = 0
   let continuation = -1
+  let blockDepth = 0
+  let commentEnd = 0
+  const comment = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/y
   const input = source.split('')
   for (let i = 0; i < source.length; i++) {
     const char = source[i]
     if (i === line) {
-      const joined = quoted || continuation === i
+      const joined = quoted || blockDepth > 0 || continuation === i
       if (joined) starts.at(-1)!.joinedLines.add(i)
-      if (!quoted) {
+      if (!quoted && !blockDepth) {
         const newline = source.indexOf('\n', i)
         const end = newline < 0 ? source.length : newline
         const text = source.slice(i, end)
@@ -71,7 +74,16 @@ export function splitCommands(source: string) {
         }
       }
     }
-    if (char === '\\' && quoted && i + 1 < source.length && source[i + 1] !== '\n') i++
+    if (blockDepth && !quoted && char === '/' && i >= commentEnd) {
+      comment.lastIndex = i
+      if (comment.test(source)) commentEnd = comment.lastIndex
+    }
+    if (i < commentEnd) {
+      if (char === '\n') line = i + 1
+      else if (forChat) input[i] = ' '
+    } else if (!quoted && char === '{' && (blockDepth || assignmentStart.test(source.slice(i)))) blockDepth++
+    else if (!quoted && char === '}' && blockDepth) blockDepth--
+    else if (char === '\\' && quoted && i + 1 < source.length && source[i + 1] !== '\n') i++
     else if (char === '\\' && !quoted) {
       const newline = /^[\t ]*\r?\n/.exec(source.slice(i + 1))?.[0]
       if (newline) {
@@ -90,7 +102,7 @@ export function splitCommands(source: string) {
 }
 
 export function copyCommands(source: string) {
-  return splitCommands(source).map(chunk => chatCommand(chunk.source)).filter(Boolean).join('\n')
+  return splitCommands(source, true).map(chunk => chatCommand(chunk.source)).filter(Boolean).join('\n')
 }
 
 const roots = ['draw', 'particle', 'camera', 'runtime', 'texture', 'help', 'animation', 'light']
@@ -189,7 +201,10 @@ export type FormulaDraft = { insert: string; formula?: FormulaInspection; issue?
 export function compileFormulaDraft(source: string, target: FormulaInspection, draft: string): FormulaDraft {
   const escapes: Record<string, string> = { '"': '\\"', '\\': '\\\\', '\n': '\\n', '\t': '\\t' }
   const quote = source[target.from] === '"' || !draft || /[\s"\\]/.test(draft)
-  const insert = quote ? '"' + draft.replace(/["\\\n\t]/g, char => escapes[char]) + '"' : draft
+  const insert = target.inBlock ? draft.trim() : quote ? '"' + draft.replace(/["\\\n\t]/g, char => escapes[char]) + '"' : draft
   const parsed = parsedFormulaAt(source.slice(0, target.from) + insert + source.slice(target.to), target.from)
+  if (target.inBlock && parsed?.formula && parsed.formula.to !== target.from + insert.length) {
+    return { insert, issue: new CommandIssue('issue.formula', parsed.formula.to, { token: '…' }) }
+  }
   return { insert, formula: parsed?.formula, issue: parsed?.issue }
 }

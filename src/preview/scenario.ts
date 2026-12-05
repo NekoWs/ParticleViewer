@@ -61,7 +61,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
       if (command.kind === 'draw') {
         const preview = drawing(command, resolver, programs)
         if (command.dryrun) warnings.add('warning.dryrun')
-        else if (command.name) named.set(command.name, { command, preview, offset })
+        else if (command.name) named.set(command.name, { command: { ...command, actions: preview.actions }, preview, offset })
         else anonymous.push(preview)
       } else if (command.kind === 'emitter') installEmitter(command)
       else apply(command)
@@ -96,12 +96,16 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     notes: notes.slice(-5), camera, reloadTextures,
     frame(tick) {
       if (!previews.length) return fallback
+      if (previews.length === 1) return previews[0].frame(tick)
       const frame: Frame = { points: [], segments: [], count: 0 }
       for (const preview of previews) {
         const result = preview.frame(tick)
-        frame.points.push(...result.points)
-        frame.segments.push(...result.segments)
-        if (result.trails) (frame.trails ??= []).push(...result.trails)
+        for (const point of result.points) frame.points.push(point)
+        for (const segment of result.segments) frame.segments.push(segment)
+        if (result.trails) {
+          const trails = frame.trails ??= []
+          for (const trail of result.trails) trails.push(trail)
+        }
         frame.count += result.count
       }
       return frame
@@ -284,7 +288,10 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     }
     if (!definition.figures.length) throw new CommandIssue('issue.groupEmpty', command.offset, { name })
     const preview = drawing(definition, resolver, programs)
-    if (!command.dryrun) { entry.command = definition; entry.preview = preview }
+    if (!command.dryrun) {
+      entry.command = { ...definition, actions: preview.actions }
+      entry.preview = preview
+    }
   }
 
   function applyControl(command: Extract<LocalOperation, { kind: 'control' }>) {

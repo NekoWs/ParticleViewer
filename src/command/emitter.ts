@@ -1,6 +1,6 @@
 import { readLook, type Look } from './appearance.ts'
-import { readFormula, type Formula } from './formula.ts'
-import { CommandInput, CommandIssue, MAX_PARTICLES, type Vec3 } from './input.ts'
+import { readAssignmentBlock, readFormula, type Formula } from './formula.ts'
+import { CommandInput, CommandIssue, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
 
 export type Sample =
@@ -31,6 +31,12 @@ const sections = ['at', 'sample', 'let', 'update', 'spawn', 'move', 'both', 'fil
   'life', 'rate', 'interval', 'max', 'window', 'spacing', 'sim_range', 'follow', 'collide', 'subemit', 'with',
   'strand', 'start', 'burst', 'without'] as const
 const outputs = /^(?:(?:pos|velocity|acceleration)(?:\.[xyz])?|color(?:\.[rgba])?|scale|glow|light)$/
+const outputFields = ['pos', 'velocity', 'acceleration', 'color', 'scale', 'glow', 'light',
+  ...['pos', 'velocity', 'acceleration'].flatMap(field => ['x', 'y', 'z'].map(axis => field + '.' + axis)),
+  'color.r', 'color.g', 'color.b', 'color.a']
+const particleInputs = ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
+  'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'sample', 'world', 'field']
+export const MAX_EMISSION_RATE = 1_048_576
 const aliases: Record<string, string> = {
   position: 'pos', x: 'pos.x', y: 'pos.y', z: 'pos.z', px: 'pos.x', py: 'pos.y', pz: 'pos.z',
   vx: 'velocity.x', vy: 'velocity.y', vz: 'velocity.z', ax: 'acceleration.x', ay: 'acceleration.y', az: 'acceleration.z',
@@ -40,7 +46,7 @@ const aliases: Record<string, string> = {
 function defaults(name: string): EmitterCommand {
   return {
     kind: 'emitter', name, origin: [0, 0, 0], sample: { kind: 'count', count: 1 }, look: {}, dryrun: false,
-    life: 80, rate: 8, interval: 1, maximum: 4096, from: 0, until: Infinity, mode: 'standard',
+    life: 80, rate: 8, interval: 1, maximum: MAX_TICK, from: 0, until: Infinity, mode: 'standard',
     follow: false, strand: 0, edgePairs: false,
     lets: new Map(), variables: new Map(), updates: new Map(), birth: new Map(), motion: new Map(),
     groups: new Set(), state: new Map(), change: new Map(),
@@ -48,8 +54,7 @@ function defaults(name: string): EmitterCommand {
 }
 
 export function annotateEmitterOverrides(input: CommandInput, name: string, parameters: Readonly<Record<string, string>>) {
-  const overrides = new CommandInput(input.source, parameters)
-  overrides.cursor = input.cursor
+  const overrides = input.fork(parameters)
   try {
     parseEmitter(overrides, new Set(), defaults(name), name)
   } catch (error) {
@@ -93,26 +98,41 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       }
       case 'sample': command.sample = readSample(input, warnings); break
       case 'let': {
-        const key = input.name()
-        once(key)
-        command.lets.set(key, readFormula(input))
+        const names = formulaNames()
+        const add = (key: string, formula: Formula) => {
+          once(key)
+          command.lets.set(key, formula)
+          names.add(key)
+        }
+        if (!readAssignmentBlock(input, 'arg.name', [], names, (key, formula) => {
+          if (!/^[A-Za-z_]\w*$/.test(key)) input.fail('issue.name', { token: key }, formula.offset)
+          add(key, formula)
+        })) add(input.name(), readFormula(input))
         break
       }
       case 'update': {
-        do {
-          input.expect('set')
-          const key = input.name()
+        const add = (key: string, formula: Formula) => {
           once('update ' + key)
-          command.updates.set(key, readFormula(input))
-        } while (input.peek() === 'set')
+          command.updates.set(key, formula)
+        }
+        if (!readAssignmentBlock(input, 'arg.name', command.variables.keys(),
+          new Set(['t', 'dt', ...command.variables.keys(), ...command.lets.keys()]), add)) {
+          do {
+            input.expect('set')
+            add(input.name(), readFormula(input))
+          } while (input.peek() === 'set')
+        }
         break
       }
       case 'spawn':
       case 'move':
-      case 'both':
-        if (input.peek() !== 'set') setOutput(field, field === 'move' ? 'velocity' : 'pos')
-        while (input.take('set')) setOutput(field, input.value('arg.output'))
+      case 'both': {
+        if (readAssignmentBlock(input, 'arg.output', [...outputFields, ...command.state.keys()], formulaNames(),
+          (key, formula) => setOutput(field, key, formula))) break
+        if (input.peek() !== 'set') setOutput(field, field === 'move' ? 'velocity' : 'pos', readFormula(input))
+        while (input.take('set')) setOutput(field, input.value('arg.output'), readFormula(input))
         break
+      }
       case 'filter':
       case 'kill':
       case 'orbit': command[field] = readFormula(input); break
@@ -129,8 +149,8 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         command.life = input.integer('life', -1, 1000000)
         if (command.life === 0) input.fail('issue.option', { label: field })
         break
-      case 'rate': command.rate = input.take('all') ? -1 : input.integer(field, 1, 65536); break
-      case 'max': command.maximum = input.take('all') ? -1 : input.integer(field, 1, 1000000); break
+      case 'rate': command.rate = input.take('all') ? -1 : input.integer(field, 1, MAX_EMISSION_RATE); break
+      case 'max': command.maximum = input.take('all') ? -1 : input.integer(field, 1, MAX_TICK); break
       case 'interval': command.interval = input.integer(field, 1, 1000000); break
       case 'window':
         command.from = input.integer(field, 0, 1000000)
@@ -177,9 +197,14 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
           once(kind)
           command.select = readFormula(input)
         } else if (kind === 'change') {
-          const field = outputName(input.value('arg.output'))
-          once('change.' + field)
-          command.change.set(field, readFormula(input))
+          const add = (key: string, formula: Formula) => {
+            const field = outputName(key)
+            once('change.' + field)
+            command.change.set(field, formula)
+          }
+          if (!readAssignmentBlock(input, 'arg.output', [...outputFields, ...command.state.keys()], formulaNames(), add)) {
+            add(input.value('arg.output'), readFormula(input))
+          }
         } else input.fail('issue.worldCommand', { token: 'with ' + kind }, offset, 'unsupported')
         break
       }
@@ -190,20 +215,32 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       case 'without': {
         if (!base) input.fail('issue.option', { label: field })
         const path = input.value('arg.name')
-        once('without ' + path)
+        const [section, ...parts] = path.split('.')
+        const target = parts.join('.')
+        if (path.endsWith('.')) input.fail('issue.option', { label: path })
+        const phases = section === 'both' ? ['spawn', 'move'] : [section]
+        for (const phase of phases) once('without ' + phase + (target ? '.' + target : ''))
         const fallback = defaults(name)
+        const remove = (rules: Map<string, Formula>, key = target) => {
+          if (key) rules.delete(key)
+          else rules.clear()
+        }
         if (path.startsWith('look.')) delete command.look[path.slice(5) as keyof Look]
         else if (path === 'at') { command.origin = fallback.origin; command.parent = undefined }
         else if (path === 'max') command.maximum = fallback.maximum
         else if (path === 'window') { command.from = 0; command.until = Infinity }
         else if (path === 'look') command.look = {}
         else if (path === 'sample') command.sample = fallback.sample
-        else if (path === 'spawn') command.birth.clear()
-        else if (path === 'move') command.motion.clear()
+        else if (section === 'spawn' || section === 'move' || section === 'both') {
+          const key = outputName(target)
+          if (key && !outputs.test(key) && !command.state.has(key)) input.fail('issue.output', { token: key })
+          if (section !== 'move') remove(command.birth, key)
+          if (section !== 'spawn') remove(command.motion, key)
+        }
         else if (path === 'group') command.groups.clear()
-        else if (path === 'change') command.change.clear()
-        else if (path === 'update') command.updates.clear()
-        else if (path.startsWith('update.')) command.updates.delete(path.slice(7))
+        else if (section === 'change') remove(command.change, outputName(target))
+        else if (section === 'let') remove(command.lets)
+        else if (section === 'update') remove(command.updates)
         else if (path === 'filter' || path === 'kill' || path === 'orbit' || path === 'subemit' || path === 'select') command[path] = undefined
         else if (path === 'rate' || path === 'interval' || path === 'life' || path === 'strand') command[path] = fallback[path]
         else if (path === 'follow') command.follow = false
@@ -235,9 +272,12 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
   command.dryrun ||= input.finish()
   return command
 
-  function setOutput(phase: 'spawn' | 'move' | 'both', raw: string) {
+  function formulaNames() {
+    return new Set([...particleInputs, ...command.variables.keys(), ...command.state.keys(), ...command.lets.keys()])
+  }
+
+  function setOutput(phase: 'spawn' | 'move' | 'both', raw: string, formula: Formula) {
     const field = outputName(raw)
-    const formula = readFormula(input)
     const phases = phase === 'spawn' ? [command.birth] : phase === 'move' ? [command.motion] : [command.birth, command.motion]
     for (const set of phases) {
       const stage = set === command.birth ? 'spawn' : 'move'
@@ -264,12 +304,16 @@ export function readParticleOperation(input: CommandInput, op: ParticleOperation
   let rules: Map<string, Formula> | undefined
   if (op === 'motion' && !input.take('reset')) {
     rules = new Map()
-    if (!input.take('none')) {
+    const selected = rules
+    const add = (key: string, formula: Formula) => {
+      const field = outputName(key)
+      if (selected.has(field)) input.fail('issue.duplicate', { label: field })
+      selected.set(field, formula)
+    }
+    if (!input.take('none') && !readAssignmentBlock(input, 'arg.output', outputFields, new Set(particleInputs), add)) {
       do {
         input.expect('set')
-        const field = outputName(input.value('arg.output'))
-        if (rules.has(field)) input.fail('issue.duplicate', { label: field })
-        rules.set(field, readFormula(input))
+        add(input.value('arg.output'), readFormula(input))
       } while (input.peek() === 'set')
     }
   }

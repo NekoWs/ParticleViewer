@@ -299,7 +299,7 @@
   "issue.variableTime": "组变量定义必须位于程序开始处，实时和渐变更新必须位于时间 0。",
   "warning.unbounded": "无限寿命效果使用有限的预览时间轴。",
   "warning.emitterWindow": "发射器时间轴截取最多 20 秒的发射窗口。",
-  "warning.emitterCapacity": "浏览器最多同时预览 8,192 个发射粒子。",
+  "warning.emitterCapacity": "此发射器可能超过浏览器的存活粒子数或单刻出生尝试上限。普通发射器为 65,536，含拖尾或子发射器时为 8,192。",
   "warning.emitterInactive": "当前命令只定义发射器。添加 start 或 burst 可以预览。",
   "warning.dryrun": "dryrun 仅校验命令。",
   "warning.worldLook": "场景光照、折射和深度相关外观需要游戏世界。",

@@ -72,13 +72,14 @@ export function textPoints(text: string, height: number, count: number): Vec3[] 
   })
 }
 
-export function sampleFigure(f: Figure, pivot: Vec3, resolve?: PointResolver): SamplePoint[] {
+export function sampleFigure(f: Figure, pivot: Vec3, resolve: PointResolver | undefined, limit: number): SamplePoint[] {
   const points: SamplePoint[] = []
   const start = f.atAnchor ? pivot : f.origin
   const p = f.data
+  if (limit <= 0 || p.count > limit && f.shape !== 'text') throw new CommandIssue('issue.particleLimit', f.offset)
   const place = (offset: Vec3, u: number, edge = 0) => {
     const pos = add(start, offset)
-    if (points.length >= MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', f.offset)
+    if (points.length >= limit) throw new CommandIssue('issue.particleLimit', f.offset)
     if (!pos.every(Number.isFinite)) throw new CommandIssue('issue.geometry', f.offset, { token: f.shape })
     points.push({ pos, u, edge })
   }
@@ -176,7 +177,7 @@ export function sampleFigure(f: Figure, pivot: Vec3, resolve?: PointResolver): S
       const ny = Math.floor(height / step) + 1
       const nz = f.shape === 'rect' ? 0 : Math.floor(depth / step) + 1
       const total = (nx + 1) * (ny + 1) * (nz + 1)
-      if (!f.hollow && total > MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', f.offset)
+      if (!f.hollow && total > limit) throw new CommandIssue('issue.particleLimit', f.offset)
       for (let x = 0; x <= nx; x++) {
         for (let y = 0; y <= ny; y++) {
           const interior = f.hollow && x > 0 && x < nx && y > 0 && y < ny

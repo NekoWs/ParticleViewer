@@ -299,7 +299,7 @@
   "issue.variableTime": "Declare group variables before runtime actions. Apply live and eased updates at time zero.",
   "warning.unbounded": "Infinite-lifetime effects use a finite preview timeline.",
   "warning.emitterWindow": "The emitter timeline shows a window of up to 20 seconds of simulation.",
-  "warning.emitterCapacity": "The browser previews up to 8,192 emitted particles at once.",
+  "warning.emitterCapacity": "This emitter may exceed the browser limit for live particles or birth attempts per tick (65,536, or 8,192 with trails or subemitters).",
   "warning.emitterInactive": "This command only defines an emitter. Add start or burst to preview it.",
   "warning.dryrun": "dryrun validates the command.",
   "warning.worldLook": "World lighting, refraction, and depth effects require the game world.",

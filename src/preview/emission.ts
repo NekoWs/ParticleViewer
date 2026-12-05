@@ -1,5 +1,5 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
-import type { EmitterCommand, ParticleOperation, Sample } from '../command/emitter.ts'
+import { MAX_EMISSION_RATE, type EmitterCommand, type ParticleOperation, type Sample } from '../command/emitter.ts'
 import { evaluateFormula, type Formula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
@@ -21,6 +21,7 @@ type State = { tick: number; cursor: number; variables: Variables; particles: Pa
 const zero: Vec3 = [0, 0, 0]
 const axes = new Map([['x', 0], ['y', 1], ['z', 2], ['r', 0], ['g', 1], ['b', 2], ['a', 3]])
 const MAX_SIMULATION_TICKS = 400
+const MAX_EMITTED_PARTICLES = 65_536
 
 export function emission(command: EmitterCommand, resolve?: PointResolver, fieldQuery?: ForceQuery, operations: ParticleOperation[] = []): Preview {
   const { sample, look, subemit } = command
@@ -31,10 +32,13 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   }
   const curve = sample.kind === 'curve' ? sample : undefined
   const seeds = makeSeedReader(sample, resolve)
-  const rate = command.rate < 0 ? seeds.count : command.rate
+  const rate = command.rate < 0 ? Math.min(seeds.count, MAX_EMISSION_RATE) : command.rate
   const maximum = command.maximum < 0 ? seeds.count : command.maximum
   const strand = command.strand < 0 ? seeds.count : command.strand
   const trail = look.trail ?? 0
+  const capacity = trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
+  const limit = Math.min(maximum, capacity)
+  const attempts = Math.min(curve ? seeds.count : rate, capacity)
   const hasMotionRules = command.motion.size > 0 || Boolean(command.kill) || command.lets.size > 0
   const linger = trail ? (look.trail_linger ?? 0) : 0
   const childLife = subemit?.lifetime ?? 0
@@ -43,14 +47,20 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   if (strand && (trail || strand < 2 || seeds.count % strand || command.edgePairs && (strand < 4 || strand % 2))) {
     throw new CommandIssue('issue.option', 0, { label: 'strand' })
   }
-  const theoreticalBirths = Math.ceil(seeds.count / rate) * command.interval
-  const lastEmission = command.action === 'burst' && maximum >= Math.min(rate, seeds.count)
+  const window = Math.max(0, command.until - command.from)
+  const lifeWindow = command.life < 0 ? window : Math.min(window, command.life)
+  const activeFor = (ticks: number) => Math.ceil(ticks / command.interval) * rate
+  const peak = curve ? seeds.count : command.action === 'burst' ? Math.min(seeds.count, activeFor(lifeWindow)) : activeFor(lifeWindow)
+  const theoreticalBirths = Math.ceil(seeds.count / attempts) * command.interval
+  const lastEmission = command.action === 'burst' && limit >= peak
     ? Math.min(command.until, command.from + theoreticalBirths) : command.until
   const finish = (curve ? curve.duration : lastEmission + Math.max(0, command.life)) + Math.max(childLife + childLinger, linger)
   if (operations.length) warnings.push('warning.scriptEdits')
   const duration = Math.max(1, Math.min(finish, command.from + MAX_SIMULATION_TICKS))
   if (!Number.isFinite(finish) || finish > duration || command.life < 0 && !curve) warnings.push('warning.emitterWindow')
-  if (maximum > MAX_PARTICLES || rate > MAX_PARTICLES) warnings.push('warning.emitterCapacity')
+  const maySkipBirths = !curve && window > 0 && (command.filter || command.kill) &&
+    (command.action === 'burst' ? Math.min(seeds.count, rate) : rate) > attempts
+  if (Math.min(maximum, peak) > limit || maySkipBirths) warnings.push('warning.emitterCapacity')
   if (command.updates.size && command.from > MAX_SIMULATION_TICKS) throw new CommandIssue('issue.emitterWindow', 0, {}, 'unsupported')
   const before = (): State => ({
     tick: !curve && !command.updates.size ? command.from - 1 : -1, cursor: 0,
@@ -59,6 +69,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   let current = before()
   let previous = current
   const checkpoints = new Map<number, State>()
+  const checkpointLimit = Math.min(10, Math.max(1, Math.floor(10 * MAX_PARTICLES / Math.min(peak, limit))))
   const anchorAt = (state: State) => add(command.origin, command.orbit
     ? evaluateFormula(command.orbit, withLets(command, { ...state.variables, t: state.tick * 50, dt: 1 }), 'vector') : zero)
 
@@ -76,11 +87,15 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       detached: linger ? state.detached.filter(item => tick - item.ended < linger) : [] }
     const removed: Particle[] = []
     const anchor = anchorAt(next)
-    const limit = Math.min(maximum, MAX_PARTICLES)
     for (const old of state.particles) {
       const age = tick - old.born
       if (curve ? tick >= curve.duration : command.life >= 0 && age >= command.life) {
         if (subemit || linger) removed.push(old)
+        continue
+      }
+      if (!curve?.live && !hasMotionRules && !old.motion && !command.follow && !trail &&
+        old.velocity === zero && old.acceleration === zero) {
+        next.particles.push(old)
         continue
       }
       const particle = { ...old }
@@ -108,7 +123,6 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       next.particles.push(particle)
     }
     const emits = curve ? tick === 0 : tick >= command.from && tick < command.until && (tick - command.from) % command.interval === 0
-    const attempts = curve ? seeds.count : Math.min(rate, MAX_PARTICLES)
     for (let i = 0; emits && i < attempts && next.particles.length < limit; i++) {
       if ((command.action === 'burst' || curve) && next.cursor >= seeds.count) break
       const seed = seeds.get(next.cursor % seeds.count)
@@ -161,7 +175,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       current = step(current)
       if (current.tick % 25 === 0 && !checkpoints.has(current.tick)) {
         checkpoints.set(current.tick, current)
-        if (checkpoints.size > 10) checkpoints.delete(checkpoints.keys().next().value!)
+        if (checkpoints.size > checkpointLimit) checkpoints.delete(checkpoints.keys().next().value!)
       }
     }
     return current.tick === tick ? current : previous
@@ -179,7 +193,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       add(multiply(particle.velocity, tick), multiply(particle.acceleration, tick * (tick + 1) / 2))))]
   }).flat()
   let sampleState = first.tick === 0 ? at(0) : before()
-  const sampleLimit = command.action === 'burst' || curve ? Math.min(maximum, seeds.count) : maximum
+  const sampleLimit = Math.min(peak, limit)
   if (trail && !subemit && sampleLimit <= 48 && sampleState.tick >= first.tick - 1) {
     const lastSample = Math.min(first.tick + 40, duration - 1)
     try {

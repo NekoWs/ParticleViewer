@@ -99,10 +99,12 @@ npm run --silent render -- --help
 ## 兼容性
 
 - 浏览器可模拟图元、发射器、点集、粒子组、模板，以及 `then morph` 和 `then expression` 等组动作。同一脚本中的命令共用起始刻。
+- 发射器声明支持 `spawn { pos.x = u * 4; color.a = 0.8 }` 等赋值块。定义点集和指定形变目标时，可以用 `points 2 0 0 0 4 0 0` 按顺序填写各点坐标。
+- 普通绘制组最多支持 100 万个成员，带编排的组和文字采样最多支持 8,192 个。浏览器预览中，每个发射器的存活粒子数与单刻出生尝试上限均为 65,536，使用拖尾或子发射器时为 8,192。
 - 贴图库支持 Minecraft 26.3 原版粒子贴图和自定义资源包。应用按需下载原版客户端并在本地缓存，导入的 ZIP、JAR、PNG 和 OBJ 在当前浏览器会话中可用。
 - `/pdraw animation`、实体绑定、世界碰撞与探测、服务器持久化和部分运行时分支依赖游戏或服务器。场景光照、遮挡、折射和字体渲染可能与 Minecraft 有差异。
 
-预览实现参考 ParticleDrawing 提交 [`aabbeb6`](https://github.com/NekoWs/ParticleDrawing/commit/aabbeb66b0bf93d78732a71661c3b49cad8c424c) 的命令与渲染行为。
+预览实现参考 ParticleDrawing 截至提交 `c8dff97` 的命令与渲染行为。
 
 ## 开发
 

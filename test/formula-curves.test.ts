@@ -79,3 +79,14 @@ test('formula edits preview in their command context and replace only the target
   assert.equal(quoted.formula?.source, 'pos=vec3(i,0,0) /* "draft" */')
   assert.ok(quoted.formula?.evaluate)
 })
+
+test('the formula inspector edits an assignment without quoting or changing the rest of the block', () => {
+  const source = 'pdraw particle template wave param height 2 spawn { pos.y = {height} + 1; scale = 1 }'
+  const original = formulaAt(source, source.indexOf('{height}'))!
+  assert.equal(original.evaluate?.({}), 3)
+  const draft = compileFormulaDraft(source, original, '{height} * 3')
+  assert.equal(draft.insert, '{height} * 3')
+  assert.equal(draft.formula?.evaluate?.({}), 6)
+  assert.equal(draft.issue, undefined)
+  assert.equal(compileFormulaDraft(source, original, '1; pos.x = 4').issue?.key, 'issue.formula')
+})
