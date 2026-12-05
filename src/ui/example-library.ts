@@ -20,7 +20,8 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   const header = control.closest<HTMLElement>('.editor-heading')!
   const workspace = control.closest<HTMLElement>('.workspace')!
   const scroll = panel.querySelector<HTMLElement>('.example-scroll')!
-  const tabs = [...panel.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+  const tabBar = panel.querySelector<HTMLElement>('.example-tabs')!
+  const tabs = [...tabBar.querySelectorAll<HTMLButtonElement>('[role=tab]')]
   const panes = [...scroll.querySelectorAll<HTMLElement>('[role=tabpanel]')]
   const tabsCards = panes.map(pane => [...pane.querySelectorAll<HTMLButtonElement>('[data-example]')])
   const cards = tabsCards.flat()
@@ -31,6 +32,10 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   let hide = 0
   let frame = 0
   let playing: HTMLButtonElement | undefined
+
+  function revealActiveTab() {
+    tabs[active].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
 
   const cardId = (card: HTMLButtonElement) => card.dataset.example as ExampleId
   const observer = new IntersectionObserver(entries => {
@@ -59,6 +64,7 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
     if (visible) {
       if (compact.matches) openDialog(sheet)
       else positionPanel()
+      revealActiveTab()
       observeCards()
     } else {
       pinned = false
@@ -98,7 +104,8 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
       scroll.scrollTop = 0
       observeCards()
     }
-    if (focus) tabs[index].focus()
+    if (focus) tabs[index].focus({ preventScroll: true })
+    revealActiveTab()
   }
 
   function animate(card: HTMLButtonElement) {
@@ -186,6 +193,14 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   })
   window.addEventListener('resize', () => { if (open) positionPanel() })
   window.visualViewport?.addEventListener('resize', () => { if (open) positionPanel() })
+  tabBar.addEventListener('wheel', event => {
+    const mode = event.deltaMode
+    if (!event.cancelable || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+    const unit = mode === WheelEvent.DOM_DELTA_LINE ? 16 : mode === WheelEvent.DOM_DELTA_PAGE ? tabBar.clientWidth : 1
+    const before = tabBar.scrollLeft
+    tabBar.scrollLeft += event.deltaY * unit
+    if (tabBar.scrollLeft !== before) event.preventDefault()
+  }, { passive: false })
   for (const [i, tab] of tabs.entries()) {
     tab.addEventListener('click', () => selectTab(i))
     tab.addEventListener('keydown', event => {

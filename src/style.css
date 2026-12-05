@@ -520,8 +520,14 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 }
 .example-popover[data-above=true] { top: auto; bottom: calc(100% + 4px); }
 .example-control > button[aria-expanded=true] { color: var(--accent); background: #272e22; border-color: #3a462d; }
-.example-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 7px; border-bottom: 1px solid var(--popup-border); }
-.example-tabs button { flex: 1 0 auto; min-height: 30px; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font-size: .76rem; cursor: pointer; }
+.example-tabs {
+  display: flex; flex: none; gap: 4px; padding: 6px 7px;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x pinch-zoom;
+  scroll-padding-inline: 7px; scrollbar-width: thin; scrollbar-color: #515768 transparent;
+  border-bottom: 1px solid var(--popup-border);
+}
+.example-tabs button { flex: none; min-height: 30px; padding: 2px 9px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font-size: .76rem; white-space: nowrap; cursor: pointer; }
+.example-tabs button:focus-visible { outline-offset: -2px; }
 .example-tabs button:hover { color: var(--text); background: #2a2e39; }
 .example-tabs button[aria-selected=true] { color: var(--accent); background: #30392a; border-color: #4b5a37; }
 .example-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
