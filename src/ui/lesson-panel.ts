@@ -10,8 +10,9 @@ export function lessonPanel(
 ) {
   const details = panel.querySelector<HTMLDetailsElement>('details')!
   const title = panel.querySelector<HTMLElement>('#lesson-title')!
-  const concept = panel.querySelector<HTMLElement>('#lesson-concept')!
-  const exercise = panel.querySelector<HTMLElement>('#lesson-exercise')!
+  const firstStep = panel.querySelector<HTMLElement>('#lesson-step-1')!
+  const secondStep = panel.querySelector<HTMLElement>('#lesson-step-2')!
+  const variation = panel.querySelector<HTMLElement>('#lesson-try')!
   const before = panel.querySelector<HTMLElement>('#lesson-before')!
   const after = panel.querySelector<HTMLElement>('#lesson-after')!
   const moment = panel.querySelector<HTMLButtonElement>('#lesson-observe')!
@@ -23,8 +24,9 @@ export function lessonPanel(
     if (!lesson) return
     const key = 'examples.' + lesson.id
     title.textContent = t(key)
-    concept.textContent = t(key + '.concept')
-    exercise.textContent = t(key + '.exercise')
+    firstStep.textContent = t(key + '.step1')
+    secondStep.textContent = t(key + '.step2')
+    variation.textContent = t(key + '.try')
     const seconds = new Intl.NumberFormat(language(), { maximumFractionDigits: 2 }).format(lesson.poster / TICKS_PER_SECOND)
     moment.textContent = t('lesson.observe', { seconds })
   }

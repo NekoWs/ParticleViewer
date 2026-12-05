@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { previewIframe, previewLink, previewLocation } from '../src/ui/preview-location.ts'
 import { playbackShortcut } from '../src/ui/player-controls.ts'
+import { hidesTrailHead } from '../src/command/appearance.ts'
 import { chatCommand } from '../src/command/input.ts'
 import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
@@ -15,7 +16,7 @@ function preview(source: string) {
   return createPreview(parsed.command)
 }
 
-test('the 92 lessons have a localized explanation and a runnable, visible comparison', () => {
+test('all 92 effect recipes have localized instructions and a runnable, visible comparison', () => {
   assert.equal(examples.length, 92)
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length)
   assert.deepEqual(exampleGroups.map(group => group.id), [
@@ -29,7 +30,7 @@ test('the 92 lessons have a localized explanation and a runnable, visible compar
   }
   for (const example of examples) {
     const key = 'examples.' + example.id
-    assert.ok(locales.every(locale => locale[key] && locale[key + '.concept'] && locale[key + '.exercise']), example.id)
+    assert.ok(locales.every(locale => ['', '.step1', '.step2', '.try'].every(suffix => locale[key + suffix]?.trim())), example.id)
     assert.equal(example.command.split(example.before).length, 2, example.id)
     assert.notEqual(example.command, example.comparison, example.id)
     const observations = [example.command, example.comparison].map(source => {
@@ -42,7 +43,8 @@ test('the 92 lessons have a localized explanation and a runnable, visible compar
       const model = createPreview(parsed.command)
       assert.ok(example.poster >= 0 && example.poster < Math.max(1, model.duration), example.id)
       const poster = model.frame(example.poster)
-      assert.ok(poster.points.length || poster.segments.length || poster.trails?.length, example.id)
+      const visible = poster.points.some(point => point.color[3] > .025 && point.scale > 0 && !hidesTrailHead(point.look))
+      assert.ok(visible || poster.segments.length || poster.trails?.length, example.id)
       const copiedModel = createPreview(copied.command)
       assert.deepEqual(copiedModel.camera, model.camera, example.id)
       assert.ok(JSON.stringify(copiedModel.frame(example.poster)) === JSON.stringify(poster), example.id + ': copied frame')
@@ -54,16 +56,15 @@ test('the 92 lessons have a localized explanation and a runnable, visible compar
   assert.equal(chatCommand('pdraw draw text "A  B\nC"'), '/pdraw draw text "A  B\\nC"')
 })
 
-test('tutorial comparison frames demonstrate the claimed allocation, cadence and expiry', () => {
+test('the gear stays open, the well pulses, and the meteor leaves a tail', () => {
   const atObservation = (id: typeof examples[number]['id']) => {
     const item = examples.find(example => example.id === id)!
     return [item.command, item.comparison].map(source => preview(source).frame(item.poster))
   }
   const [nearest, index] = atObservation('allocation-map')
-  const radius = (frame: typeof nearest) => Math.max(...frame.points.slice(0, 176)
-    .map(({ position: [x, y] }) => Math.hypot(x, y - 3)))
-  assert.ok(radius(nearest) > 2.2)
-  assert.ok(radius(index) < .1)
+  const radii = (frame: typeof nearest) => frame.points.slice(0, -1).map(({ position: [x, y] }) => Math.hypot(x, y - 3.2))
+  assert.ok(Math.min(...radii(nearest)) > 1.5)
+  assert.ok(Math.max(...radii(index)) < .65)
 
   const [pulsed, continuous] = atObservation('emission-interval')
   const heights = (frame: typeof pulsed) => new Set(frame.points.map(({ position }) => position[1])).size
