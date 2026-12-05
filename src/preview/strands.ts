@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts'
-import { MAX_PARTICLES } from '../command/input.ts'
 import type { Point, Segment, Trail } from './model.ts'
 import { trailSegments } from './trails.ts'
 import { particleDimensions, particleMaterials } from './sprites.ts'
@@ -33,25 +32,27 @@ export class Strands {
   hasEmission = false
   hasTranslucency = false
 
-  constructor(private scene: THREE.Scene, private assets: ParticleAssets, private transparency: Transparency) {}
+  private readonly scene: THREE.Scene
+  private readonly assets: ParticleAssets
+  private readonly transparency: Transparency
+  private readonly batchSize: number
+
+  constructor(scene: THREE.Scene, assets: ParticleAssets, transparency: Transparency, batchSize: number) {
+    this.scene = scene
+    this.assets = assets
+    this.transparency = transparency
+    this.batchSize = batchSize
+  }
 
   write(segments: Segment[], trails: Trail[], camera: THREE.Vector3) {
     const groups = new Map<string, Sample[]>()
     this.frame++
     this.hasEmission = false
     this.hasTranslucency = false
-    let geometry = segments.slice(0, MAX_PARTICLES)
-    for (const trail of trails) {
-      if (geometry.length >= MAX_PARTICLES) break
-      const { look, age, life } = trail.point
-      if (look.light_only) continue
-      const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
-      const height = particleDimensions(trail.point, texture.sizeFactor)[1] * .5
-      geometry.push(...trailSegments(trail, height, camera, MAX_PARTICLES - geometry.length))
-    }
-    for (const segment of geometry) {
+
+    const addSegment = (segment: Segment) => {
       const { look, age, life } = segment.from
-      if (look.light_only) continue
+      if (look.light_only) return
       const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
       const key = [texture.image.texture.id, Number(Boolean(look.additive)), Number(Boolean(look.through_blocks))].join('/')
       const list = groups.get(key) ?? []
@@ -60,19 +61,31 @@ export class Strands {
       this.hasEmission ||= (look.emission ?? 0) > 0
       this.hasTranslucency ||= !look.through_blocks && !look.additive
     }
+    for (const segment of segments) addSegment(segment)
+    for (const trail of trails) {
+      const { look, age, life } = trail.point
+      if (look.light_only) continue
+      const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
+      const height = particleDimensions(trail.point, texture.sizeFactor)[1] * .5
+      for (const segment of trailSegments(trail, height, camera, Infinity)) addSegment(segment)
+    }
     for (const [key, samples] of groups) {
-      let batch = this.batches.get(key)
-      if (!batch || batch.capacity < samples.length) {
-        if (batch) this.dispose(batch)
-        batch = makeBatch(samples[0], Math.min(MAX_PARTICLES, 2 ** Math.ceil(Math.log2(Math.max(8, samples.length)))), this.transparency)
-        this.batches.set(key, batch)
-        this.scene.add(batch.object)
+      for (let start = 0; start < samples.length; start += this.batchSize) {
+        const chunk = samples.slice(start, start + this.batchSize)
+        const batchKey = key + '/' + start
+        let batch = this.batches.get(batchKey)
+        if (!batch || batch.capacity < chunk.length) {
+          if (batch) this.dispose(batch)
+          batch = makeBatch(chunk[0], Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, chunk.length)))), this.transparency)
+          this.batches.set(batchKey, batch)
+          this.scene.add(batch.object)
+        }
+        batch.frame = this.frame
+        batch.emission = chunk.some(({ segment }) => (segment.from.look.emission ?? 0) > 0)
+        batch.object.position.copy(vector(chunk[0].segment.from))
+        batch.geometry.setDrawRange(0, writeVertices(chunk, batch, camera))
+        for (const attribute of [batch.position, batch.tint, batch.uv, batch.power]) attribute.needsUpdate = true
       }
-      batch.frame = this.frame
-      batch.emission = samples.some(({ segment }) => (segment.from.look.emission ?? 0) > 0)
-      batch.object.position.copy(vector(samples[0].segment.from))
-      batch.geometry.setDrawRange(0, writeVertices(samples, batch, camera))
-      for (const attribute of [batch.position, batch.tint, batch.uv, batch.power]) attribute.needsUpdate = true
     }
     for (const [key, batch] of this.batches) {
       if (this.frame - batch.frame <= 90) continue

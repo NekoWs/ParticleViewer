@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { ParticleAssets, type TextureSample } from '../assets/particle-assets.ts'
 import { hidesTrailHead } from '../command/appearance.ts'
-import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import type { Vec3 } from '../command/input.ts'
 import type { Point } from './model.ts'
 import { transparencyShader, type Transparency, type TransparencyPass } from './transparency.ts'
 
@@ -100,7 +100,17 @@ export class Sprites {
   private emits = false
   private translucent = false
 
-  constructor(private scene: THREE.Scene, private assets: ParticleAssets, private transparency: Transparency) {}
+  private readonly scene: THREE.Scene
+  private readonly assets: ParticleAssets
+  private readonly transparency: Transparency
+  private readonly batchSize: number
+
+  constructor(scene: THREE.Scene, assets: ParticleAssets, transparency: Transparency, batchSize: number) {
+    this.scene = scene
+    this.assets = assets
+    this.transparency = transparency
+    this.batchSize = batchSize
+  }
 
   write(points: Point[], camera: THREE.Camera) {
     this.frame++
@@ -108,7 +118,7 @@ export class Sprites {
     this.translucent = false
     const grouped = new Map<string, { settings: BatchMode; samples: ParticleSample[] }>()
     const matrix = camera.matrixWorldInverse.elements
-    for (const point of points.slice(0, MAX_PARTICLES)) {
+    for (const point of points) {
       const { look, position, scale, color } = point
       if (look.light_only || hidesTrailHead(look) || (point.morphSize ?? scale) <= 0 || color[3] <= 0) continue
       const texture = this.assets.sample(look.texture, look.style, point.age ?? 0, point.life ?? -1, look.uv)
@@ -129,46 +139,10 @@ export class Sprites {
     }
     for (const [key, group] of grouped) {
       const { settings, samples } = group
-      let current = this.batches.get(key)
-      if (!current || current.capacity < samples.length) {
-        if (current) this.dispose(current)
-        current = batch(settings, Math.min(MAX_PARTICLES, 2 ** Math.ceil(Math.log2(Math.max(8, samples.length)))), this.transparency)
-        this.batches.set(key, current)
-        this.scene.add(current.object)
-      }
       if (!settings.additive && !settings.opaque) samples.sort((a, b) => a.depth - b.depth)
-      current.object.visible = true
-      current.frame = this.frame
-      current.emission = samples.some(({ point }) => (point.look.emission ?? 0) > 0)
-      current.object.position.set(...samples[0].point.position)
-      const base = samples[0].point.position
-      for (let i = 0; i < samples.length; i++) {
-        const { point, texture } = samples[i]
-        const { look, position, velocity, scale, color } = point
-        const dimensions = particleDimensions(point, texture.sizeFactor)
-        const billboard = settings.model === plane && look.billboard !== false && point.yaw === undefined && point.pitch === undefined
-        const orientation = this.rotation
-        orientation.identity()
-        if (look.align_velocity !== false && (look.align_velocity || (look.stretch ?? 0) > 0) && velocity && Math.hypot(...velocity) > 1e-5) {
-          const direction = this.alignment.set(...velocity)
-          if (billboard) direction.transformDirection(camera.matrixWorldInverse)
-          const theta = Math.atan2(direction.y, direction.x)
-          orientation.setFromAxisAngle(Z, theta)
-        } else if (!billboard) {
-          const [pitch, yaw, roll] = look.spin ?? [0, 0, 0]
-          const rad = Math.PI / 180
-          orientation.setFromEuler(this.euler.set((point.pitch ?? pitch) * rad, (point.yaw ?? yaw) * rad, roll * rad,
-            look.spin_space === 'world' ? 'ZYX' : 'XYZ'))
-        }
-        current.center.setXYZ(i, position[0] - base[0], position[1] - base[1], position[2] - base[2])
-        current.dimensions.setXY(i, ...dimensions)
-        current.tint.setXYZW(i, ...color)
-        current.crop.setXYZW(i, ...texture.uv)
-        current.rotation.setXYZW(i, orientation.x, orientation.y, orientation.z, orientation.w)
-        current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, scale)
+      for (let start = 0; start < samples.length; start += this.batchSize) {
+        this.writeBatch(key + '/' + start, settings, samples.slice(start, start + this.batchSize), camera)
       }
-      current.geometry.instanceCount = samples.length
-      for (const attribute of current.attributes) attribute.needsUpdate = true
     }
     for (const [key, current] of this.batches) {
       if (current.frame === this.frame) continue
@@ -177,6 +151,48 @@ export class Sprites {
         this.batches.delete(key)
       } else current.object.visible = false
     }
+  }
+
+  private writeBatch(key: string, settings: BatchMode, samples: ParticleSample[], camera: THREE.Camera) {
+    let current = this.batches.get(key)
+    if (!current || current.capacity < samples.length) {
+      if (current) this.dispose(current)
+      current = batch(settings, Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, samples.length)))), this.transparency)
+      this.batches.set(key, current)
+      this.scene.add(current.object)
+    }
+    current.object.visible = true
+    current.frame = this.frame
+    current.emission = samples.some(({ point }) => (point.look.emission ?? 0) > 0)
+    current.object.position.set(...samples[0].point.position)
+    const base = samples[0].point.position
+    for (let i = 0; i < samples.length; i++) {
+      const { point, texture } = samples[i]
+      const { look, position, velocity, scale, color } = point
+      const dimensions = particleDimensions(point, texture.sizeFactor)
+      const billboard = settings.model === plane && look.billboard !== false && point.yaw === undefined && point.pitch === undefined
+      const orientation = this.rotation
+      orientation.identity()
+      if (look.align_velocity !== false && (look.align_velocity || (look.stretch ?? 0) > 0) && velocity && Math.hypot(...velocity) > 1e-5) {
+        const direction = this.alignment.set(...velocity)
+        if (billboard) direction.transformDirection(camera.matrixWorldInverse)
+        const theta = Math.atan2(direction.y, direction.x)
+        orientation.setFromAxisAngle(Z, theta)
+      } else if (!billboard) {
+        const [pitch, yaw, roll] = look.spin ?? [0, 0, 0]
+        const rad = Math.PI / 180
+        orientation.setFromEuler(this.euler.set((point.pitch ?? pitch) * rad, (point.yaw ?? yaw) * rad, roll * rad,
+          look.spin_space === 'world' ? 'ZYX' : 'XYZ'))
+      }
+      current.center.setXYZ(i, position[0] - base[0], position[1] - base[1], position[2] - base[2])
+      current.dimensions.setXY(i, ...dimensions)
+      current.tint.setXYZW(i, ...color)
+      current.crop.setXYZW(i, ...texture.uv)
+      current.rotation.setXYZW(i, orientation.x, orientation.y, orientation.z, orientation.w)
+      current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, scale)
+    }
+    current.geometry.instanceCount = samples.length
+    for (const attribute of current.attributes) attribute.needsUpdate = true
   }
 
   get hasEmission() { return this.emits }

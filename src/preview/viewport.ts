@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { suppressOrbitContextMenu } from './orbit-context-menu.ts'
-import type { Vec3 } from '../command/input.ts'
+import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { Sprites } from './sprites.ts'
 import { Bloom } from './bloom.ts'
@@ -76,8 +76,10 @@ export class Viewport {
     this.renderer.setClearColor(0x10131c, 0)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.transparency = new Transparency(this.renderer)
-    this.sprites = new Sprites(this.scene, assets, this.transparency)
-    this.strands = new Strands(this.scene, assets, this.transparency)
+    // Keep GPU submissions smaller on touch devices without dropping scene geometry.
+    const batchSize = this.touch.matches ? 2048 : MAX_PARTICLES
+    this.sprites = new Sprites(this.scene, assets, this.transparency, batchSize)
+    this.strands = new Strands(this.scene, assets, this.transparency, batchSize)
     this.bloom = new Bloom(this.renderer)
     this.host.append(this.renderer.domElement)
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
