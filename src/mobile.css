@@ -75,10 +75,8 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
 }
 .examples-sheet .example-tabs {
   flex: none;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   margin-right: 50px;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 .examples-sheet .example-tabs button { min-height: 38px; }
 .examples-sheet .example-scroll { flex: 1 1 auto; }

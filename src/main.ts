@@ -266,7 +266,7 @@ function loadExample(source: string, poster?: number, focus = false) {
   else if (!opening) return
   pendingCommand = undefined
   refreshCommand(source, opening, poster ?? player.frame)
-  if (opening) viewport?.fit(false)
+  if (opening && !preview?.camera) viewport?.fit(false)
 }
 
 function refreshLocale() {

@@ -37,8 +37,9 @@ export function mountLayout(root: HTMLElement) {
   const exampleOptions = exampleGroups.map(({ id, entries }, index) => `
     <div class="example-list" role="tabpanel" id="example-group-${id}" aria-labelledby="example-tab-${id}" ${index ? 'hidden' : ''}>
       ${entries.map(example => `
-        <button class="example" type="button" data-example="${example.id}" data-label="examples.${example.id}" aria-pressed="false">
+        <button class="example" type="button" data-example="${example.id}" aria-pressed="false">
           <canvas width="300" height="168" aria-hidden="true"></canvas>
+          <span class="example-title" data-i18n="examples.${example.id}"></span>
           <i class="example-check" data-icon="check"></i>
         </button>
       `).join('')}

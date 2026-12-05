@@ -127,7 +127,7 @@ export class Viewport {
   setPreview(preview: Preview | undefined, fit = false) {
     this.preview = preview
     const shot = preview?.camera
-    if (shot && JSON.stringify(shot) !== JSON.stringify(this.shot)) {
+    if (shot && (fit || JSON.stringify(shot) !== JSON.stringify(this.shot))) {
       this.shot = shot
       this.camera.fov = shot.fov
       this.camera.updateProjectionMatrix()

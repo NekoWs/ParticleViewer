@@ -234,9 +234,16 @@ class Thumbnail {
     }
     const { center, radius } = bounds.getBoundingSphere(new Sphere())
     this.radius = Math.max(.5, radius)
-    const direction = new Vector3(.46, .48, 1).normalize()
-    this.camera.position.copy(center).addScaledVector(direction, this.radius * 3.8)
-    this.camera.lookAt(center)
+    if (model.camera) {
+      this.camera.fov = model.camera.fov
+      this.camera.updateProjectionMatrix()
+      this.camera.position.fromArray(model.camera.position)
+      this.camera.lookAt(this.vector.fromArray(model.camera.target))
+    } else {
+      const direction = new Vector3(.46, .48, 1).normalize()
+      this.camera.position.copy(center).addScaledVector(direction, this.radius * 3.8)
+      this.camera.lookAt(center)
+    }
     this.camera.updateMatrixWorld()
     this.projection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
   }

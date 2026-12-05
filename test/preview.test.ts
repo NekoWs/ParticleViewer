@@ -15,18 +15,24 @@ function preview(source: string) {
   return createPreview(parsed.command)
 }
 
-test('the 50 lessons have a localized explanation and a runnable, visible comparison', () => {
-  assert.equal(examples.length, 50)
+test('the 92 lessons have a localized explanation and a runnable, visible comparison', () => {
+  assert.equal(examples.length, 92)
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length)
-  assert.ok(exampleGroups.every(group => group.entries.length === 10))
+  assert.deepEqual(exampleGroups.map(group => group.id), [
+    'geometry', 'appearance', 'choreography', 'emitters', 'morphs', 'pointsets', 'fields', 'scripts', 'runtime',
+  ])
   const locales = ['en', 'zh-CN'].map(tag =>
     JSON.parse(readFileSync(new URL('../src/i18n/' + tag + '.json', import.meta.url), 'utf8')) as Record<string, string>)
+  for (const group of exampleGroups) {
+    assert.ok(group.entries.length)
+    assert.ok(locales.every(locale => locale['examples.group.' + group.id]), group.id)
+  }
   for (const example of examples) {
     const key = 'examples.' + example.id
     assert.ok(locales.every(locale => locale[key] && locale[key + '.concept'] && locale[key + '.exercise']), example.id)
     assert.equal(example.command.split(example.before).length, 2, example.id)
     assert.notEqual(example.command, example.comparison, example.id)
-    const frames = [example.command, example.comparison].map(source => {
+    const observations = [example.command, example.comparison].map(source => {
       const parsed = parseCommand(source)
       const copied = parseCommand(copyCommands(source))
       assert.ok(parsed.command && !parsed.issue, example.id + ': ' + parsed.issue?.key)
@@ -34,17 +40,16 @@ test('the 50 lessons have a localized explanation and a runnable, visible compar
       // Text sampling uses the browser's canvas and fonts.
       if (parsed.command.kind === 'draw' && parsed.command.figures.some(figure => figure.shape === 'text')) return
       const model = createPreview(parsed.command)
-      assert.ok(example.poster < model.duration, example.id)
+      assert.ok(example.poster >= 0 && example.poster < Math.max(1, model.duration), example.id)
       const poster = model.frame(example.poster)
       assert.ok(poster.points.length || poster.segments.length || poster.trails?.length, example.id)
-      const copiedPoster = createPreview(copied.command).frame(example.poster)
-      assert.equal(copiedPoster.count, poster.count, example.id)
-      assert.deepEqual(copiedPoster.points.map(({ position, color }) => [position, color]),
-        poster.points.map(({ position, color }) => [position, color]), example.id)
+      const copiedModel = createPreview(copied.command)
+      assert.deepEqual(copiedModel.camera, model.camera, example.id)
+      assert.ok(JSON.stringify(copiedModel.frame(example.poster)) === JSON.stringify(poster), example.id + ': copied frame')
       model.frame(Math.floor(model.duration * .85))
-      return poster
+      return { poster, camera: model.camera }
     })
-    if (frames[0]) assert.notEqual(JSON.stringify(frames[0]), JSON.stringify(frames[1]), example.id)
+    if (observations[0]) assert.ok(JSON.stringify(observations[0]) !== JSON.stringify(observations[1]), example.id)
   }
   assert.equal(chatCommand('pdraw draw text "A  B\nC"'), '/pdraw draw text "A  B\\nC"')
 })
