@@ -353,20 +353,8 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .lesson-panel #lesson-close { position: absolute; top: 3px; right: 7px; width: 29px; height: 29px; }
 .lesson-panel #lesson-close svg { width: 15px; height: 15px; }
 .lesson-body { display: grid; gap: 9px; padding: 0 12px 12px; }
-.lesson-body p, .lesson-steps { margin: 0; color: var(--muted); font-size: .77rem; line-height: 1.55; overflow-wrap: anywhere; }
-.lesson-steps { display: grid; gap: 4px; padding-inline-start: 1.35em; color: var(--text); }
+.lesson-steps { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.35em; color: var(--text); font-size: .77rem; line-height: 1.55; overflow-wrap: anywhere; }
 .lesson-steps li::marker { color: var(--accent); }
-.lesson-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.lesson-version {
-  display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 7px 8px;
-  border: 1px solid var(--edge); border-radius: 6px; text-align: start;
-  background: #151820; color: var(--muted); cursor: pointer;
-  transition: background var(--transition), border-color var(--transition), color var(--transition);
-}
-.lesson-version span { font-size: .7rem; }
-.lesson-version code { color: var(--text); font: .72rem/1.45 var(--mono); overflow-wrap: anywhere; }
-.lesson-version:hover { border-color: #515968; }
-.lesson-version[aria-pressed=true] { background: #262e22; border-color: #4b5a37; color: var(--accent); }
 .lesson-playback { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
 .lesson-playback button {
   display: inline-flex; align-items: center; gap: 4px; min-height: 27px; padding: 0 6px;
@@ -521,11 +509,19 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .example-popover[data-above=true] { top: auto; bottom: calc(100% + 4px); }
 .example-control > button[aria-expanded=true] { color: var(--accent); background: #272e22; border-color: #3a462d; }
 .example-tabs {
+  --tab-fade-start: 0px;
+  --tab-fade-end: 0px;
+  --tab-mask: linear-gradient(to right, transparent, #000 var(--tab-fade-start),
+    #000 calc(100% - var(--tab-fade-end)), transparent);
   display: flex; flex: none; gap: 4px; padding: 6px 7px;
   overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x pinch-zoom;
   scroll-padding-inline: 7px; scrollbar-width: thin; scrollbar-color: #515768 transparent;
   border-bottom: 1px solid var(--popup-border);
+  -webkit-mask-image: var(--tab-mask);
+  mask-image: var(--tab-mask);
 }
+.example-tabs[data-scroll-start=true] { --tab-fade-start: 14px; }
+.example-tabs[data-scroll-end=true] { --tab-fade-end: 14px; }
 .example-tabs button { flex: none; min-height: 30px; padding: 2px 9px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font-size: .76rem; white-space: nowrap; cursor: pointer; }
 .example-tabs button:focus-visible { outline-offset: -2px; }
 .example-tabs button:hover { color: var(--text); background: #2a2e39; }

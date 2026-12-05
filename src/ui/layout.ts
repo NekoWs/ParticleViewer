@@ -100,15 +100,6 @@ export function mountLayout(root: HTMLElement) {
                   <li id="lesson-step-1"></li>
                   <li id="lesson-step-2"></li>
                 </ol>
-                <p id="lesson-try"></p>
-                <div class="lesson-comparison" role="group" data-label="lesson.compare">
-                  <button type="button" class="lesson-version" id="lesson-original" aria-pressed="false">
-                    <span data-i18n="lesson.original"></span><code id="lesson-before"></code>
-                  </button>
-                  <button type="button" class="lesson-version" id="lesson-comparison" aria-pressed="false">
-                    <span data-i18n="lesson.comparison"></span><code id="lesson-after"></code>
-                  </button>
-                </div>
                 <div class="lesson-playback">
                   <button type="button" id="lesson-observe"></button>
                   <button type="button" id="lesson-replay"><i data-icon="play"></i><span data-i18n="lesson.replay"></span></button>

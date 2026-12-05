@@ -126,7 +126,7 @@ const languages = languagePicker(get('language-control'), refreshLocale)
 const compact = phoneTools(root)
 const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, chooseExample)
 animateDialogEscapes(root)
-const education = lessonPanel(get('lesson-panel'), source => loadExample(source),
+const education = lessonPanel(get('lesson-panel'),
   tick => {
     player.seek(tick)
     updateFrame()
@@ -178,7 +178,7 @@ function refreshCommand(source: string, reset = false, cue?: number, typing = fa
       previousTick = -1
     }
   }
-  selected = examples.find(example => example.command === source || example.comparison === source)?.id
+  selected = examples.find(example => example.command === source)?.id
   editor.highlight(parsed.spans, quietIssue ? undefined : issue, parsed.formulas)
   refreshReadouts()
   updateFrame()
@@ -189,7 +189,6 @@ function refreshReadouts() {
   if (diagnostic.textContent !== description) diagnostic.textContent = description
   diagnostic.parentElement!.dataset.open = String(Boolean(description))
   sampleLibrary.select(selected)
-  education.update(editor.source)
   get<HTMLButtonElement>('copy').disabled = !editor.source
   get<HTMLButtonElement>('clear').disabled = !editor.source
   shareButton.disabled = !editor.source.trim()
@@ -257,16 +256,9 @@ function chooseExample(id: string, touch: boolean) {
   const example = examples.find(example => example.id === id)
   if (!example) return
   education.show(example)
-  loadExample(example.command, example.poster, !touch)
-}
-
-function loadExample(source: string, poster?: number, focus = false) {
-  const opening = poster !== undefined
-  if (editor.source !== source) editor.replace(source, focus)
-  else if (!opening) return
+  if (editor.source !== example.command) editor.replace(example.command, !touch)
   pendingCommand = undefined
-  refreshCommand(source, opening, poster ?? player.frame)
-  if (opening && !preview?.camera) viewport?.fit(false)
+  refreshCommand(example.command, true, example.poster)
 }
 
 function refreshLocale() {
@@ -381,5 +373,5 @@ function render(time: number) {
 }
 
 refreshLocale()
-refreshCommand(editor.source, true)
+refreshCommand(editor.source, true, locationOptions.command === undefined && !locationOptions.only ? examples[0].poster : undefined)
 requestAnimationFrame(render)

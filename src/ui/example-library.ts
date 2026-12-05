@@ -33,9 +33,20 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   let frame = 0
   let playing: HTMLButtonElement | undefined
 
+  function updateTabFades() {
+    const { scrollLeft, scrollWidth, clientWidth } = tabBar
+    tabBar.dataset.scrollStart = String(scrollLeft > 1)
+    tabBar.dataset.scrollEnd = String(clientWidth > 0 && scrollWidth - clientWidth - scrollLeft > 1)
+  }
+
   function revealActiveTab() {
     tabs[active].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    updateTabFades()
   }
+
+  tabBar.addEventListener('scroll', updateTabFades, { passive: true })
+  const tabSize = new ResizeObserver(updateTabFades)
+  for (const element of [tabBar, ...tabs]) tabSize.observe(element)
 
   const cardId = (card: HTMLButtonElement) => card.dataset.example as ExampleId
   const observer = new IntersectionObserver(entries => {

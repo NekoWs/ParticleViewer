@@ -16,68 +16,44 @@ function preview(source: string) {
   return createPreview(parsed.command)
 }
 
-test('all 92 effect recipes have localized instructions and a runnable, visible comparison', () => {
-  assert.equal(examples.length, 92)
+test('the showcase components are localized and independently previewable', () => {
+  assert.equal(examples.length, 37)
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length)
-  assert.deepEqual(exampleGroups.map(group => group.id), [
-    'geometry', 'appearance', 'choreography', 'emitters', 'morphs', 'pointsets', 'fields', 'scripts', 'runtime',
-  ])
+  assert.deepEqual(exampleGroups.map(group => group.id), ['armillary', 'supernova', 'gravity', 'prism', 'molten'])
   const locales = ['en', 'zh-CN'].map(tag =>
     JSON.parse(readFileSync(new URL('../src/i18n/' + tag + '.json', import.meta.url), 'utf8')) as Record<string, string>)
-  for (const group of exampleGroups) {
-    assert.ok(group.entries.length)
-    assert.ok(locales.every(locale => locale['examples.group.' + group.id]), group.id)
+
+  for (const { id, entries } of exampleGroups) {
+    assert.ok(locales.every(locale => locale['examples.group.' + id]?.trim()), id)
+    for (const example of entries) {
+      assert.ok(example.id.startsWith(id + '-'), example.id)
+      const key = 'examples.' + example.id
+      assert.ok(locales.every(locale => ['', '.step1', '.step2'].every(suffix => locale[key + suffix]?.trim())), example.id)
+      const copied = copyCommands(example.command)
+      const model = preview(copied)
+      assert.ok(example.poster >= 0 && example.poster < model.duration, example.id)
+      const frame = model.frame(example.poster)
+      const visible = (point: typeof frame.points[number]) => point.color[3] > .025 && point.scale > 0 && !point.look.light_only
+      assert.ok(frame.points.some(point => visible(point) && !hidesTrailHead(point.look)) ||
+        frame.segments.some(({ from, to }) => visible(from) || visible(to)) || frame.trails?.length, example.id)
+    }
   }
-  for (const example of examples) {
-    const key = 'examples.' + example.id
-    assert.ok(locales.every(locale => ['', '.step1', '.step2', '.try'].every(suffix => locale[key + suffix]?.trim())), example.id)
-    assert.equal(example.command.split(example.before).length, 2, example.id)
-    assert.notEqual(example.command, example.comparison, example.id)
-    const observations = [example.command, example.comparison].map(source => {
-      const parsed = parseCommand(source)
-      const copied = parseCommand(copyCommands(source))
-      assert.ok(parsed.command && !parsed.issue, example.id + ': ' + parsed.issue?.key)
-      assert.ok(copied.command && !copied.issue, example.id + ': copied ' + copied.issue?.key)
-      // Text sampling uses the browser's canvas and fonts.
-      if (parsed.command.kind === 'draw' && parsed.command.figures.some(figure => figure.shape === 'text')) return
-      const model = createPreview(parsed.command)
-      assert.ok(example.poster >= 0 && example.poster < Math.max(1, model.duration), example.id)
-      const poster = model.frame(example.poster)
-      const visible = poster.points.some(point => point.color[3] > .025 && point.scale > 0 && !hidesTrailHead(point.look))
-      assert.ok(visible || poster.segments.length || poster.trails?.length, example.id)
-      const copiedModel = createPreview(copied.command)
-      assert.deepEqual(copiedModel.camera, model.camera, example.id)
-      assert.ok(JSON.stringify(copiedModel.frame(example.poster)) === JSON.stringify(poster), example.id + ': copied frame')
-      model.frame(Math.floor(model.duration * .85))
-      return { poster, camera: model.camera }
-    })
-    if (observations[0]) assert.ok(JSON.stringify(observations[0]) !== JSON.stringify(observations[1]), example.id)
-  }
-  assert.equal(chatCommand('pdraw draw text "A  B\nC"'), '/pdraw draw text "A  B\\nC"')
 })
 
-test('the gear stays open, the well pulses, and the meteor leaves a tail', () => {
-  const atObservation = (id: typeof examples[number]['id']) => {
-    const item = examples.find(example => example.id === id)!
-    return [item.command, item.comparison].map(source => preview(source).frame(item.poster))
-  }
-  const [nearest, index] = atObservation('allocation-map')
-  const radii = (frame: typeof nearest) => frame.points.slice(0, -1).map(({ position: [x, y] }) => Math.hypot(x, y - 3.2))
-  assert.ok(Math.min(...radii(nearest)) > 1.5)
-  assert.ok(Math.max(...radii(index)) < .65)
+test('armillary rails stay separate and the prism rift keeps its original ignition cue', () => {
+  const rails = examples.find(example => example.id === 'armillary-rings')!
+  const ringFrame = preview(rails.command).frame(rails.poster)
+  assert.equal(ringFrame.count, 18 * 81)
+  assert.equal(ringFrame.segments.length, 18 * 80)
 
-  const [pulsed, continuous] = atObservation('emission-interval')
-  const heights = (frame: typeof pulsed) => new Set(frame.points.map(({ position }) => position[1])).size
-  assert.ok(heights(pulsed) < 7)
-  assert.ok(heights(continuous) > 40)
-
-  const [retained, removed] = atObservation('trail-afterlife')
-  assert.ok(retained.trails?.length)
-  assert.equal(removed.trails?.length ?? 0, 0)
-  assert.equal(retained.count, removed.count)
+  const ignition = examples.find(example => example.id === 'prism-break')!
+  const seam = preview(ignition.command)
+  assert.equal(seam.frame(16).count, 0)
+  assert.ok(seam.frame(ignition.poster).segments.length)
 })
 
 test('syntax spans follow the game categories, including escaped formula whitespace', () => {
+  assert.equal(chatCommand('pdraw draw text "A  B\nC"'), '/pdraw draw text "A  B\\nC"')
   const source = '/pdraw draw expr count 4 "vec3(u,\\nPI,0)" look style square glow true emission 1 size 0.2'
   const parsed = parseCommand(source)
   assert.ok(parsed.command)
