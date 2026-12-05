@@ -537,6 +537,7 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .example:hover, .example:focus-visible { border-color: #69745a; filter: brightness(1.12); }
 .example[aria-pressed=true] { border-color: #83955a; }
 .example canvas { display: block; width: 100%; height: auto; aspect-ratio: 300 / 168; }
+.example .example-playback { position: absolute; inset: 0 0 auto; pointer-events: none; }
 .example-title { display: block; width: 100%; flex: 1; padding: 5px 7px; background: #191c26; text-align: start; font-size: .73rem; line-height: 1.25; }
 .example-check { position: absolute; right: 6px; top: 6px; color: var(--accent); opacity: 0; transition: opacity var(--transition); }
 .example[aria-pressed=true] .example-check { opacity: 1; }

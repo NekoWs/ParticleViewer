@@ -178,7 +178,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     return [atBirth, ...[age / 4, age / 2, age * .75, age].map(tick => add(atBirth,
       add(multiply(particle.velocity, tick), multiply(particle.acceleration, tick * (tick + 1) / 2))))]
   }).flat()
-  let sampleState = first.tick === 0 ? step(before()) : before()
+  let sampleState = first.tick === 0 ? at(0) : before()
   const sampleLimit = command.action === 'burst' || curve ? Math.min(maximum, seeds.count) : maximum
   if (trail && !subemit && sampleLimit <= 48 && sampleState.tick >= first.tick - 1) {
     const lastSample = Math.min(first.tick + 40, duration - 1)

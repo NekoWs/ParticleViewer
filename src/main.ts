@@ -126,7 +126,7 @@ if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, playe
 const library = textureLibrary(assets, () => { pendingCommand ??= { source: editor.source } }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
 const compact = phoneTools(root)
-const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, chooseExample)
+const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, assets, chooseExample)
 animateDialogEscapes(root)
 const education = lessonPanel(get('lesson-panel'))
 let formatter = new Intl.NumberFormat(language())
@@ -136,7 +136,7 @@ function write(id: string, value: string) {
   if (element.textContent !== value) element.textContent = value
 }
 
-function refreshCommand(source: string, reset = false, cue?: number, typing = false) {
+function refreshCommand(source: string, reset = false, typing = false) {
   const parsed = parseCommand(source)
   issue = parsed.issue
   quietIssue = Boolean(typing && issue && (issue.kind === 'incomplete' || isPendingCompletion(source, issue)))
@@ -150,7 +150,6 @@ function refreshCommand(source: string, reset = false, cue?: number, typing = fa
         assets.reload()
       } else if (!model.reloadTextures) lastReload = ''
       player.replace(model.duration, reset)
-      if (cue !== undefined) player.seek(cue)
       if (autoStart && model.duration > 0) {
         player.toggle()
         autoStart = false
@@ -254,7 +253,7 @@ function chooseExample(id: string, touch: boolean) {
   education.show(example)
   if (editor.source !== example.command) editor.replace(example.command, !touch)
   pendingCommand = undefined
-  refreshCommand(example.command, true, example.poster)
+  refreshCommand(example.command, true)
 }
 
 function refreshLocale() {
@@ -360,7 +359,7 @@ function render(time: number) {
   if (pendingCommand) {
     const { source, typing } = pendingCommand
     pendingCommand = undefined
-    refreshCommand(source, false, undefined, typing)
+    refreshCommand(source, false, typing)
   }
   if (player.playing) {
     player.advance(dt, locationOptions.only)
@@ -371,5 +370,5 @@ function render(time: number) {
 }
 
 refreshLocale()
-refreshCommand(editor.source, true, locationOptions.command === undefined && !locationOptions.only ? examples[0].poster : undefined)
+refreshCommand(editor.source, true)
 requestAnimationFrame(render)

@@ -1,11 +1,7 @@
-import { Box3, Euler, Matrix4, PerspectiveCamera, Sphere, Vector3 } from 'three'
-import { hidesTrailHead, mixColor, type RGBA } from '../command/appearance.ts'
-import type { Vec3 } from '../command/input.ts'
-import { parseCommand } from '../command/parse.ts'
-import { createPreview } from '../preview/create-preview.ts'
-import type { Frame, Point, Preview } from '../preview/model.ts'
-import { particleDimensions } from '../preview/sprites.ts'
-import { trailPath, trailSegments } from '../preview/trails.ts'
+import type { ParticleAssets } from '../assets/particle-assets.ts'
+import { TICKS_PER_SECOND } from '../preview/model.ts'
+import { thumbnailSize, ThumbnailRenderer } from '../preview/thumbnail.ts'
+import type { ThumbnailRequest, ThumbnailResult } from './example-thumbnail.worker.ts'
 import { examples, type ExampleId } from './examples.ts'
 import { popupSpace } from './visual-viewport.ts'
 import { touchActivation } from './touch.ts'
@@ -14,7 +10,7 @@ import { closeDialog, openDialog } from './dialog-motion.ts'
 const byId = new Map(examples.map(example => [example.id, example]))
 
 export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, compact: MediaQueryList,
-  choose: (id: ExampleId, touch: boolean) => void) {
+  assets: ParticleAssets, choose: (id: ExampleId, touch: boolean) => void) {
   const trigger = control.querySelector<HTMLButtonElement>('#examples')!
   const panel = control.querySelector<HTMLElement>('#examples-panel')!
   const header = control.closest<HTMLElement>('.editor-heading')!
@@ -25,13 +21,24 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   const panes = [...scroll.querySelectorAll<HTMLElement>('[role=tabpanel]')]
   const tabsCards = panes.map(pane => [...pane.querySelectorAll<HTMLButtonElement>('[data-example]')])
   const cards = tabsCards.flat()
-  const thumbnails = new Map<ExampleId, Thumbnail>()
+  const visibleCards = new Set<HTMLButtonElement>()
+  const posters = new Set<HTMLButtonElement>()
+  const unavailable = new Set<HTMLButtonElement>()
+  const animated = document.createElement('canvas')
+  animated.width = thumbnailSize.width
+  animated.height = thumbnailSize.height
+  animated.className = 'example-playback'
+  animated.setAttribute('aria-hidden', 'true')
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  let worker: Worker | undefined
+  let fallback: { canvas: HTMLCanvasElement; renderer: ThumbnailRenderer } | undefined
   let active = 0
   let open = false
   let pinned = false
   let hide = 0
   let frame = 0
-  let playing: HTMLButtonElement | undefined
+  let loading = false
+  let playing: { card: HTMLButtonElement; start?: number; next: number } | undefined
 
   function updateTabFades() {
     const { scrollLeft, scrollWidth, clientWidth } = tabBar
@@ -51,11 +58,16 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   const cardId = (card: HTMLButtonElement) => card.dataset.example as ExampleId
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
-      if (!open || !entry.isIntersecting) continue
-      observer.unobserve(entry.target)
-      renderPoster(entry.target as HTMLButtonElement)
+      if (!open || !panes[active].contains(entry.target)) continue
+      const card = entry.target as HTMLButtonElement
+      if (entry.isIntersecting) visibleCards.add(card)
+      else {
+        visibleCards.delete(card)
+        if (playing?.card === card) restore()
+      }
     }
-  }, { root: scroll, rootMargin: '48px 0px' })
+    scheduleThumbnail()
+  }, { root: scroll })
 
   function positionPanel() {
     if (compact.matches) return
@@ -80,6 +92,9 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
     } else {
       pinned = false
       observer.disconnect()
+      visibleCards.clear()
+      cancelAnimationFrame(frame)
+      frame = 0
       restore()
       if (sheet.open) return closeDialog(sheet, immediate)
     }
@@ -87,20 +102,73 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
 
   function observeCards() {
     observer.disconnect()
-    for (const card of tabsCards[active]) if (!thumbnails.has(cardId(card))) observer.observe(card)
+    visibleCards.clear()
+    for (const card of tabsCards[active]) observer.observe(card)
   }
 
-  function renderPoster(card: HTMLButtonElement) {
-    const id = cardId(card)
-    const cached = thumbnails.get(id)
-    if (cached) return cached
-    const { command, poster } = byId.get(id)!
-    const parsed = parseCommand(command).command
-    if (!parsed) return
-    const thumbnail = new Thumbnail(card.querySelector('canvas')!, createPreview(parsed), poster)
-    thumbnails.set(id, thumbnail)
-    thumbnail.poster()
-    return thumbnail
+  function scheduleThumbnail() {
+    if (!open || loading || frame) return
+    frame = requestAnimationFrame(renderThumbnail)
+  }
+
+  async function renderThumbnail(time: number) {
+    frame = 0
+    const card = playing?.card ?? [...visibleCards].find(item => !posters.has(item) && !unavailable.has(item))
+    if (!card) return
+    const playback = playing && posters.has(card) ? playing : undefined
+    if (playback && time < playback.next) { scheduleThumbnail(); return }
+    let elapsed: number | undefined
+    if (playback) {
+      playback.start ??= time
+      playback.next = time + 1000 / 30
+      elapsed = (time - playback.start) * TICKS_PER_SECOND / 1000
+    }
+    loading = true
+    const example = byId.get(cardId(card))!
+    try {
+      const result = await requestThumbnail({ ...example, elapsed })
+      try {
+        if ('failed' in result) throw Error('Example preview unavailable')
+        if (!open || playback && playback !== playing || !panes[active].contains(card)) return
+        const poster = card.querySelector('canvas')!
+        const canvas = playback ? animated : poster
+        const context = canvas.getContext('2d')
+        if (!context) throw Error('Example preview canvas unavailable')
+        if ('bitmap' in result) context.drawImage(result.bitmap, 0, 0)
+        else {
+          if (!fallback) {
+            const canvas = document.createElement('canvas')
+            fallback = { canvas, renderer: new ThumbnailRenderer(canvas, assets) }
+          }
+          fallback.renderer.draw(result.frame, result.shot)
+          context.drawImage(fallback.canvas, 0, 0)
+        }
+        if (!playback) posters.add(card)
+        else if (animated.parentElement !== card) poster.after(animated)
+      } finally {
+        if ('bitmap' in result) result.bitmap.close()
+      }
+    } catch {
+      unavailable.add(card)
+      if (playing?.card === card) restore()
+    } finally {
+      loading = false
+      scheduleThumbnail()
+    }
+  }
+
+  function requestThumbnail(request: ThumbnailRequest) {
+    const current = worker ??= new Worker(new URL('./example-thumbnail.worker.ts', import.meta.url), { type: 'module' })
+    return new Promise<ThumbnailResult>(resolve => {
+      current.onmessage = (event: MessageEvent<ThumbnailResult>) => resolve(event.data)
+      current.onerror = event => {
+        event.preventDefault()
+        current.terminate()
+        worker = undefined
+        resolve({ failed: true })
+      }
+      current.postMessage(request)
+    })
   }
 
   function selectTab(index: number, focus = false) {
@@ -120,28 +188,16 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   }
 
   function animate(card: HTMLButtonElement) {
-    if (playing === card) return
+    if (!open || playing?.card === card || reducedMotion.matches || unavailable.has(card)) return
     restore()
-    const thumbnail = renderPoster(card)
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    if (!thumbnail) return
-    playing = card
-    let previous = -1
-    const start = performance.now()
-    const playback = (time: number) => {
-      if (!open) return
-      const tick = Math.floor((time - start) / 50)
-      if (tick !== previous) thumbnail.play(tick)
-      previous = tick
-      frame = requestAnimationFrame(playback)
-    }
-    frame = requestAnimationFrame(playback)
+    playing = { card, next: 0 }
+    scheduleThumbnail()
   }
 
   function restore() {
-    cancelAnimationFrame(frame)
-    if (playing) thumbnails.get(cardId(playing))?.poster()
+    animated.remove()
     playing = undefined
+    scheduleThumbnail()
   }
 
   function close(restoreFocus = false) {
@@ -172,6 +228,7 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   sheet.addEventListener('click', event => { if (event.target === sheet) close(true) })
   sheet.addEventListener('cancel', event => { event.preventDefault(); close(true) })
   compact.addEventListener('change', adapt)
+  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) restore() })
   adapt()
   trigger.addEventListener('click', () => {
     if (pinned) { close(true); return }
@@ -227,9 +284,9 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   }
   for (const card of cards) {
     card.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') animate(card) })
-    card.addEventListener('pointerleave', () => { if (playing === card && document.activeElement !== card) restore() })
+    card.addEventListener('pointerleave', () => { if (playing?.card === card && document.activeElement !== card) restore() })
     card.addEventListener('focus', () => animate(card))
-    card.addEventListener('blur', () => { if (playing === card && !card.matches(':hover')) restore() })
+    card.addEventListener('blur', () => { if (playing?.card === card && !card.matches(':hover')) restore() })
     card.addEventListener('click', event => {
       const touch = touchActivation(event)
       const closed = close(touch || compact.matches)
@@ -241,138 +298,4 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   return { select(id?: ExampleId) {
     for (const card of cards) card.setAttribute('aria-pressed', String(card.dataset.example === id))
   } }
-}
-
-class Thumbnail {
-  private context: CanvasRenderingContext2D | null
-  private camera = new PerspectiveCamera(38, 300 / 168, .01, 1000)
-  private projection = new Matrix4()
-  private vector = new Vector3()
-  private radius: number
-
-  constructor(canvas: HTMLCanvasElement, private model: Preview, private tick: number) {
-    this.context = canvas.getContext('2d')
-    const stage = model.frame(tick)
-    const bounds = new Box3()
-    for (const point of stage.points) bounds.expandByPoint(this.vector.fromArray(point.position))
-    for (const path of previewPaths(stage)) {
-      for (const position of path.vertices) bounds.expandByPoint(this.vector.fromArray(position))
-    }
-    const { center, radius } = bounds.getBoundingSphere(new Sphere())
-    this.radius = Math.max(.5, radius)
-    if (model.camera) {
-      this.camera.fov = model.camera.fov
-      this.camera.updateProjectionMatrix()
-      this.camera.position.fromArray(model.camera.position)
-      this.camera.lookAt(this.vector.fromArray(model.camera.target))
-    } else {
-      const direction = new Vector3(.46, .48, 1).normalize()
-      this.camera.position.copy(center).addScaledVector(direction, this.radius * 3.8)
-      this.camera.lookAt(center)
-    }
-    this.camera.updateMatrixWorld()
-    this.projection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
-  }
-
-  poster() { this.draw(this.tick) }
-
-  play(tick: number) {
-    const start = Math.max(0, this.tick - 15)
-    const length = Math.max(1, Math.min(this.model.duration - start, 78))
-    this.draw(start + tick % length)
-  }
-
-  private draw(tick: number) {
-    const ctx = this.context
-    if (!ctx) return
-    const { width, height } = ctx.canvas
-    ctx.clearRect(0, 0, width, height)
-    const frame = this.model.frame(tick)
-    for (const path of previewPaths(frame, this.camera.position)) {
-      if (path.opacity <= .025) continue
-      ctx.beginPath()
-      for (const [i, position] of path.vertices.entries()) {
-        const { x, y } = this.vector.fromArray(position).applyMatrix4(this.projection)
-        const px = (x * .5 + .5) * width, py = (.5 - y * .5) * height
-        if (i) ctx.lineTo(px, py)
-        else ctx.moveTo(px, py)
-      }
-      if (path.surface) {
-        ctx.closePath()
-        ctx.fillStyle = paint(path.color, path.opacity * .64)
-        ctx.fill()
-      } else {
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        ctx.lineWidth = Math.max(.8, Math.min(5, height * path.width / (this.radius * 3.6)))
-        ctx.strokeStyle = paint(path.color, path.opacity)
-        ctx.stroke()
-      }
-    }
-    for (const point of frame.points) {
-      const [r, g, b, a] = point.color
-      if (a <= .025 || point.scale <= 0 || hidesTrailHead(point.look) || elongated(point)) continue
-      const { x, y, z } = this.vector.fromArray(point.position).applyMatrix4(this.projection)
-      if (z > 1 || z < -1 || Math.abs(x) > 1.04 || Math.abs(y) > 1.04) continue
-      const color = [r, g, b].map(channel => Math.round(channel * 255)).join(',')
-      const radius = Math.max(.95, Math.min(4.2, (point.look.size?.[0] ?? .14) * point.scale * height / (this.radius * 3.6)))
-      const cx = (x * .5 + .5) * width, cy = (.5 - y * .5) * height
-      ctx.fillStyle = 'rgba(' + color + ',' + a * .17 + ')'
-      ctx.beginPath()
-      ctx.arc(cx, cy, radius * 1.95, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = 'rgba(' + color + ',' + a + ')'
-      ctx.beginPath()
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-      ctx.fill()
-    }
-  }
-}
-
-type Path = { vertices: Vec3[]; color: RGBA; opacity: number; width: number; surface?: boolean }
-
-function* previewPaths(frame: Frame, camera?: Vector3): Iterable<Path> {
-  for (const segment of frame.segments) {
-    const { from, to } = segment
-    const vertices = [from.position, to.position]
-    if ('edge' in segment) vertices.push(segment.edge[1].position, segment.edge[0].position)
-    yield { vertices, color: from.color, opacity: from.color[3], width: from.look.size?.[0] ?? .12, surface: 'edge' in segment }
-  }
-  let remaining = 512
-  for (const trail of frame.trails ?? []) {
-    const { point } = trail
-    const { look } = point
-    if (camera && remaining > 0 && (look.trail_profile || look.trail_twist)) {
-      const segments = trailSegments(trail, particleDimensions(point, 1)[1] / 2, camera, remaining)
-      remaining -= segments.length
-      for (const segment of segments) if ('edge' in segment) {
-        const color = mixColor(segment.from.color, segment.to.color, .5)
-        yield { vertices: [segment.from.position, segment.to.position, segment.edge[1].position, segment.edge[0].position],
-          color, opacity: color[3], width: 0, surface: true }
-      }
-    } else {
-      const color = look.trail_color?.[1] ?? point.color
-      yield { vertices: trailPath(trail), color, opacity: color[3] * trail.opacity * .58, width: look.trail_width?.[1] ?? .08 }
-    }
-  }
-  for (const point of frame.points) {
-    if (hidesTrailHead(point.look) || !elongated(point) || point.scale <= 0) continue
-    const [width, height] = particleDimensions(point, 1)
-    const [pitch, yaw, roll] = point.look.spin!
-    const angle = Math.PI / 180
-    const facing = new Euler((point.pitch ?? pitch) * angle, (point.yaw ?? yaw) * angle, roll * angle,
-      point.look.spin_space === 'world' ? 'ZYX' : 'XYZ')
-    const offset = new Vector3(width / 2, 0, 0).applyEuler(facing)
-    const center = new Vector3(...point.position)
-    yield { vertices: [center.clone().sub(offset).toArray(), center.add(offset).toArray()],
-      color: point.color, opacity: point.color[3], width: height }
-  }
-}
-
-function elongated({ look }: Point) {
-  return look.billboard === false && look.spin && look.size && look.size[0] > look.size[1] * 4
-}
-
-function paint([r, g, b]: RGBA, opacity: number) {
-  return `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${opacity})`
 }
