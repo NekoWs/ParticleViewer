@@ -66,8 +66,19 @@ test('the jet example defines each direction once with points and copies all 68 
   assert.equal(axes.length, 68)
   assert.ok(axes.every((x, i) => i === 0 || x > axes[i - 1]))
   const frame = preview(copied).frame(jets.poster)
-  assert.equal(frame.count, 68 * 21)
-  assert.equal(frame.segments.length, 68 * 20)
+  assert.equal(frame.count, 68 * 39)
+  assert.equal(frame.segments.length, 68 * 38)
+})
+
+test('closing the jet example fades its strands before removing them', () => {
+  const jets = examples.find(example => example.id === 'supernova-jets')!
+  const closing = preview(jets.command.replace('with variable closing 0', 'with variable closing 0 update { closing = t >= 2000 ? 1 : 0 }'))
+  assert.equal(closing.frame(39).count, 68 * 39)
+  assert.ok(closing.frame(39).segments.some(segment => segment.from.color[0] > 0))
+  const faded = closing.frame(49)
+  assert.equal(faded.count, 68 * 39)
+  assert.ok(faded.segments.every(segment => segment.from.color.slice(0, 3).every(channel => channel === 0)))
+  assert.equal(closing.frame(50).count, 0)
 })
 
 test('syntax spans follow the game categories, including escaped formula whitespace', () => {

@@ -168,57 +168,74 @@ pdraw particle pointset define nova_axes points 68
   0.976954 -0.211339 -0.029948
   0.977417 0.202497 0.060416
 
-# Make 21 copies, then group equal directions into consecutive strand samples.
+# Make 39 copies of each direction and group the samples into strands.
 pdraw particle pointset combine nova_axes sequence nova_axes into nova_jet_samples
-pdraw particle pointset combine nova_jet_samples sequence nova_jet_samples into nova_jet_samples
 pdraw particle pointset combine nova_jet_samples sequence nova_axes into nova_jet_samples
 pdraw particle pointset combine nova_jet_samples sequence nova_jet_samples into nova_jet_samples
 pdraw particle pointset combine nova_jet_samples sequence nova_jet_samples into nova_jet_samples
-pdraw particle pointset combine nova_jet_samples sequence nova_axes into nova_jet_samples
+pdraw particle pointset combine nova_jet_samples sequence nova_axes into nova_jet_third
+pdraw particle pointset combine nova_jet_third sequence nova_jet_third into nova_jet_samples
+pdraw particle pointset combine nova_jet_samples sequence nova_jet_third into nova_jet_samples
 pdraw particle pointset sort nova_jet_samples x into nova_jet_samples
 
-# The phase list preserves the timing and curl of each authored jet.
+# The 68 original axes shear outward while light runs from root to tip.
 pdraw particle emitter nova_jets at ~ ~8 ~ sample pointset nova_jet_samples
+  with variable closing 0
+  with state leave_ticks 0
   let {
-    sec = t/1000;
-    envelope = smoothstep(0.10,0.68,sec)*(1-smoothstep(5.64,6.34,sec));
+    /* Clock and strand coordinates */
+    sec = t / 1000;
+    envelope = smoothstep(0.10, 0.68, sec) * (1 - smoothstep(5.64, 6.34, sec));
+    /* Map the sorted strands to their original phase indices. */
     jet = [
       24, 59, 5, 41, 11, 14, 52, 38, 18, 33, 39, 12, 55, 26, 53, 10, 32,
       1, 62, 66, 37, 57, 8, 25, 20, 22, 3, 17, 61, 29, 27, 9, 60, 31,
       36, 50, 21, 23, 28, 63, 42, 13, 4, 0, 64, 45, 34, 67, 51, 65, 19,
       47, 30, 46, 58, 7, 49, 40, 54, 43, 2, 16, 56, 44, 6, 15, 48, 35
-    ][floor(i/21)];
-    tail = mod(i,21)/20;
-    delay = 0.11*(0.5+0.5*sin(jet*2.39996));
-    flight = max(0,sec-1.04-delay);
-    reach = 0.61*(1-exp(-3.12*flight))+0.39*(1-exp(-0.80*flight));
-    flex = exp(-0.47*flight)*smoothstep(0.03,0.23,flight);
-    bend = sin(11*tail-7.2*flight+jet*2.39996);
-    dist = (0.52+(5.4+0.82*sin(jet*4.7))*reach)*tail+0.16*tail*flex*bend;
-    curl = tail*tail*(0.69*(1-exp(-1.84*flight))+0.48*flight+0.42*flex*bend)*(1+0.32*sin(jet));
-    sway = 0.36*tail*tail*flex*sin(8*tail-9*flight+jet*1.73);
-    flat_x = seed.pos.x*dist+(0.25*seed.pos.y-seed.pos.z)*curl+seed.pos.y*sway;
-    flat_z = seed.pos.z*dist+(seed.pos.x-0.19*seed.pos.y)*curl-0.4*seed.pos.y*sway;
-    yaw = 0.36*sec+0.77*(1-exp(-1.47*flight));
-    tip = max(0,sin(PI*tail));
-    packet = pow(0.5+0.5*cos(2*PI*(1.38*tail-1.95*flight)+jet*2.39996),6);
-    front = exp(-30*pow(tail-min(1.5,3.6*flight),2));
-    heat = clamp(1-tail+0.47*packet+0.22*front,0,1);
-    reveal = smoothstep(0.015,0.12,flight)*smoothstep(-0.17,0.02,3.8*flight-tail);
-    brightness = reveal*(1-smoothstep(2.65+2*delay,5.37,sec))*(0.22+0.39*heat+0.32*packet+0.40*front)*pow(tip,0.58);
-    light_out = clamp(brightness*envelope,0,1);
+    ][floor(i / 39)];
+    tail = mod(i, 39) / 38;
+    delay = 0.11 * (0.5 + 0.5 * sin(jet * 2.39996));
+    flight = max(0, sec - 1.04 - delay);
+
+    /* Seed direction, outward shear and rotation */
+    axis_x = seed.pos.x;
+    axis_y = seed.pos.y;
+    axis_z = seed.pos.z;
+    reach = 0.61 * (1 - exp(-3.12 * flight)) + 0.39 * (1 - exp(-0.80 * flight));
+    flex = exp(-0.47 * flight) * smoothstep(0.03, 0.23, flight);
+    bend = sin(11 * tail - 7.2 * flight + jet * 2.39996);
+    dist = (0.52 + (5.4 + 0.82 * sin(jet * 4.7)) * reach) * tail + 0.16 * tail * flex * bend;
+    curl = tail * tail * (0.69 * (1 - exp(-1.84 * flight)) + 0.48 * flight + 0.42 * flex * bend) * (1 + 0.32 * sin(jet));
+    sway = 0.36 * tail * tail * flex * sin(8 * tail - 9 * flight + jet * 1.73);
+    flat_x = axis_x * dist + (0.25 * axis_y - axis_z) * curl + axis_y * sway;
+    flat_z = axis_z * dist + (axis_x - 0.19 * axis_y) * curl - 0.4 * axis_y * sway;
+    yaw = 0.36 * sec + 0.77 * (1 - exp(-1.47 * flight));
+    cos_yaw = cos(yaw);
+    sin_yaw = sin(yaw);
+
+    /* Light traveling along each strand */
+    tip = max(0, sin(PI * tail));
+    packet = pow(0.5 + 0.5 * cos(2 * PI * (1.38 * tail - 1.95 * flight) + jet * 2.39996), 6);
+    front = exp(-30 * pow(tail - min(1.5, 3.6 * flight), 2));
+    heat = clamp(1 - tail + 0.47 * packet + 0.22 * front, 0, 1);
+    reveal = smoothstep(0.015, 0.12, flight) * smoothstep(-0.17, 0.02, 3.8 * flight - tail);
+    brightness = reveal * (1 - smoothstep(2.65 + 2 * delay, 5.37, sec))
+      * (0.22 + 0.39 * heat + 0.32 * packet + 0.40 * front) * pow(tip, 0.58);
+    light_out = clamp(brightness * envelope * (1 - smoothstep(0, 9, leave_ticks)), 0, 1);
   }
   both {
-    pos.x = flat_x*cos(yaw)+flat_z*sin(yaw);
-    pos.y = seed.pos.y*dist+(0.19*seed.pos.z-0.25*seed.pos.x)*curl+(0.4*seed.pos.z-seed.pos.x)*sway;
-    pos.z = flat_z*cos(yaw)-flat_x*sin(yaw);
-    scale = 0.61+0.48*tail+0.29*packet+0.24*front;
-    color.r = light_out*(0.200+(0.800)*(heat));
-    color.g = light_out*(0.650+(-0.110)*(heat));
-    color.b = light_out*(1.000+(-0.810)*(heat));
+    pos.x = flat_x * cos_yaw + flat_z * sin_yaw;
+    pos.y = axis_y * dist + (0.19 * axis_z - 0.25 * axis_x) * curl + (0.4 * axis_z - axis_x) * sway;
+    pos.z = flat_z * cos_yaw - flat_x * sin_yaw;
+    scale = 0.61 + 0.48 * tail + 0.29 * packet + 0.24 * front;
+    color.r = light_out * (0.200 + 0.800 * heat);
+    color.g = light_out * (0.650 - 0.110 * heat);
+    color.b = light_out * (1.000 - 0.810 * heat);
   }
-  look texture particledrawing:builtin/keyframe_glow size 0.225 glow additive strand 21
-  life 129 rate 1428 max 1428 burst instanced`,
+  move { leave_ticks = leave_ticks + closing }
+  kill "leave_ticks >= 10"
+  look texture particledrawing:builtin/keyframe_glow size 0.225 glow additive
+  strand 39 life 129 rate 2652 max 2652 burst instanced`,
   },
   {
     id: 'shell', poster: 51,
