@@ -87,7 +87,10 @@ const colors = StateField.define({
         if (formula.from < formula.to) ranges.push(Decoration.mark({ class: 'formula-fragment' }).range(formula.from, formula.to))
       }
       if (errorStart < transaction.newDoc.length) {
-        ranges.push(Decoration.mark({ class: 'syntax-error' }).range(errorStart, transaction.newDoc.length))
+        const line = transaction.newDoc.lineAt(errorStart)
+        const rest = transaction.newDoc.sliceString(errorStart, line.to)
+        const length = /^\S+/.exec(rest)?.[0].length ?? 1
+        ranges.push(Decoration.mark({ class: 'syntax-error' }).range(errorStart, errorStart + length))
       }
       value = Decoration.set(ranges, true)
     }
@@ -96,7 +99,7 @@ const colors = StateField.define({
   provide: field => EditorView.decorations.from(field),
 })
 
-export function makeEditor(parent: HTMLElement, document: string, changed: (source: string) => void,
+export function makeEditor(parent: HTMLElement, document: string, changed: (source: string, typing: boolean) => void,
   catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number, pointer?: boolean) => boolean) {
   const copy = new Compartment()
   const insert = (view: EditorView, from: number, to: number, candidate: Candidate, option?: Completion) => {
@@ -117,7 +120,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
     EditorView.lineWrapping,
     copy.of([]),
     EditorView.updateListener.of(update => {
-      if (update.docChanged) changed(update.state.doc.toString())
+      if (update.docChanged) changed(update.state.doc.toString(), update.transactions.some(transaction => transaction.isUserEvent('input.type')))
     }),
     history(),
     EditorView.domEventHandlers({ mousedown(event, view) {

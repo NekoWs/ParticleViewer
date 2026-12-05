@@ -76,6 +76,7 @@
   "editor.placeholder": "Enter a /pdraw command…",
   "editor.open": "Open command file",
   "editor.openError": "Could not read the command file",
+  "editor.diagnosticLocation": "Line {line}, column {column}: {message}",
   "editor.copy": "Copy command",
   "editor.copied": "Copied",
   "editor.copyError": "Could not copy command",

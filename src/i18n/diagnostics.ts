@@ -42,3 +42,10 @@ export function gameError(issue: CommandIssue, locale: Language = language()) {
 }
 
 export const diagnosticText = (issue: CommandIssue) => gameError(issue) ?? t(issue.key, issue.args)
+
+export function locatedDiagnosticText(issue: CommandIssue, source: string) {
+  const lines = source.slice(0, issue.offset).split('\n')
+  return t('editor.diagnosticLocation', {
+    line: lines.length, column: lines.at(-1)!.length + 1, message: diagnosticText(issue),
+  })
+}

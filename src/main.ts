@@ -9,7 +9,7 @@ import { ParticleAssets } from './assets/particle-assets.ts'
 import { pointAssets } from './assets/point-assets.ts'
 import { compileFormulaDraft, copyCommands, formulaAt, parseCommand } from './command/parse.ts'
 import { language, localize, t } from './i18n/locale.ts'
-import { diagnosticText } from './i18n/diagnostics.ts'
+import { locatedDiagnosticText } from './i18n/diagnostics.ts'
 import { createPreview } from './preview/create-preview.ts'
 import { EMPTY_FRAME, TICKS_PER_SECOND, type Frame, type Preview } from './preview/model.ts'
 import { Viewport } from './preview/viewport.ts'
@@ -74,9 +74,10 @@ let frame = EMPTY_FRAME
 let autoStart = locationOptions.autoplay
 let previousTick = -1
 let previousTime = performance.now()
-let pendingSource: string | undefined
+let pendingCommand: { source: string; typing?: boolean } | undefined
 let selected: ExampleId | undefined
 let issue: CommandIssue | undefined
+let quietIssue = false
 let lastReload = ''
 let playShown: boolean | undefined
 let toastKey = ''
@@ -84,7 +85,9 @@ let toastTimeout = 0
 let copiedTimeout = 0
 const formulaView = formulaInspector(get('formula-dialog'))
 const colors = colorPicker(get('color-dialog'))
-const editor = makeEditor(get('editor'), initialCommand, source => { pendingSource = source },
+const editor = makeEditor(get('editor'), initialCommand, (source, typing) => {
+  pendingCommand = { source, typing }
+},
   () => assets.catalog, frames => t('textures.frames', { count: frames }), (offset, pointer) => {
     let source = editor.source
     const keyboardFormula = pointer ? undefined : formulaAt(source, offset)
@@ -113,12 +116,12 @@ const editor = makeEditor(get('editor'), initialCommand, source => { pendingSour
     })
     return true
   })
-const loadPoints = pointAssets(assets, () => { pendingSource = editor.source })
+const loadPoints = pointAssets(assets, () => { pendingCommand ??= { source: editor.source } })
 sharePreview(shareButton, get('share-dialog'), () => editor.source)
-const exportScene = () => viewport && preview?.duration && !issue && pendingSource === undefined ? { preview, viewport } : undefined
+const exportScene = () => viewport && preview?.duration && !issue && pendingCommand === undefined ? { preview, viewport } : undefined
 exportPreview(exportButton, get('export-dialog'), exportScene, () => assets.prepareActive())
 if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
-const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
+const library = textureLibrary(assets, () => { pendingCommand ??= { source: editor.source } }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
 const compact = phoneTools(root)
 const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, chooseExample)
@@ -139,10 +142,10 @@ function write(id: string, value: string) {
   if (element.textContent !== value) element.textContent = value
 }
 
-function refreshCommand(source: string, reset = false, cue?: number) {
+function refreshCommand(source: string, reset = false, cue?: number, typing = false) {
   const parsed = parseCommand(source)
   issue = parsed.issue
-  if (issue && isPendingCompletion(source, issue)) issue.kind = 'incomplete'
+  quietIssue = Boolean(typing && issue && (issue.kind === 'incomplete' || isPendingCompletion(source, issue)))
   if (parsed.command) {
     try {
       const model = createPreview(parsed.command, loadPoints)
@@ -166,7 +169,7 @@ function refreshCommand(source: string, reset = false, cue?: number) {
     }
   }
   if (issue) {
-    const clear = !source.trim() || issue.key === 'issue.animation'
+    const clear = reset || !source.trim() || issue.key === 'issue.animation'
     if (clear) {
       preview = undefined
       player.replace(0, true)
@@ -176,13 +179,13 @@ function refreshCommand(source: string, reset = false, cue?: number) {
     }
   }
   selected = examples.find(example => example.command === source || example.comparison === source)?.id
-  editor.highlight(parsed.spans, issue, parsed.formulas)
+  editor.highlight(parsed.spans, quietIssue ? undefined : issue, parsed.formulas)
   refreshReadouts()
   updateFrame()
 }
 
 function refreshReadouts() {
-  const description = issue?.kind === 'error' ? diagnosticText(issue) : ''
+  const description = issue && !quietIssue && issue.key !== 'issue.empty' ? locatedDiagnosticText(issue, editor.source) : ''
   if (diagnostic.textContent !== description) diagnostic.textContent = description
   diagnostic.parentElement!.dataset.open = String(Boolean(description))
   sampleLibrary.select(selected)
@@ -202,6 +205,7 @@ function updateFrame() {
       frame = preview?.frame(player.frame) ?? EMPTY_FRAME
     } catch (error) {
       issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', editor.source.length)
+      quietIssue = false
       if (!(error instanceof CommandIssue)) console.error(error)
       player.playing = false
       const parsed = parseCommand(editor.source)
@@ -223,10 +227,10 @@ function updateFrame() {
   const empty = get('viewport-empty')
   const unavailable = issue?.kind === 'unsupported' ? issue : undefined
   const hasParticles = frame.count > 0 || frame.segments.length > 0 || Boolean(frame.trails?.length)
-  const invalidScene = issue && issue.key !== 'issue.empty' && (!preview || locationOptions.only && issue.kind === 'error')
+  const invalidScene = issue && !quietIssue && issue.key !== 'issue.empty' && (!preview || locationOptions.only && issue.kind === 'error')
   const shownIssue = invalidScene ? issue : unavailable
   empty.dataset.visible = String(!viewport || Boolean(shownIssue) || !hasParticles)
-  write('viewport-message', viewport && shownIssue ? diagnosticText(shownIssue) : t(viewport ? 'viewport.empty' : 'viewport.webgl'))
+  write('viewport-message', viewport && shownIssue ? locatedDiagnosticText(shownIssue, editor.source) : t(viewport ? 'viewport.empty' : 'viewport.webgl'))
   playButton.disabled = disabled
   if (playShown !== player.playing) {
     playShown = player.playing
@@ -260,7 +264,7 @@ function loadExample(source: string, poster?: number, focus = false) {
   const opening = poster !== undefined
   if (editor.source !== source) editor.replace(source, focus)
   else if (!opening) return
-  pendingSource = undefined
+  pendingCommand = undefined
   refreshCommand(source, opening, poster ?? player.frame)
   if (opening) viewport?.fit(false)
 }
@@ -299,8 +303,8 @@ commandFile.addEventListener('change', async () => {
   try {
     const source = await file.text()
     editor.replace(source)
-    pendingSource = undefined
-    refreshCommand(source, true)
+    pendingCommand = undefined
+    refreshCommand(editor.source, true)
   } catch { toast('editor.openError') }
 })
 get('inspect-command').addEventListener('click', () => {
@@ -363,10 +367,10 @@ for (const { button, by } of jumps) button.addEventListener('click', () => { pla
 function render(time: number) {
   const dt = (time - previousTime) / 1000
   previousTime = time
-  if (pendingSource !== undefined) {
-    const source = pendingSource
-    pendingSource = undefined
-    refreshCommand(source)
+  if (pendingCommand) {
+    const { source, typing } = pendingCommand
+    pendingCommand = undefined
+    refreshCommand(source, false, undefined, typing)
   }
   if (player.playing) {
     player.advance(dt, locationOptions.only)
