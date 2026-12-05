@@ -44,7 +44,8 @@ const fragment = `
       if (emission <= 0.0 || rgba.a == 0.0) discard;
       gl_FragColor = vec4(rgba.rgb * rgba.a * emission, 0.0);
     } else {
-      if (rgba.a < 0.10) discard;
+      // The game draws emissive particles through the scene material shader.
+      if (emission > 0.0 ? rgba.a <= 0.003 : rgba.a < 0.10) discard;
       gl_FragColor = rgba;
     }
   }

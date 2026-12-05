@@ -46,6 +46,8 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 Start each command with `pdraw` or `/pdraw`. A trailing `\` explicitly continues the command on the next line. You can also wrap a command across lines without the marker. **Copy command** formats each command on a single line with a leading slash for Minecraft chat.
 
+The preview also reads `execute as @p run pdraw camera …` in data pack functions. The camera and particles can share the same origin through relative coordinates.
+
 ### Editor and playback controls
 
 | Action | Control |

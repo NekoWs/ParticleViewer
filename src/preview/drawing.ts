@@ -155,7 +155,7 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
         const result = ratio ? expression.evaluate({ ...scope, i: member, n: count, t: a + 50 }) : from
         sample.position = mixPosition(from.position, result.position, ratio)
         if (expression.local) sample.position = add(sample.position, timeline.anchor)
-        sample.color = mixColor(from.color, result.color, ratio).map(clamp01) as RGBA
+        sample.color = mixColor(from.color, result.color, ratio)
         sample.scale *= mix(from.scale, result.scale, ratio)
       } else {
         const pose = morph?.(member)
@@ -169,7 +169,9 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
         sample.morphSize = pose?.size
         sample.scale *= timeline.scale
       }
-      sample.color[3] *= timeline.alpha
+      sample.color = applyColorCurves(sample.color, timeline.alpha, appearance)
+      sample.scale *= appearance.size
+      if (sample.morphSize !== undefined) sample.morphSize *= appearance.size
       return sample
     }
   }
@@ -187,12 +189,9 @@ function appearanceAt({ look, entrance }: Figure, age: number) {
 
 function animatePoint(figure: Figure, point: DrawPoint, age: number, appearance = appearanceAt(figure, age)): Point {
   const { look } = figure
-  const color: RGBA = [
-    clamp01(point.color[0] * appearance.red), clamp01(point.color[1] * appearance.green),
-    clamp01(point.color[2] * appearance.blue), clamp01(point.color[3] * appearance.alpha) * appearance.fade,
-  ]
+  const color: RGBA = [point.color[0], point.color[1], point.color[2], point.color[3] * appearance.fade]
   const taper = figure.taper && figure.shape !== 'beam' ? .25 + .75 * point.u : 1
-  const scale = taper * (look.size ? 1 : look.scale ?? 1) * appearance.size * appearance.grow
+  const scale = taper * (look.size ? 1 : look.scale ?? 1) * appearance.grow
   if (!figure.velocity && !figure.force) {
     return { position: point.pos, color, look, scale, velocity: zero, age, life: figure.life }
   }
@@ -201,6 +200,13 @@ function animatePoint(figure: Figure, point: DrawPoint, age: number, appearance 
   const position = add(point.pos, add(multiply(figure.velocity ?? zero, age),
     multiply(figure.force ?? zero, active * (active + 1) / 2 + (age - active) * active)))
   return { position, color, look, scale, velocity, age, life: figure.life }
+}
+
+function applyColorCurves(color: RGBA, groupAlpha: number, appearance: ReturnType<typeof appearanceAt>): RGBA {
+  return [
+    clamp01(clamp01(color[0]) * appearance.red), clamp01(clamp01(color[1]) * appearance.green),
+    clamp01(clamp01(color[2]) * appearance.blue), clamp01(clamp01(color[3] * groupAlpha) * appearance.alpha),
+  ]
 }
 
 function transformed(position: Vec3, transforms: ((point: Vec3) => Vec3)[]) {

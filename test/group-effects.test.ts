@@ -44,6 +44,17 @@ test('group expressions support ordered component writes and destructuring', () 
   assert.equal(parseCommand('/pdraw draw dot then expression 10 velocity.x=1').issue?.key, 'issue.output')
 })
 
+test('lifetime curves multiply the group expression color and size', () => {
+  const demo = view('pdraw draw field at ~ ~14 ~ count 1 look size .2 alpha_curve 0:0,4:2 size_curve 0:1,4:.5 ' +
+    'red_curve 0:.5 life 30 then expression local 8 "pos=vec3(0,0,0); color=mix(color(1,0,0,0),color(0,1,0,.5),.5); scale=2"')
+  const first = demo.frame(0).points[0]
+  const next = demo.frame(4).points[0]
+  assert.equal(first.color[3], 0)
+  assert.deepEqual(next.color, [.25, .5, 0, .5])
+  assert.equal(next.scale, 1)
+  assert.deepEqual(next.position, [0, 14, 0])
+})
+
 test('morph uses the client tick, path controls, and normalized far-first stagger', () => {
   const demo = view('/pdraw particle draw line from ~ ~1 ~ to ~2 ~1 ~ count 2 life 40 then morph slots all "vec3(i*4,0,0)" path quadratic control1 "vec3(i*3,2,0)" allocation index space local ticks 4 stagger 2')
   assert.deepEqual(demo.frame(0).points[0].position, [0, 1, 0])

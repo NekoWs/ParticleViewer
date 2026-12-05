@@ -56,7 +56,7 @@ export function splitCommands(source: string) {
           i = end - 1
           continue
         }
-        if (i > 0 && !joined && /^\s*\/?pdraw(?:\s|$)/.test(text)) {
+        if (i > 0 && !joined && /^\s*\/?(?:pdraw|execute)(?:\s|$)/.test(text)) {
           starts.push({ start: i, joinedLines: new Set<number>() })
         }
       }
@@ -92,6 +92,15 @@ export function parseSingle(source: string, completions?: CompletionSink): Omit<
   try {
     input.suggest(['/pdraw', 'pdraw'])
     if (input.done) input.fail('issue.empty', {}, 0, 'incomplete')
+    if (input.take('/execute') || input.take('execute')) {
+      const offset = input.last
+      if (!input.take('as')) input.fail('issue.worldCommand', { token: 'execute' }, offset, 'unsupported')
+      input.value('arg.name')
+      if (!input.take('run') || !input.take('pdraw') || !input.take('camera')) {
+        input.fail('issue.worldCommand', { token: 'execute' }, offset, 'unsupported')
+      }
+      return { command: parseCamera(input), spans: input.spans, formulas: input.formulas, warnings: [] }
+    }
     if (!input.take('/pdraw') && !input.take('pdraw')) {
       if (['/pdraw', 'pdraw'].some(word => word.startsWith(source.trim()))) input.fail('issue.root', {}, source.length, 'incomplete')
       input.fail('issue.root', {}, input.cursor)

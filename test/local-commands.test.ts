@@ -66,6 +66,16 @@ test('named control commands, camera and texture reload use the in-script state'
   assert.equal(model.reloadTextures, true)
 })
 
+test('a function can delegate its camera without changing the relative draw origin', () => {
+  const camera = 'execute as @p run pdraw camera look ~6 ~19 ~48.5 ~ ~14 ~ 35 0'
+  const draw = 'pdraw draw dot at ~ ~14 ~'
+  const model = preview(draw, camera)
+  assert.deepEqual(model.camera, { position: [6, 19, 48.5], target: [0, 14, 0], fov: 35, smooth: 0 })
+  assert.deepEqual(model.frame(0).points[0].position, [0, 14, 0])
+  assert.equal(copyCommands(`${camera}\n${draw}`), `/${camera}\n/${draw}`)
+  assert.equal(parseCommand('execute at @p run pdraw camera stop').issue?.key, 'issue.worldCommand')
+})
+
 test('copy keeps continuation lines and removes comments while retaining quoted hashes', () => {
   assert.equal(copyCommands('# header\npdraw draw text "#tag"\n at 0 0 0\n# next\n/pdraw texture reload'),
     '/pdraw draw text "#tag" at 0 0 0\n/pdraw texture reload')
