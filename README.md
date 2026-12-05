@@ -104,7 +104,7 @@ Use `--stdin` for piped input and `--start` to select the first timestamp. Set v
 - The texture browser supports Minecraft 26.3 vanilla particle textures and custom resource packs. The app downloads the vanilla client on demand and caches it locally. Imported ZIP, JAR, PNG, and OBJ files are available for the current browser session.
 - `/pdraw animation`, entity binding, world collision and probes, server persistence, and some runtime branches require the game or server. Scene lighting, occlusion, refraction, and font rendering can differ from Minecraft.
 
-The preview follows the ParticleDrawing command and rendering behavior through commit `c8dff97`.
+The preview follows the ParticleDrawing command and rendering behavior through commit `8944893`.
 
 ## Development
 

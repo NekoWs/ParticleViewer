@@ -104,7 +104,7 @@ npm run --silent render -- --help
 - 贴图库支持 Minecraft 26.3 原版粒子贴图和自定义资源包。应用按需下载原版客户端并在本地缓存，导入的 ZIP、JAR、PNG 和 OBJ 在当前浏览器会话中可用。
 - `/pdraw animation`、实体绑定、世界碰撞与探测、服务器持久化和部分运行时分支依赖游戏或服务器。场景光照、遮挡、折射和字体渲染可能与 Minecraft 有差异。
 
-预览实现参考 ParticleDrawing 截至提交 `c8dff97` 的命令与渲染行为。
+预览实现参考 ParticleDrawing 截至提交 `8944893` 的命令与渲染行为。
 
 ## 开发
 

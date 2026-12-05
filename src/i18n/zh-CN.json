@@ -124,7 +124,7 @@
   "examples.supernova-shock.step1": "每 129 个样本围成一道波前，三道各有倾角和 0.075 秒的启动差。",
   "examples.supernova-shock.step2": "用指数函数快速撑开半径，再用短淡出切掉波尾。",
   "examples.supernova-jets": "向外喷出的弧形射流",
-  "examples.supernova-jets.step1": "用 points 列出 68 个方向，每个方向展开为一条光带的 39 个连续采样点。",
+  "examples.supernova-jets.step1": "用固定种子生成 68 个方向，再用 repeat_each 为每条光带展开 39 个连续采样点。",
   "examples.supernova-jets.step2": "粒子沿方向向外延伸，叠加横向弯曲和摆动。高光从每束射流的根部扫向尖端。",
   "examples.supernova-shell": "分层扩张回弹的外壳",
   "examples.supernova-shell.step1": "给九道斜环不同的 lead，让它们依次离开内核。",

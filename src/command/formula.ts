@@ -64,6 +64,16 @@ Object.assign(functions, {
   normalize: (v: number[]) => v.map(x => x / (Math.hypot(...v) || 1)),
   dot: (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0),
   cross: (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  rotateY: (value: Value, angle: number) => {
+    if (!Array.isArray(value) || value.length !== 3) return NaN
+    const [x, y, z] = value, c = Math.cos(angle), s = Math.sin(angle)
+    return [x * c + z * s, y, -x * s + z * c]
+  },
+  rotateZ: (value: Value, angle: number) => {
+    if (!Array.isArray(value) || value.length !== 3) return NaN
+    const [x, y, z] = value, c = Math.cos(angle), s = Math.sin(angle)
+    return [x * c - y * s, x * s + y * c, z]
+  },
   rand: (seed: number) => mulberry(seed)(),
 })
 
@@ -322,7 +332,8 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         }
         expect(')')
         const name = ({ len: 'length' } as Record<string, string>)[member.text] ?? member.text
-        if (!['length', 'normalize', 'dot', 'cross'].includes(name)) fail(member)
+        if (!['length', 'normalize', 'dot', 'cross', 'rotateY', 'rotateZ'].includes(name)) fail(member)
+        if ((name === 'rotateY' || name === 'rotateZ') && args.length !== 1) fail(member)
         left = vars => functions[name](...[base(vars), ...args.map(arg => arg(vars))] as never[])
         continue
       }

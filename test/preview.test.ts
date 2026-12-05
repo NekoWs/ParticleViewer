@@ -52,7 +52,7 @@ test('armillary rails stay separate and the prism rift keeps its original igniti
   assert.ok(seam.frame(ignition.poster).segments.length)
 })
 
-test('the jet example defines each direction once with points and copies all 68 strands', () => {
+test('the jet example generates seeded directions and copies all 68 strands', () => {
   const jets = examples.find(example => example.id === 'supernova-jets')!
   const copied = copyCommands(jets.command)
   const { command } = parseCommand(copied)
@@ -61,13 +61,22 @@ test('the jet example defines each direction once with points and copies all 68 
     .filter(entry => entry.kind === 'pointset' && entry.op === 'define')
   assert.equal(definitions.length, 1)
   const { target } = definitions[0]
-  assert.equal(target.kind, 'points')
-  const axes = target.points.map(([x]) => x)
-  assert.equal(axes.length, 68)
-  assert.ok(axes.every((x, i) => i === 0 || x > axes[i - 1]))
+  assert.equal(target.kind, 'formula')
+  assert.equal(target.count, 68)
+  assert.match(copied, /sample pointset nova_axes repeat_each 39/)
   const frame = preview(copied).frame(jets.poster)
   assert.equal(frame.count, 68 * 39)
   assert.equal(frame.segments.length, 68 * 38)
+})
+
+test('repeat_each expands pointset seeds consecutively before resolving rate all and max all', () => {
+  const setup = 'pdraw particle pointset define seeds points 2 0 0 0 5 0 0\n'
+  const emitter = 'pdraw particle emitter sample_test sample pointset seeds repeat_each '
+  const frame = preview(setup + emitter + '3 spawn { pos.y = i; scale = n } rate all max all burst').frame(0)
+  assert.deepEqual(frame.points.map(point => point.position), [[0, 0, 0], [0, 1, 0], [0, 2, 0], [5, 3, 0], [5, 4, 0], [5, 5, 0]])
+  assert.ok(frame.points.every(point => point.scale === 6))
+  assert.equal(parseCommand(emitter + '0 burst').issue?.key, 'issue.range')
+  assert.throws(() => preview(setup + emitter + '8192 burst'), { key: 'issue.particleLimit' })
 })
 
 test('closing the jet example fades its strands before removing them', () => {

@@ -97,103 +97,20 @@ pdraw particle emitter nova_shock at ~ ~8 ~ sample count 387
   },
   {
     id: 'jets', poster: 39,
-    source: `# Jet directions in ascending X order.
-pdraw particle pointset define nova_axes points 68
-  -0.969226 -0.114475 0.217936
-  -0.953194 -0.302359 0.000644
-  -0.925732 0.199929 -0.321012
-  -0.853495 -0.199888 0.481240
-  -0.743218 0.417407 0.522875
-  -0.658499 0.040683 0.751481
-  -0.642554 -0.172888 0.746481
-  -0.638167 0.633537 -0.437463
-  -0.628404 0.417821 0.656151
-  -0.606667 -0.774265 -0.180193
-  -0.600467 -0.638975 -0.480782
-  -0.591176 -0.719008 -0.365430
-  -0.584255 -0.340834 0.736531
-  -0.580348 -0.071391 -0.811233
-  -0.572829 0.084785 0.815278
-  -0.568896 -0.213918 0.794101
-  -0.561859 0.786788 -0.255497
-  -0.555842 -0.108961 -0.824116
-  -0.555563 0.333381 -0.761713
-  -0.511157 0.845565 0.154071
-  -0.504093 0.854137 -0.127830
-  -0.444638 0.887602 -0.120253
-  -0.381774 0.906514 0.180226
-  -0.373233 0.676224 0.635152
-  -0.337316 0.938385 0.075182
-  -0.333342 -0.318939 -0.887221
-  -0.325207 -0.925606 0.193634
-  -0.305065 -0.947166 -0.099059
-  -0.295117 0.097699 0.950453
-  -0.233715 0.140548 0.962093
-  -0.213128 -0.632312 0.744820
-  -0.211592 -0.567515 0.795711
-  -0.207459 0.928510 0.307943
-  -0.184397 -0.963386 -0.194641
-  -0.150331 -0.509933 0.846976
-  -0.141297 -0.160347 -0.976895
-  -0.130922 0.341059 -0.930880
-  -0.093908 -0.473585 0.875727
-  -0.055191 -0.826080 0.560844
-  -0.044790 -0.040753 0.998165
-  0.030369 0.604216 0.796242
-  0.066426 -0.811127 0.581085
-  0.069914 -0.752054 0.655383
-  0.085387 -0.317079 0.944548
-  0.143439 -0.942320 0.302422
-  0.146338 0.624411 -0.767265
-  0.157237 0.452334 0.877878
-  0.178009 0.630252 -0.755709
-  0.216432 0.431589 -0.875722
-  0.241468 0.953687 0.179374
-  0.287442 -0.076796 0.954714
-  0.289263 0.955132 0.063632
-  0.311833 0.764650 -0.563978
-  0.552223 0.464469 -0.692328
-  0.556030 0.371750 -0.743392
-  0.568751 -0.576160 -0.586994
-  0.609976 0.139545 -0.780036
-  0.767541 -0.585404 0.261119
-  0.771545 -0.597441 -0.218591
-  0.789245 -0.411326 0.455964
-  0.803351 -0.177321 0.568494
-  0.836830 0.409386 0.363481
-  0.859581 0.164230 -0.483889
-  0.870114 0.145289 0.470949
-  0.918367 0.163415 0.360414
-  0.925158 -0.318336 0.206747
-  0.976954 -0.211339 -0.029948
-  0.977417 0.202497 0.060416
+    source: `# Generate 68 unit directions from a fixed seed, then sample 39 nodes along each.
+pdraw particle pointset define nova_axes formula 68
+  "vec3(1, 0, 0).rotateZ(asin(2 * rand(61598 + 2 * i) - 1)).rotateY(2 * PI * rand(61598 + 2 * i + 1))"
 
-# Make 39 copies of each direction and group the samples into strands.
-pdraw particle pointset combine nova_axes sequence nova_axes into nova_jet_samples
-pdraw particle pointset combine nova_jet_samples sequence nova_axes into nova_jet_samples
-pdraw particle pointset combine nova_jet_samples sequence nova_jet_samples into nova_jet_samples
-pdraw particle pointset combine nova_jet_samples sequence nova_jet_samples into nova_jet_samples
-pdraw particle pointset combine nova_jet_samples sequence nova_axes into nova_jet_third
-pdraw particle pointset combine nova_jet_third sequence nova_jet_third into nova_jet_samples
-pdraw particle pointset combine nova_jet_samples sequence nova_jet_third into nova_jet_samples
-pdraw particle pointset sort nova_jet_samples x into nova_jet_samples
-
-# The 68 original axes shear outward while light runs from root to tip.
-pdraw particle emitter nova_jets at ~ ~8 ~ sample pointset nova_jet_samples
+pdraw particle emitter nova_jets at ~ ~8 ~ sample pointset nova_axes repeat_each 39
   with variable closing 0
   with state leave_ticks 0
   let {
     /* Clock and strand coordinates */
     sec = t / 1000;
     envelope = smoothstep(0.10, 0.68, sec) * (1 - smoothstep(5.64, 6.34, sec));
-    /* Map the sorted strands to their original phase indices. */
-    jet = [
-      24, 59, 5, 41, 11, 14, 52, 38, 18, 33, 39, 12, 55, 26, 53, 10, 32,
-      1, 62, 66, 37, 57, 8, 25, 20, 22, 3, 17, 61, 29, 27, 9, 60, 31,
-      36, 50, 21, 23, 28, 63, 42, 13, 4, 0, 64, 45, 34, 67, 51, 65, 19,
-      47, 30, 46, 58, 7, 49, 40, 54, 43, 2, 16, 56, 44, 6, 15, 48, 35
-    ][floor(i / 39)];
-    tail = mod(i, 39) / 38;
+    nodes_per_jet = 39;
+    jet = floor(i / nodes_per_jet);
+    tail = mod(i, nodes_per_jet) / (nodes_per_jet - 1);
     delay = 0.11 * (0.5 + 0.5 * sin(jet * 2.39996));
     flight = max(0, sec - 1.04 - delay);
 
@@ -235,7 +152,7 @@ pdraw particle emitter nova_jets at ~ ~8 ~ sample pointset nova_jet_samples
   move { leave_ticks = leave_ticks + closing }
   kill "leave_ticks >= 10"
   look texture particledrawing:builtin/keyframe_glow size 0.225 glow additive
-  strand 39 life 129 rate 2652 max 2652 burst instanced`,
+  strand 39 life 129 rate all max all burst instanced`,
   },
   {
     id: 'shell', poster: 51,

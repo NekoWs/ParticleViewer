@@ -317,12 +317,14 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
   const text = sample.kind === 'text' ? textPoints(sample.text, sample.height, count) : undefined
   if (text) count = text.length
   const local = sample.kind === 'asset' ? resolve?.(sample.target, count) : undefined
+  const repeatEach = sample.kind === 'asset' ? sample.repeatEach ?? 1 : 1
   if (sample.kind === 'asset') {
     if (!local?.length) {
       throw new CommandIssue('issue.pointSource', 0, { token: 'name' in sample.target ? sample.target.name
         : 'asset' in sample.target ? sample.target.asset : sample.target.kind })
     }
-    count = local.length
+    count = local.length * repeatEach
+    if (sample.target.kind === 'pointset' && count > MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', 0)
   }
   let params: number[] | undefined
   if (sample.kind === 'curve' && sample.gap !== undefined) {
@@ -350,9 +352,9 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
         const [, y, z] = sample.cells
         pos = add(sample.from, [Math.floor(i / (y * z)) * sample.step, Math.floor(i / z) % y * sample.step, i % z * sample.step])
       } else if (sample.kind === 'text') pos = text![i]
-      else if (sample.kind === 'asset') pos = local![i]
+      else if (local) pos = local[Math.floor(i / repeatEach)]
       else if (sample.kind === 'curve') pos = evaluateFormula(sample.formula, { u, t: 0 }, 'vector')
-      const asset = local?.metadata?.[i]
+      const asset = local?.metadata?.[Math.floor(i / repeatEach)]
       return { i, n: count, u: asset?.u ?? u, pos, asset }
     },
   }

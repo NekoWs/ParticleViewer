@@ -9,7 +9,7 @@ export type Sample =
   | { kind: 'grid'; count: number; from: Vec3; step: number; cells: Vec3 }
   | { kind: 'text'; count: number; text: string; height: number }
   | { kind: 'curve'; count: number; formula: Formula; duration: number; live: boolean; gap?: number }
-  | { kind: 'asset'; target: PointTarget; count: number }
+  | { kind: 'asset'; target: PointTarget; count: number; repeatEach?: number }
 
 export interface EmitterCommand {
   kind: 'emitter'; name: string; origin: Vec3; sample: Sample; look: Look; dryrun: boolean
@@ -373,7 +373,8 @@ function readSample(input: CommandInput, warnings: Set<string>): Sample {
       input.cursor = start
       input.spans.pop()
       const target = readPointTarget(input, false)
-      return { kind: 'asset', target, count: kind === 'mesh' && target.kind === 'mesh' ? target.count ?? 256 : 1 }
+      const repeatEach = target.kind === 'pointset' && input.take('repeat_each') ? input.integer('repeat_each', 1, MAX_PARTICLES) : undefined
+      return { kind: 'asset', target, repeatEach, count: target.kind === 'mesh' ? target.count ?? 256 : 1 }
     }
   }
 }

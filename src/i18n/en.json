@@ -124,7 +124,7 @@
   "examples.supernova-shock.step1": "Use 129 samples per wave. Offset the next wave by 0.075 seconds and change its inclination.",
   "examples.supernova-shock.step2": "Expand each radius rapidly with an exponential curve and use a short fade to cut the tail.",
   "examples.supernova-jets": "Outward-curving jets",
-  "examples.supernova-jets.step1": "List the 68 directions with points and expand each to 39 consecutive strand samples.",
+  "examples.supernova-jets.step1": "Generate 68 directions from a fixed seed and use repeat_each to give each strand 39 consecutive samples.",
   "examples.supernova-jets.step2": "Extend along each axis and add sideways curl and sway. Sweep a highlight from the root toward the tip of each strip.",
   "examples.supernova-shell": "Layered shell expansion and rebound",
   "examples.supernova-shell.step1": "Give nine inclined rings different lead times so they depart in sequence.",
