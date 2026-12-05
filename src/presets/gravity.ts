@@ -1,51 +1,48 @@
 import { project } from './project.ts'
 
 const geometryTemplate = `pdraw particle template gravity_geometry param layer 2 param radius 1.58 param begin .05 param ready .84 param turn 1.42 param red 1 param green .68 param blue .31 at ~ ~7 ~ sample count 2
-  let sec "t/1000"
-  let strip "floor(i/samples)"
-  let along "mod(i,samples)/max(1,samples-1)"
-  let run_pos "2*along-1"
-  let sign_a "2*floor(mod(strip,4)/2)-1"
-  let sign_b "2*mod(strip,2)-1"
-  let lx "sign_a+(run_pos-sign_a)*(1-step(4,strip))"
-  let ly "sign_a+(sign_b-sign_a)*step(8,strip)+(run_pos-sign_a)*(step(4,strip)-step(8,strip))"
-  let lz "sign_b+(run_pos-sign_b)*step(8,strip)"
-  let half_edge "half_width*(1+0.022*sin(2*sec+layer_no))"
-  let bank_cos "cos(0.25+layer_no*0.29)"
-  let bank_sin "sin(0.25+layer_no*0.29)"
-  let pitch "0.45+0.24*sin(sec*0.9+layer_no)"
-  let pitch_cos "cos(pitch)"
-  let pitch_sin "sin(pitch)"
-  let yaw "sec*turn_rate+layer_no*0.42"
-  let yaw_cos "cos(yaw)"
-  let yaw_sin "sin(yaw)"
-  let bank_x "lx*bank_cos-ly*bank_sin"
-  let bank_y "lx*bank_sin+ly*bank_cos"
-  let pitch_y "bank_y*pitch_cos-lz*pitch_sin"
-  let pitch_z "bank_y*pitch_sin+lz*pitch_cos"
-  let hot "pow(0.5+0.5*cos(2*PI*(along-sec*0.54+0.0057*leave_ticks)+strip*0.48+layer_no),8)"
-  let light_delay "0.26*(1-abs(run_pos))"
-  let out_start "0.35*abs(run_pos)"
-  let out_end "0.56+0.32*abs(run_pos)"
-  let flux "0.49+0.46*hot"
-  let white_mix "hot*0.56"
-  let width_gain "0.76+0.24*hot"
-  let radiance "smoothstep(entry,open_at,reveal_clock-light_delay)*(1-smoothstep(out_start,out_end,leave_ticks/30))*flux"
-  spawn set pos.x "half_edge*(bank_x*yaw_cos+pitch_z*yaw_sin)"
-  spawn set pos.y "half_edge*pitch_y"
-  spawn set pos.z "half_edge*(pitch_z*yaw_cos-bank_x*yaw_sin)"
-  spawn set r "radiance*(hue_r+(0.87-hue_r)*white_mix)"
-  spawn set g "radiance*(hue_g+(0.98-hue_g)*white_mix)"
-  spawn set b "radiance*(hue_b+(1-hue_b)*white_mix)"
-  spawn set scale "width_gain"
-  move set pos.x "half_edge*(bank_x*yaw_cos+pitch_z*yaw_sin)"
-  move set pos.y "half_edge*pitch_y"
-  move set pos.z "half_edge*(pitch_z*yaw_cos-bank_x*yaw_sin)"
-  move set r "radiance*(hue_r+(0.87-hue_r)*white_mix)"
-  move set g "radiance*(hue_g+(0.98-hue_g)*white_mix)"
-  move set b "radiance*(hue_b+(1-hue_b)*white_mix)"
-  move set scale "width_gain"
-  move set reveal_clock sec
+  let {
+    sec = t/1000;
+    strip = floor(i/samples);
+    along = mod(i,samples)/max(1,samples-1);
+    run_pos = 2*along-1;
+    sign_a = 2*floor(mod(strip,4)/2)-1;
+    sign_b = 2*mod(strip,2)-1;
+    lx = sign_a+(run_pos-sign_a)*(1-step(4,strip));
+    ly = sign_a+(sign_b-sign_a)*step(8,strip)+(run_pos-sign_a)*(step(4,strip)-step(8,strip));
+    lz = sign_b+(run_pos-sign_b)*step(8,strip);
+    half_edge = half_width*(1+0.022*sin(2*sec+layer_no));
+    bank_cos = cos(0.25+layer_no*0.29);
+    bank_sin = sin(0.25+layer_no*0.29);
+    pitch = 0.45+0.24*sin(sec*0.9+layer_no);
+    pitch_cos = cos(pitch);
+    pitch_sin = sin(pitch);
+    yaw = sec*turn_rate+layer_no*0.42;
+    yaw_cos = cos(yaw);
+    yaw_sin = sin(yaw);
+    bank_x = lx*bank_cos-ly*bank_sin;
+    bank_y = lx*bank_sin+ly*bank_cos;
+    pitch_y = bank_y*pitch_cos-lz*pitch_sin;
+    pitch_z = bank_y*pitch_sin+lz*pitch_cos;
+    hot = pow(0.5+0.5*cos(2*PI*(along-sec*0.54+0.0057*leave_ticks)+strip*0.48+layer_no),8);
+    light_delay = 0.26*(1-abs(run_pos));
+    out_start = 0.35*abs(run_pos);
+    out_end = 0.56+0.32*abs(run_pos);
+    flux = 0.49+0.46*hot;
+    white_mix = hot*0.56;
+    width_gain = 0.76+0.24*hot;
+    radiance = smoothstep(entry,open_at,reveal_clock-light_delay)*(1-smoothstep(out_start,out_end,leave_ticks/30))*flux;
+  }
+  both {
+    pos.x = half_edge*(bank_x*yaw_cos+pitch_z*yaw_sin);
+    pos.y = half_edge*pitch_y;
+    pos.z = half_edge*(pitch_z*yaw_cos-bank_x*yaw_sin);
+    color.r = radiance*(hue_r+(0.87-hue_r)*white_mix);
+    color.g = radiance*(hue_g+(0.98-hue_g)*white_mix);
+    color.b = radiance*(hue_b+(1-hue_b)*white_mix);
+    scale = width_gain;
+  }
+  move { reveal_clock = sec }
   look texture particledrawing:builtin/keyframe_glow size 0.210 glow additive
   life 126 rate 1024
   with variable samples 47
@@ -108,9 +105,11 @@ pdraw particle use gravity_geometry as gravity_core_ticks
   arg red 1
   arg green 0.68
   arg blue 0.31 sample count 132
-  let along "(mod(i,samples)+1)/(samples+1)"
-  let flux "0.16+0.60*hot"
-  let width_gain "0.72+0.43*hot"
+  let {
+    along = (mod(i,samples)+1)/(samples+1);
+    flux = 0.16+0.60*hot;
+    width_gain = 0.72+0.43*hot;
+  }
   with variable samples 11 burst instanced
 pdraw particle use gravity_geometry as gravity_middle_ticks
   arg layer 1
@@ -121,9 +120,11 @@ pdraw particle use gravity_geometry as gravity_middle_ticks
   arg red 0.22
   arg green 0.98
   arg blue 0.87 sample count 132
-  let along "(mod(i,samples)+1)/(samples+1)"
-  let flux "0.16+0.60*hot"
-  let width_gain "0.72+0.43*hot"
+  let {
+    along = (mod(i,samples)+1)/(samples+1);
+    flux = 0.16+0.60*hot;
+    width_gain = 0.72+0.43*hot;
+  }
   with variable samples 11 burst instanced
 pdraw particle use gravity_geometry as gravity_outer_ticks
   arg layer 0
@@ -134,9 +135,11 @@ pdraw particle use gravity_geometry as gravity_outer_ticks
   arg red 0.2
   arg green 0.65
   arg blue 1 sample count 132
-  let along "(mod(i,samples)+1)/(samples+1)"
-  let flux "0.16+0.60*hot"
-  let width_gain "0.72+0.43*hot"
+  let {
+    along = (mod(i,samples)+1)/(samples+1);
+    flux = 0.16+0.60*hot;
+    width_gain = 0.72+0.43*hot;
+  }
   with variable samples 11 burst instanced`,
   },
   {
@@ -152,15 +155,18 @@ pdraw particle use gravity_geometry as gravity_core_corners
   arg red 1
   arg green 0.68
   arg blue 0.31 sample count 8
-  let lx "2*floor(i/4)-1"
-  let ly "2*floor(mod(i,4)/2)-1"
-  let lz "2*mod(i,2)-1"
-  let light_delay "0"
-  let out_start "0.54"
-  let out_end "0.98"
-  let flux "0.62"
-  let white_mix "0.92"
-  let width_gain "2.20" burst instanced
+  let {
+    lx = 2*floor(i/4)-1;
+    ly = 2*floor(mod(i,4)/2)-1;
+    lz = 2*mod(i,2)-1;
+    light_delay = 0;
+    out_start = 0.54;
+    out_end = 0.98;
+    flux = 0.62;
+    white_mix = 0.92;
+    width_gain = 2.20;
+  }
+  burst instanced
 pdraw particle use gravity_geometry as gravity_middle_corners
   arg layer 1
   arg radius 2.6
@@ -170,15 +176,18 @@ pdraw particle use gravity_geometry as gravity_middle_corners
   arg red 0.22
   arg green 0.98
   arg blue 0.87 sample count 8
-  let lx "2*floor(i/4)-1"
-  let ly "2*floor(mod(i,4)/2)-1"
-  let lz "2*mod(i,2)-1"
-  let light_delay "0"
-  let out_start "0.54"
-  let out_end "0.98"
-  let flux "0.62"
-  let white_mix "0.92"
-  let width_gain "2.20" burst instanced
+  let {
+    lx = 2*floor(i/4)-1;
+    ly = 2*floor(mod(i,4)/2)-1;
+    lz = 2*mod(i,2)-1;
+    light_delay = 0;
+    out_start = 0.54;
+    out_end = 0.98;
+    flux = 0.62;
+    white_mix = 0.92;
+    width_gain = 2.20;
+  }
+  burst instanced
 pdraw particle use gravity_geometry as gravity_outer_corners
   arg layer 0
   arg radius 3.62
@@ -188,15 +197,18 @@ pdraw particle use gravity_geometry as gravity_outer_corners
   arg red 0.2
   arg green 0.65
   arg blue 1 sample count 8
-  let lx "2*floor(i/4)-1"
-  let ly "2*floor(mod(i,4)/2)-1"
-  let lz "2*mod(i,2)-1"
-  let light_delay "0"
-  let out_start "0.54"
-  let out_end "0.98"
-  let flux "0.62"
-  let white_mix "0.92"
-  let width_gain "2.20" burst instanced`,
+  let {
+    lx = 2*floor(i/4)-1;
+    ly = 2*floor(mod(i,4)/2)-1;
+    lz = 2*mod(i,2)-1;
+    light_delay = 0;
+    out_start = 0.54;
+    out_end = 0.98;
+    flux = 0.62;
+    white_mix = 0.92;
+    width_gain = 2.20;
+  }
+  burst instanced`,
   },
   {
     id: 'grids', poster: 54,
@@ -211,15 +223,18 @@ pdraw particle use gravity_geometry as gravity_middle_grid
   arg red 0.22
   arg green 0.98
   arg blue 0.87 sample count 340
-  let lx "run_pos+( (floor(mod(strip,10)/2)-2)/3-run_pos)*mod(strip,2)"
-  let ly "2*floor(strip/10)-1"
-  let lz "(floor(mod(strip,10)/2)-2)/3+(run_pos-(floor(mod(strip,10)/2)-2)/3)*mod(strip,2)"
-  let light_delay "0.34"
-  let out_start "0.05"
-  let out_end "0.55"
-  let flux "0.13+0.060*pow(cos(strip*0.65+2*sec),2)"
-  let white_mix "0"
-  let width_gain "0.65" strand 17
+  let {
+    lx = run_pos+( (floor(mod(strip,10)/2)-2)/3-run_pos)*mod(strip,2);
+    ly = 2*floor(strip/10)-1;
+    lz = (floor(mod(strip,10)/2)-2)/3+(run_pos-(floor(mod(strip,10)/2)-2)/3)*mod(strip,2);
+    light_delay = 0.34;
+    out_start = 0.05;
+    out_end = 0.55;
+    flux = 0.13+0.060*pow(cos(strip*0.65+2*sec),2);
+    white_mix = 0;
+    width_gain = 0.65;
+  }
+  strand 17
   with variable samples 17 burst instanced
 pdraw particle use gravity_geometry as gravity_outer_grid
   arg layer 0
@@ -230,53 +245,53 @@ pdraw particle use gravity_geometry as gravity_outer_grid
   arg red 0.2
   arg green 0.65
   arg blue 1 sample count 340
-  let lx "run_pos+( (floor(mod(strip,10)/2)-2)/3-run_pos)*mod(strip,2)"
-  let ly "2*floor(strip/10)-1"
-  let lz "(floor(mod(strip,10)/2)-2)/3+(run_pos-(floor(mod(strip,10)/2)-2)/3)*mod(strip,2)"
-  let light_delay "0.34"
-  let out_start "0.05"
-  let out_end "0.55"
-  let flux "0.13+0.060*pow(cos(strip*0.65+2*sec),2)"
-  let white_mix "0"
-  let width_gain "0.65" strand 17
+  let {
+    lx = run_pos+( (floor(mod(strip,10)/2)-2)/3-run_pos)*mod(strip,2);
+    ly = 2*floor(strip/10)-1;
+    lz = (floor(mod(strip,10)/2)-2)/3+(run_pos-(floor(mod(strip,10)/2)-2)/3)*mod(strip,2);
+    light_delay = 0.34;
+    out_start = 0.05;
+    out_end = 0.55;
+    flux = 0.13+0.060*pow(cos(strip*0.65+2*sec),2);
+    white_mix = 0;
+    width_gain = 0.65;
+  }
+  strand 17
   with variable samples 17 burst instanced`,
   },
   {
     id: 'orbit', poster: 59,
     source: `# A phase-based tilted stream with a separate background population.
 pdraw particle emitter gravity_orbit at ~ ~7 ~ sample count 800
-  let sec "t/1000"
-  let ambient "step(565,i)"
-  let loop_q "fract(fract(sin((i+1)*12.9898)*43758.5453)+0.145*sec)"
-  let orbit_angle "fract(sin((i+1)*78.233)*43758.5453)*2*PI+1.48*sec+3*loop_q"
-  let orbit_dist "3.65+2.15*loop_q"
-  let alt "(fract(sin((i+1)*37.7)*43758.5453)+fract(sin((i+1)*19.2)*43758.5453)-1)*2.25"
-  let ring_x "orbit_dist*cos(orbit_angle)*cos(-0.52)-alt*sin(-0.52)"
-  let ring_y "orbit_dist*cos(orbit_angle)*sin(-0.52)+alt*cos(-0.52)"
-  let ring_z "orbit_dist*sin(orbit_angle)"
-  let sky_y "2*fract(sin((i+1)*34.51)*43758.5453)-1"
-  let sky_ang "fract(sin((i+1)*24.2)*43758.5453)*2*PI+sec*0.08"
-  let sky_span "5.1+2.45*fract(sin((i+1)*29.39)*43758.5453)"
-  let sky_flat "sqrt(1-sky_y*sky_y)*sky_span"
-  let show "smoothstep(0.42,1.61,reveal_clock)*(1-smoothstep(0.08,0.76,leave_ticks/30))"
-  let glint "0.35+0.65*pow(sin(fract(sin((i+1)*91.2)*43758.5453)*2*PI+sec*1.18),4)"
-  let flux "show*glint*(ambient*0.18+(1-ambient)*0.48*pow(sin(PI*loop_q),1.35))"
-  let width_gain "(1-ambient)*(0.72+0.60*loop_q)+ambient*(0.53+0.35*fract(sin((i+1)*11.4)*43758.5453))"
-  spawn set pos.x "(1-ambient)*(ring_x*cos(0.54)+ring_z*sin(0.54))+ambient*sky_flat*cos(sky_ang)"
-  spawn set pos.y "(1-ambient)*ring_y+ambient*0.84*sky_y*sky_span"
-  spawn set pos.z "(1-ambient)*(ring_z*cos(0.54)-ring_x*sin(0.54))+ambient*sky_flat*sin(sky_ang)"
-  spawn set r "flux*((1-ambient)*(1-0.73*loop_q)+0.29*ambient)"
-  spawn set g "flux*(0.71+0.11*loop_q)"
-  spawn set b "flux*((1-ambient)*(0.37+0.63*loop_q)+ambient)"
-  spawn set scale "width_gain"
-  move set pos.x "(1-ambient)*(ring_x*cos(0.54)+ring_z*sin(0.54))+ambient*sky_flat*cos(sky_ang)"
-  move set pos.y "(1-ambient)*ring_y+ambient*0.84*sky_y*sky_span"
-  move set pos.z "(1-ambient)*(ring_z*cos(0.54)-ring_x*sin(0.54))+ambient*sky_flat*sin(sky_ang)"
-  move set r "flux*((1-ambient)*(1-0.73*loop_q)+0.29*ambient)"
-  move set g "flux*(0.71+0.11*loop_q)"
-  move set b "flux*((1-ambient)*(0.37+0.63*loop_q)+ambient)"
-  move set scale "width_gain"
-  move set reveal_clock sec
+  let {
+    sec = t/1000;
+    ambient = step(565,i);
+    loop_q = fract(fract(sin((i+1)*12.9898)*43758.5453)+0.145*sec);
+    orbit_angle = fract(sin((i+1)*78.233)*43758.5453)*2*PI+1.48*sec+3*loop_q;
+    orbit_dist = 3.65+2.15*loop_q;
+    alt = (fract(sin((i+1)*37.7)*43758.5453)+fract(sin((i+1)*19.2)*43758.5453)-1)*2.25;
+    ring_x = orbit_dist*cos(orbit_angle)*cos(-0.52)-alt*sin(-0.52);
+    ring_y = orbit_dist*cos(orbit_angle)*sin(-0.52)+alt*cos(-0.52);
+    ring_z = orbit_dist*sin(orbit_angle);
+    sky_y = 2*fract(sin((i+1)*34.51)*43758.5453)-1;
+    sky_ang = fract(sin((i+1)*24.2)*43758.5453)*2*PI+sec*0.08;
+    sky_span = 5.1+2.45*fract(sin((i+1)*29.39)*43758.5453);
+    sky_flat = sqrt(1-sky_y*sky_y)*sky_span;
+    show = smoothstep(0.42,1.61,reveal_clock)*(1-smoothstep(0.08,0.76,leave_ticks/30));
+    glint = 0.35+0.65*pow(sin(fract(sin((i+1)*91.2)*43758.5453)*2*PI+sec*1.18),4);
+    flux = show*glint*(ambient*0.18+(1-ambient)*0.48*pow(sin(PI*loop_q),1.35));
+    width_gain = (1-ambient)*(0.72+0.60*loop_q)+ambient*(0.53+0.35*fract(sin((i+1)*11.4)*43758.5453));
+  }
+  both {
+    pos.x = (1-ambient)*(ring_x*cos(0.54)+ring_z*sin(0.54))+ambient*sky_flat*cos(sky_ang);
+    pos.y = (1-ambient)*ring_y+ambient*0.84*sky_y*sky_span;
+    pos.z = (1-ambient)*(ring_z*cos(0.54)-ring_x*sin(0.54))+ambient*sky_flat*sin(sky_ang);
+    color.r = flux*((1-ambient)*(1-0.73*loop_q)+0.29*ambient);
+    color.g = flux*(0.71+0.11*loop_q);
+    color.b = flux*((1-ambient)*(0.37+0.63*loop_q)+ambient);
+    scale = width_gain;
+  }
+  move { reveal_clock = sec }
   look texture particledrawing:builtin/keyframe_glow size 0.206 glow additive
   life 126 rate 800
   with variable leave_ticks 0
