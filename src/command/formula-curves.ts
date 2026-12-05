@@ -20,7 +20,7 @@ export function formulaParameters(formula: FormulaInspection, time: number, memb
     i: { name: 'i', value: 0, min: 0, integer: true }, n: { name: 'n', value: count, min: 1, integer: true },
     age: { name: 'age', value: 0, min: 0, integer: true },
   }
-  const inputs = formulaInputs(formula.source, formula.assigned).filter(name =>
+  const inputs = formulaInputs(formula.expandedSource ?? formula.source, formula.assigned).filter(name =>
     !Object.hasOwn(baseline, name) || typeof baseline[name] === 'number')
   const axes = [...order.filter(name => inputs.includes(name)), ...inputs.filter(name => !order.includes(name))]
   if (!axes.length) axes.push('u')
@@ -36,6 +36,7 @@ export function sampleFormula(formula: FormulaInspection, axis: string, start: n
   fixed: Readonly<Record<string, number>>, count = 161): CurveSamples {
   const x = Array.from({ length: count }, (_, i) => start + (end - start) * i / Math.max(1, count - 1))
   const series = new Map<string, CurveSeries>()
+  const output = formula.assigned ? '' : /^\s*color\s*\(/.test(formula.expandedSource ?? formula.source) ? 'color' : 'value'
   let failures = 0
   for (const [index, at] of x.entries()) {
     const n = Math.max(1, Math.round(axis === 'n' ? at : fixed.n ?? 1))
@@ -54,7 +55,7 @@ export function sampleFormula(formula: FormulaInspection, axis: string, start: n
         line.values[index] = value
         valid = true
       }
-      flatten(result, formula.assigned ? '' : /^\s*color\s*\(/.test(formula.source) ? 'color' : 'value', collect)
+      flatten(result, output, collect)
       if (!valid) failures++
     } catch { failures++ }
   }

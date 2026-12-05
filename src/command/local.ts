@@ -1,10 +1,10 @@
 import { readActions, readFigures, type Action, type Figure, type ProgramTemplate } from './draw.ts'
 import { readFormula, type Formula } from './formula.ts'
 import { readMorph, readPointTarget, type MorphOptions, type PointTarget } from './morph.ts'
-import type { CommandInput, Vec3 } from './input.ts'
+import { CommandInput, type Vec3 } from './input.ts'
 import { readField, type FieldOp } from './fields.ts'
 import { readRuntime, type Runtime } from './runtime.ts'
-import { readParticleOperation, type ParticleOperation } from './emitter.ts'
+import { parseEmitter, readParticleOperation, type ParticleOperation } from './emitter.ts'
 
 export type Axis = 'x' | 'y' | 'z'
 type Transform = { kind: 'translate'; vector: Vec3 } | { kind: 'scale'; scale: number }
@@ -59,7 +59,7 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
     case 'pointset': command = { kind: verb, ...readPointSet(input, warnings) }; break
     case 'group': command = { kind: verb, ...readGroup(input, warnings) }; break
     case 'program': command = { kind: verb, ...readProgram(input) }; break
-    case 'template': command = readTemplate(input); break
+    case 'template': command = readTemplate(input, warnings); break
     case 'field': command = { kind: verb, ...readField(input) }; break
     case 'use': {
       const template = input.name('template')
@@ -223,7 +223,7 @@ function readProgram(input: CommandInput): ProgramOp {
   return { op, name, template: { parameters, body } }
 }
 
-function readTemplate(input: CommandInput): LocalCommand {
+function readTemplate(input: CommandInput, warnings: Set<string>): LocalCommand {
   if (input.take('list')) return { kind: 'template', op: 'list' }
   if (input.take('inspect')) return { kind: 'template', op: 'inspect', name: input.name('template') }
   if (input.take('delete')) return { kind: 'template', op: 'delete', name: pattern(input) }
@@ -233,8 +233,18 @@ function readTemplate(input: CommandInput): LocalCommand {
     return { kind: 'template', op: 'define', name, emitter: input.name('emitter'), template: { parameters: {}, body: '' } }
   }
   const parameters = readParams(input, 'param')
-  const body = input.source.slice(input.skip()).replace(/\s*dryrun\s*$/, '')
-  input.cursor = input.source.length - (/\bdryrun\s*$/.exec(input.source)?.[0].length ?? 0)
+  const from = input.skip()
+  const body = input.source.slice(from).replace(/(?:^|\s+)dryrun\s*$/, '')
+  const end = from + body.length
+  const declaration = new CommandInput(input.source.slice(0, end), parameters)
+  declaration.cursor = from
+  try {
+    parseEmitter(declaration, warnings, undefined, name)
+  } finally {
+    input.spans.push(...declaration.spans)
+    input.formulas.push(...declaration.formulas)
+  }
+  input.cursor = end
   return { kind: 'template', op: 'define', name, template: { parameters, body } }
 }
 

@@ -135,7 +135,7 @@ export class CommandInput {
       }
     }
     if (kind) this.mark(from, this.cursor, quoted && kind === 'value' ? 'string' : kind)
-    return { value: substitute(value, this.substitutions), from, to: this.cursor, offsets }
+    return { value: substitute(value, this.substitutions), rawValue: value, from, to: this.cursor, offsets }
   }
 
   value(label: string, kind: SyntaxKind = 'value') {

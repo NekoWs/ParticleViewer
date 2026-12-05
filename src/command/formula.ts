@@ -6,7 +6,7 @@ export type Variables = Record<string, Value>
 export interface Formula { (variables: Variables): Value; offset?: number }
 export type FormulaInspection = {
   from: number; to: number; source: string; label: string
-  evaluate?: Formula; assigned?: string[]
+  evaluate?: Formula; assigned?: string[]; expandedSource?: string
 }
 type NumericOperation = (a: number, b: number) => number | boolean
 export type FormulaToken = { text: string; from: number; to: number }
@@ -95,7 +95,7 @@ export function formulaTokens(source: string): FormulaToken[] {
   return [...source.matchAll(pattern)].map(match => ({ text: match[0], from: match.index, to: match.index + match[0].length }))
 }
 
-export function colorFormula(input: CommandInput, argument: ReturnType<CommandInput['read']>, tokens: FormulaToken[]) {
+export function colorFormula(input: CommandInput, argument: Pick<ReturnType<CommandInput['read']>, 'offsets' | 'value' | 'from' | 'to'>, tokens: FormulaToken[]) {
   const { offsets, value, from, to } = argument
   let last = from
   for (const token of tokens) {
@@ -118,8 +118,11 @@ export function readFormulaText(input: CommandInput, label = 'arg.formula') {
   input.suggest([...Object.keys(functions), ...Object.keys(constants)], 'formula')
   const argument = input.read(label, null)
   const tokens = formulaTokens(argument.value)
-  colorFormula(input, argument, tokens)
-  const inspection: FormulaInspection = { from: argument.from, to: argument.to, source: argument.value, label }
+  const { value, rawValue, from, to } = argument
+  const substituted = rawValue !== value
+  colorFormula(input, { ...argument, value: rawValue }, substituted ? formulaTokens(rawValue) : tokens)
+  const inspection: FormulaInspection = { from, to, source: rawValue, label }
+  if (substituted) inspection.expandedSource = value
   input.formulas.push(inspection)
   if (!argument.value.trim() || argument.value.length > 2048) input.fail('issue.formulaLength', {}, argument.from)
   return { ...argument, tokens, inspection }

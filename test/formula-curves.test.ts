@@ -26,6 +26,25 @@ test('formula positions resolve in multi-command input and non-finite samples re
   assert.equal(formulaAt(source, source.indexOf('count')), undefined)
 })
 
+test('emitter template bodies highlight the source and keep parameter references in formula edits', () => {
+  const source = '/pdraw draw dot\n/pdraw particle template wave param angle "t/100"\n' +
+    '  let height "sin({angle})+1"\n  spawn set y "height" dryrun'
+  const parsed = parseCommand(source)
+  assert.equal(parsed.issue, undefined)
+  for (const [token, kind] of [['let', 'keyword'], ['sin', 'function'], ['{angle}', 'variable'], ['+', 'operator'], ['1', 'number']]) {
+    const from = source.indexOf(token, source.indexOf('let '))
+    assert.ok(parsed.spans.some(span => span.from === from && span.to === from + token.length && span.kind === kind), token)
+  }
+  const formula = formulaAt(source, source.indexOf('sin'))!
+  assert.equal(formula.source, 'sin({angle})+1')
+  assert.deepEqual(formulaParameters(formula, 0, 1).axes, ['t'])
+  assert.equal(formula.evaluate?.({ t: 0 }), 1)
+  const draft = compileFormulaDraft(source, formula, 'cos({angle})+2')
+  assert.equal(draft.formula?.source, 'cos({angle})+2')
+  assert.equal(draft.formula?.evaluate?.({ t: 0 }), 3)
+  assert.equal(compileFormulaDraft(source, formula, 'sin(').issue?.key, 'issue.formula')
+})
+
 test('formula edits preview in their command context and replace only the targeted argument', () => {
   const source = '/pdraw draw dot\n/pdraw draw circle then expression local 4 pos=vec3(i,0,0)\n/pdraw draw dot'
   const original = formulaAt(source, source.indexOf('vec3'))!
