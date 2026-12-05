@@ -17,9 +17,9 @@ function preview(source: string) {
 }
 
 test('the showcase components are localized and independently previewable', () => {
-  assert.equal(examples.length, 37)
+  assert.equal(examples.length, 30)
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length)
-  assert.deepEqual(exampleGroups.map(group => group.id), ['armillary', 'supernova', 'gravity', 'prism', 'molten'])
+  assert.deepEqual(exampleGroups.map(group => group.id), ['armillary', 'supernova', 'gravity', 'prism'])
   const locales = ['en', 'zh-CN'].map(tag =>
     JSON.parse(readFileSync(new URL('../src/i18n/' + tag + '.json', import.meta.url), 'utf8')) as Record<string, string>)
 
