@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-Particle Viewer 是面向 Minecraft ParticleDrawing 命令的浏览器 3D 预览器，支持实时编辑、交互播放、嵌入场景，以及通过命令行导出 PNG、MP4 和胶片条。
+Particle Viewer 是面向 Minecraft ParticleDrawing 命令的浏览器 3D 预览器，支持实时编辑、交互播放、嵌入场景，以及导出 MP4 和带时间标记的胶片条。
 
 [在线预览](https://nekows.github.io/ParticleViewer/) · [ParticleDrawing 模组](https://github.com/NekoWs/ParticleDrawing) · [命令参考](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
 
@@ -14,7 +14,13 @@ Particle Viewer 是面向 Minecraft ParticleDrawing 命令的浏览器 3D 预览
 - 在 3D 场景中旋转、平移和缩放视角。使用时间轴播放、拖动进度，或按帧和按秒跳转。
 - 吸附和调整编辑器的大小，或将 3D 场景浮动显示。可浏览动画粒子贴图并导入本地资源包。
 - 手机和平板上可单指拖动旋转视角，双指捏合缩放。点按命令里的公式或颜色，再点编辑器工具栏的检查按钮即可打开对应工具。
-- 把当前命令分享为链接或 iframe，或用命令行导出静态图、视频和带时间标记的胶片条。
+- 把当前命令分享为链接或 iframe。在预览工具栏下载 MP4 或带时间标记的 PNG 胶片条，也可以用命令行导出静态图、视频和胶片条。
+
+### 网页端下载
+
+点击预览工具栏的「下载播放效果」。起止时间默认覆盖整段时间轴，两种格式都会沿用当前视角和网格设置。胶片条包含 8 张等距采样的画面，MP4 以 30 fps 导出，单段最长 60 秒。网页端导出 MP4 需要 HTTPS 或 localhost 等安全上下文，以及支持 WebCodecs H.264 编码的浏览器。
+
+MP4 由 [Mediabunny](https://github.com/Vanilagy/mediabunny) 生成，其源代码采用 MPL-2.0 许可证。
 
 ## 快速开始
 

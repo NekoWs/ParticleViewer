@@ -3,9 +3,9 @@ import { pointAssets } from '../src/assets/point-assets.ts'
 import { CommandIssue } from '../src/command/input.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
+import { filmstripCanvas, sceneCanvas } from '../src/preview/export-canvas.ts'
 import { TICKS_PER_SECOND, type Preview } from '../src/preview/model.ts'
 import { Viewport } from '../src/preview/viewport.ts'
-import { timecode } from '../src/ui/timeline.ts'
 import { diagnosticText } from '../src/i18n/diagnostics.ts'
 import { setLanguage } from '../src/i18n/locale.ts'
 
@@ -25,8 +25,7 @@ const files = document.querySelector<HTMLInputElement>('#render-assets')!
 const assets = new ParticleAssets(() => {})
 let notifyPoint: (() => void) | undefined
 const resolvePoints = pointAssets(assets, () => notifyPoint?.())
-const previewCanvas = document.createElement('canvas')
-const canvas = previewCanvas.getContext('2d', { alpha: false })!
+let output: ReturnType<typeof sceneCanvas>
 let viewport: Viewport
 let model: Preview
 let sourceCanvas: HTMLCanvasElement
@@ -56,8 +55,7 @@ async function prepare(source: string, grid: boolean) {
   viewport.setGrid(grid)
   viewport.setPreview(model, true)
   sourceCanvas = host.querySelector('canvas')!
-  previewCanvas.width = sourceCanvas.width
-  previewCanvas.height = sourceCanvas.height
+  output = sceneCanvas(sourceCanvas.width, sourceCanvas.height)
   return { seconds: model.duration / TICKS_PER_SECOND }
 }
 
@@ -66,46 +64,17 @@ function frameAt(seconds: number) {
   try { viewport.setFrame(model.frame(tick)) }
   catch (error) { throw error instanceof CommandIssue ? explain(error) : error }
   viewport.render(0)
-  const { width, height } = previewCanvas
-  canvas.save()
-  canvas.scale(width, height)
-  const background = canvas.createRadialGradient(.52, .46, 0, .52, .46, .73)
-  background.addColorStop(0, '#232337')
-  background.addColorStop(.58, '#191d2b')
-  background.addColorStop(1, '#0f121a')
-  canvas.fillStyle = background
-  canvas.fillRect(0, 0, 1, 1)
-  canvas.restore()
-  canvas.drawImage(sourceCanvas, 0, 0)
-  return previewCanvas
+  output.draw(sourceCanvas)
+  return output.canvas
 }
 
 function filmstrip(times: number[], columns: number) {
-  const width = Math.min(320, previewCanvas.width)
-  const height = Math.round(previewCanvas.height * width / previewCanvas.width)
-  const pad = 12, gap = 8, offset = 23, rowHeight = height + 56
-  const strip = document.createElement('canvas')
-  strip.width = 2 * pad + columns * width + (columns - 1) * gap
-  strip.height = rowHeight * Math.ceil(times.length / columns)
-  const context = strip.getContext('2d', { alpha: false })!
-  context.fillStyle = '#0d0f15'
-  context.fillRect(0, 0, strip.width, strip.height)
-  context.font = '12px monospace'
+  const strip = filmstripCanvas(output.canvas, times.length, columns)
   for (const [index, time] of times.entries()) {
-    const left = pad + index % columns * (width + gap)
-    const top = rowHeight * Math.floor(index / columns)
-    context.fillStyle = '#20232e'
-    context.fillRect(left - 4, top + 4, width + 8, rowHeight - 8)
-    context.drawImage(frameAt(time), left, top + offset, width, height)
-    context.fillStyle = '#0d0f15'
-    for (let dx = 5; dx + 11 <= width; dx += 21) {
-      context.fillRect(left + dx, top + 9, 11, 6)
-      context.fillRect(left + dx, top + rowHeight - 14, 11, 6)
-    }
-    context.fillStyle = '#dce0ec'
-    context.fillText(timecode(time * TICKS_PER_SECOND), left + 4, top + offset + height + 13)
+    frameAt(time)
+    strip.add(index, time)
   }
-  return strip.toDataURL('image/png')
+  return strip.canvas.toDataURL('image/png')
 }
 
 window.particleRender = {

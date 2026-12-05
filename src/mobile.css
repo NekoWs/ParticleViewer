@@ -29,9 +29,9 @@
 }
 #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-info { top: 63px; left: 11px; }
 
-@container (max-width: 310px) {
+@container (max-width: 350px) {
   #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions {
-    --scene-action-size: clamp(24px, calc((100cqw - 74px) / 5), 44px);
+    --scene-action-size: clamp(24px, calc((100cqw - 74px) / 6), 44px);
     gap: 0;
   }
   #app[data-compact-controls=true] .preview-panel:not(:fullscreen, [data-expanded]) .viewport-actions .icon-button {
@@ -215,7 +215,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .editor-heading .touch-inspect { display: inline-flex; }
   .workspace { --split-gap: 16px; }
   .dock-choices button, .example-tabs button, .language-option,
-  .share-actions button, .color-footer button, .color-modes button, .lesson-playback button,
+  .share-actions button, .export-actions button, .color-footer button, .color-modes button, .lesson-playback button,
   .texture-choice, .texture-transport .icon-button, .formula-axes button { min-height: 44px; }
   .lesson-panel #lesson-close { width: 36px; height: 36px; }
   .lesson-panel summary { min-height: 44px; padding-top: 13px; }
@@ -230,7 +230,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .floating-resize[data-resize=n], .floating-resize[data-resize=s] { height: 10px; }
   .floating-resize[data-resize=e], .floating-resize[data-resize=w] { width: 10px; }
   .floating-resize:is([data-resize=nw], [data-resize=ne], [data-resize=se], [data-resize=sw]) { width: 18px; height: 18px; }
-  :is(.cm-editor, .formula-code, .formula-inputs input, .color-fields input, .texture-tools input[type=search], .share-value) { font-size: 16px; }
+  :is(.cm-editor, .formula-code, .formula-inputs input, .color-fields input, .texture-tools input[type=search], .export-range input, .share-value) { font-size: 16px; }
   .cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] > li[role=option] { min-height: 44px; }
   .cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] { max-height: min(240px, calc(var(--visual-height, 100dvh) * .42)); }
   .color-plane { min-height: 100px; }

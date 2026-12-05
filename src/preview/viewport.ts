@@ -209,17 +209,51 @@ export class Viewport {
       this.dirty = true
     }
     if (!this.dirty) return
-    this.grid.material.uniforms.focus.value.set(this.controls.target.x, this.controls.target.z)
-    this.camera.updateMatrixWorld()
-    this.sprites.write(this.frame.points, this.camera)
-    this.strands.write(this.frame.segments, this.frame.trails ?? [], this.camera.position)
     this.updateAxis()
+    this.drawFrame(this.frame, this.camera, this.controls.target)
+    this.dirty = false
+  }
+
+  captureView() {
+    const canvas = this.renderer.domElement
+    const camera = this.camera.clone()
+    const target = this.controls.target.clone()
+    const gridEnabled = this.gridEnabled
+    const gridPosition = this.grid.position.clone()
+    return {
+      width: canvas.width, height: canvas.height,
+      draw: (frame: Frame, copy: (source: HTMLCanvasElement) => void) => {
+        const visible = this.grid.visible
+        const opacity = this.grid.material.uniforms.opacity
+        const position = this.grid.position.clone()
+        this.grid.visible = gridEnabled
+        opacity.value = 1
+        this.grid.position.copy(gridPosition)
+        try {
+          this.drawFrame(frame, camera, target)
+          copy(canvas)
+        } finally {
+          // Restore the live frame before the browser can paint the export frame.
+          this.grid.visible = visible
+          opacity.value = this.gridOpacity
+          this.grid.position.copy(position)
+          this.drawFrame(this.frame, this.camera, this.controls.target)
+        }
+      },
+    }
+  }
+
+  private drawFrame(frame: Frame, camera: THREE.PerspectiveCamera, target: THREE.Vector3) {
+    this.grid.material.uniforms.focus.value.set(target.x, target.z)
+    camera.updateMatrixWorld()
+    this.sprites.write(frame.points, camera)
+    this.strands.write(frame.segments, frame.trails ?? [], camera.position)
     const grid = this.grid.visible
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
     const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission
     if (compositeTransparency) {
       this.grid.visible = false
-      this.transparency.collect(this.scene, this.camera, pass => {
+      this.transparency.collect(this.scene, camera, pass => {
         this.sprites.orderIndependentPass(pass)
         this.strands.draw(pass)
       })
@@ -230,7 +264,7 @@ export class Viewport {
       this.grid.visible = false
       this.sprites.emissionPass(true)
       this.strands.draw('emission')
-      this.bloom.collect(this.scene, this.camera)
+      this.bloom.collect(this.scene, camera)
       this.sprites.emissionPass(false)
       this.strands.draw('normal')
     }
@@ -239,21 +273,20 @@ export class Viewport {
       this.strands.draw('hidden')
     }
     this.grid.visible = grid
-    this.renderer.render(this.scene, this.camera)
+    this.renderer.render(this.scene, camera)
     if (compositeTransparency) {
       this.transparency.composite()
       this.grid.visible = false
       this.sprites.orderIndependentPass()
       this.strands.draw('through')
       this.renderer.autoClear = false
-      this.renderer.render(this.scene, this.camera)
+      this.renderer.render(this.scene, camera)
       this.renderer.autoClear = true
       this.sprites.visibility(true)
       this.strands.draw('normal')
       this.grid.visible = grid
     }
     if (compositeEmission) this.bloom.composite()
-    this.dirty = false
   }
 
   private updateAxis() {

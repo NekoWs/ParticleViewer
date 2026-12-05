@@ -444,19 +444,25 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .color-footer .color-apply { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
 .color-footer button:disabled { opacity: .5; cursor: default; }
 
-.share-dialog { width: min(400px, calc(100vw - 24px)); color: var(--text); padding: 0; }
-.share-dialog::backdrop { background: #07080bbc; }
-.share-body { display: grid; gap: 13px; padding: 14px; }
+:is(.share-dialog, .export-dialog) { width: min(400px, calc(100vw - 24px)); color: var(--text); padding: 0; }
+:is(.share-dialog, .export-dialog)::backdrop { background: #07080bbc; }
+:is(.share-body, .export-body) { display: grid; gap: 13px; padding: 14px; }
 .share-option { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: .86rem; cursor: pointer; }
 .share-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.share-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
-.share-actions button { min-height: 35px; gap: 7px; padding: 4px 10px; border: 1px solid var(--edge-light); border-radius: 6px; background: var(--surface-raised); cursor: pointer; font-size: .81rem; }
-.share-actions button:hover { background: #30343f; }
-.share-actions #share-link { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
-.share-actions #share-link:hover { background: #e8ffa5; }
-.share-actions svg { width: 15px; height: 15px; }
+:is(.share-actions, .export-actions) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+:is(.share-actions, .export-actions) button { min-height: 35px; gap: 7px; padding: 4px 10px; border: 1px solid var(--edge-light); border-radius: 6px; background: var(--surface-raised); cursor: pointer; font-size: .81rem; }
+:is(.share-actions, .export-actions) button:hover { background: #30343f; }
+:is(#share-link, #export-mp4) { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
+:is(#share-link, #export-mp4):hover { background: #e8ffa5; }
+:is(.share-actions, .export-actions) svg { width: 15px; height: 15px; }
 .share-value { width: 100%; resize: vertical; padding: 8px; background: #13151d; color: var(--text); border: 1px solid var(--edge-light); border-radius: 6px; font: .78rem var(--mono); }
-.share-status { margin: 0; color: var(--muted); font-size: .8rem; }
+:is(.share-status, .export-status) { margin: 0; color: var(--muted); font-size: .8rem; }
+
+.export-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.export-range label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
+.export-range input { width: 100%; min-height: 35px; padding: 5px 8px; border: 1px solid var(--edge-light); border-radius: 6px; background: #13151d; color: var(--text); font-family: var(--mono); }
+#export-progress { width: 100%; accent-color: var(--accent); }
+.export-actions button:disabled { opacity: .5; cursor: default; }
 
 .formula-dialog { color: var(--text); width: min(760px, calc(100vw - 24px)); max-height: min(880px, calc(100dvh - 28px)); padding: 0; }
 .formula-dialog[open] { display: flex; flex-direction: column; }

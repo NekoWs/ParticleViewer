@@ -1,6 +1,6 @@
 import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
-  Crosshair, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
+  Crosshair, Download, Film, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, Ellipsis, createElement,
 } from 'lucide'
@@ -16,7 +16,7 @@ const icons = {
   texture: Image, folder: FolderOpen, close: X,
   dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
-  chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette, link: Link2, more: Ellipsis,
+  chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette, link: Link2, more: Ellipsis, download: Download, film: Film,
 }
 type IconName = keyof typeof icons
 
@@ -130,6 +130,7 @@ export function mountLayout(root: HTMLElement) {
             <span class="toolbar-divider"></span>
             ${button('float-preview', 'float', 'dock.floatPreview', 'icon-button', ' aria-pressed="false"')}
             ${button('share-preview', 'link', 'share.title', 'icon-button', ' aria-haspopup="dialog"')}
+            ${button('export-preview', 'download', 'export.title', 'icon-button', ' aria-haspopup="dialog" aria-controls="export-dialog" disabled')}
           </div>
           <div class="viewport-info">
             <div class="view-mode"><span class="camera-dot"></span><span data-i18n="viewport.perspective"></span></div>
@@ -159,6 +160,25 @@ export function mountLayout(root: HTMLElement) {
             ${button('fullscreen', 'maximize', 'viewport.fullscreen')}
           </div>
         </div>
+        <dialog class="panel export-dialog" id="export-dialog" aria-labelledby="export-title">
+          <div class="panel-heading">
+            <div class="heading-label"><i data-icon="download"></i><h2 id="export-title" data-i18n="export.title"></h2></div>
+            ${button('export-close', 'close', 'export.close')}
+          </div>
+          <div class="export-body">
+            <div class="export-range">
+              <label><span data-i18n="export.start"></span><input id="export-start" type="number" min="0" step="any"></label>
+              <label><span data-i18n="export.end"></span><input id="export-end" type="number" min="0" step="any"></label>
+            </div>
+            <progress id="export-progress" max="1" data-label="export.progress" hidden></progress>
+            <p id="export-status" class="export-status" role="status" hidden></p>
+            <div class="export-actions">
+              <button type="button" id="export-cancel" data-i18n="export.cancel" hidden></button>
+              <button type="button" id="export-png"><i data-icon="texture"></i><span data-i18n="export.png"></span></button>
+              <button type="button" id="export-mp4" autofocus><i data-icon="film"></i><span data-i18n="export.mp4"></span></button>
+            </div>
+          </div>
+        </dialog>
         ${resizeEdges.map(edge => `<div class="floating-resize" data-resize="${edge}" aria-hidden="true"></div>`).join('')}
       </section>
       <div class="dock-guide" id="dock-guide" aria-hidden="true">

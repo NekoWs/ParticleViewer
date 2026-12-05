@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing commands. It supports live editing, interactive playback, embeddable scenes, and command-line export to PNG, MP4, and filmstrips.
+Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing commands. It supports live editing, interactive playback, embeddable scenes, and export to MP4 and timestamped filmstrips.
 
 [Live preview](https://nekows.github.io/ParticleViewer/) · [ParticleDrawing mod](https://github.com/NekoWs/ParticleDrawing) · [Command reference](https://github.com/NekoWs/ParticleDrawing/blob/master/doc/command-v2-design.md)
 
@@ -14,7 +14,13 @@ Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing co
 - Orbit, pan, and zoom in the 3D viewport. Play, scrub, or step through the simulation by frame or second.
 - Dock and resize the editor or float the 3D scene. Browse animated particle textures and import local resource packs.
 - On phones and tablets, drag with one finger to orbit and pinch with two fingers to zoom. Tap a formula or color in the editor, then tap the inspection button in its toolbar.
-- Share the current command as a link or iframe and export stills, videos, or timestamped filmstrips from the CLI.
+- Share the current command as a link or iframe. Download the playback as an MP4 or a timestamped PNG filmstrip from the preview toolbar, or use the CLI to export stills, videos, and filmstrips.
+
+### Browser downloads
+
+Open **Download playback** in the preview toolbar. The start and end times default to the full timeline. Both formats use the current camera and grid setting. The filmstrip contains eight evenly spaced frames, and MP4 exports run at 30 fps for up to 60 seconds per clip. Browser MP4 export requires a secure context such as HTTPS or localhost and a browser that supports H.264 encoding through WebCodecs.
+
+MP4 files are produced with [Mediabunny](https://github.com/Vanilagy/mediabunny), whose source is available under the MPL-2.0 license.
 
 ## Quick start
 

@@ -23,6 +23,7 @@ import { Timeline, timecode } from './ui/timeline.ts'
 import { previewLocation } from './ui/preview-location.ts'
 import { playerControls } from './ui/player-controls.ts'
 import { sharePreview } from './ui/share-preview.ts'
+import { exportPreview } from './ui/export-preview.ts'
 import { textureLibrary } from './ui/textures.ts'
 import { dockWorkspace } from './ui/workspace.ts'
 import { formulaInspector } from './ui/formula-inspector.ts'
@@ -48,6 +49,7 @@ const diagnostic = get('diagnostic-content')
 const playButton = get<HTMLButtonElement>('play')
 const gridButton = get<HTMLButtonElement>('grid')
 const shareButton = get<HTMLButtonElement>('share-preview')
+const exportButton = get<HTMLButtonElement>('export-preview')
 const player = new Timeline()
 const jumps = [
   { button: get<HTMLButtonElement>('previous-second'), by: -TICKS_PER_SECOND },
@@ -113,6 +115,8 @@ const editor = makeEditor(get('editor'), initialCommand, source => { pendingSour
   })
 const loadPoints = pointAssets(assets, () => { pendingSource = editor.source })
 sharePreview(shareButton, get('share-dialog'), () => editor.source)
+const exportScene = () => viewport && preview?.duration && !issue && pendingSource === undefined ? { preview, viewport } : undefined
+exportPreview(exportButton, get('export-dialog'), exportScene, () => assets.prepareActive())
 if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
 const library = textureLibrary(assets, () => { pendingSource = editor.source }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
@@ -186,6 +190,7 @@ function refreshReadouts() {
   get<HTMLButtonElement>('copy').disabled = !editor.source
   get<HTMLButtonElement>('clear').disabled = !editor.source
   shareButton.disabled = !editor.source.trim()
+  exportButton.disabled = !exportScene()
   get('endcode').textContent = timecode(player.duration)
   slider.max = String(Math.max(1, player.duration))
 }
