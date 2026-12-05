@@ -99,6 +99,7 @@ export class Sprites {
   private frame = 0
   private emits = false
   private translucent = false
+  hasThroughBlocks = false
 
   private readonly scene: THREE.Scene
   private readonly assets: ParticleAssets
@@ -116,6 +117,7 @@ export class Sprites {
     this.frame++
     this.emits = false
     this.translucent = false
+    this.hasThroughBlocks = false
     const grouped = new Map<string, { settings: BatchMode; samples: ParticleSample[] }>()
     const matrix = camera.matrixWorldInverse.elements
     for (const point of points) {
@@ -127,21 +129,25 @@ export class Sprites {
       const opaque = !additive && !texture.image.translucent && color[3] >= 1
       const through = Boolean(look.through_blocks)
       this.translucent ||= !through && !additive && !opaque
+      this.hasThroughBlocks ||= through
       const key = [texture.image.texture.id, model.id, Number(additive), Number(opaque), Number(through)].join('/')
       let group = grouped.get(key)
       if (!group) {
         group = { settings: { texture: texture.image.texture, model, additive, opaque, through }, samples: [] }
         grouped.set(key, group)
       }
-      const depth = position[0] * matrix[2] + position[1] * matrix[6] + position[2] * matrix[10] + matrix[14]
+      const depth = !additive && !opaque && (through || !this.transparency.supported)
+        ? position[0] * matrix[2] + position[1] * matrix[6] + position[2] * matrix[10] + matrix[14] : 0
       group.samples.push({ point, texture, depth })
       this.emits ||= (look.emission ?? 0) > 0
     }
     for (const [key, group] of grouped) {
       const { settings, samples } = group
-      if (!settings.additive && !settings.opaque) samples.sort((a, b) => a.depth - b.depth)
+      if (!settings.additive && !settings.opaque && (settings.through || !this.transparency.supported)) {
+        samples.sort((a, b) => a.depth - b.depth)
+      }
       for (let start = 0; start < samples.length; start += this.batchSize) {
-        this.writeBatch(key + '/' + start, settings, samples.slice(start, start + this.batchSize), camera)
+        this.writeBatch(key + '/' + start, settings, samples, start, camera)
       }
     }
     for (const [key, current] of this.batches) {
@@ -153,22 +159,24 @@ export class Sprites {
     }
   }
 
-  private writeBatch(key: string, settings: BatchMode, samples: ParticleSample[], camera: THREE.Camera) {
+  private writeBatch(key: string, settings: BatchMode, samples: ParticleSample[], start: number, camera: THREE.Camera) {
+    const count = Math.min(this.batchSize, samples.length - start)
     let current = this.batches.get(key)
-    if (!current || current.capacity < samples.length) {
+    if (!current || current.capacity < count) {
       if (current) this.dispose(current)
-      current = batch(settings, Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, samples.length)))), this.transparency)
+      current = batch(settings, Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, count)))), this.transparency)
       this.batches.set(key, current)
       this.scene.add(current.object)
     }
     current.object.visible = true
     current.frame = this.frame
-    current.emission = samples.some(({ point }) => (point.look.emission ?? 0) > 0)
-    current.object.position.set(...samples[0].point.position)
-    const base = samples[0].point.position
-    for (let i = 0; i < samples.length; i++) {
-      const { point, texture } = samples[i]
+    current.emission = false
+    const base = samples[start].point.position
+    current.object.position.set(...base)
+    for (let i = 0; i < count; i++) {
+      const { point, texture } = samples[start + i]
       const { look, position, velocity, scale, color } = point
+      current.emission ||= (look.emission ?? 0) > 0
       const dimensions = particleDimensions(point, texture.sizeFactor)
       const billboard = settings.model === plane && look.billboard !== false && point.yaw === undefined && point.pitch === undefined
       const orientation = this.rotation
@@ -191,8 +199,12 @@ export class Sprites {
       current.rotation.setXYZW(i, orientation.x, orientation.y, orientation.z, orientation.w)
       current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, scale)
     }
-    current.geometry.instanceCount = samples.length
-    for (const attribute of current.attributes) attribute.needsUpdate = true
+    current.geometry.instanceCount = count
+    for (const attribute of current.attributes) {
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0, count * attribute.itemSize)
+      attribute.needsUpdate = true
+    }
   }
 
   get hasEmission() { return this.emits }
@@ -208,7 +220,8 @@ export class Sprites {
 
   orderIndependentPass(pass?: TransparencyPass) {
     for (const batch of this.batches.values()) {
-      batch.object.visible = batch.frame === this.frame && Boolean(pass ? !batch.through : batch.through)
+      batch.object.visible = batch.frame === this.frame &&
+        (pass ? !batch.through && (pass !== 'transmittance' || !batch.additive) : batch.through)
       batch.object.material = (pass && batch.oit?.[pass]) || batch.material
     }
   }
@@ -258,7 +271,7 @@ function batch({ texture, model, additive, opaque, through }: BatchMode, capacit
   object.frustumCulled = false
   object.renderOrder = through ? 4 : additive ? 3 : opaque ? 1 : 2
   return { object, geometry, center, dimensions, tint, crop, rotation, effects, attributes, capacity,
-    material, emitter, oit, through, frame: 0, emission: false }
+    material, emitter, oit, additive, through, frame: 0, emission: false }
 }
 
 export function particleMaterials(texture: THREE.Texture, vertexShader: string, additive: boolean, opaque: boolean, through: boolean,

@@ -45,13 +45,15 @@ export class Bloom {
     this.vertical.setSize(this.horizontal.width, this.horizontal.height)
   }
 
-  collect(scene: THREE.Scene, camera: THREE.Camera) {
+  collect(scene: THREE.Scene, camera: THREE.Camera, halfResolution: boolean) {
     const alpha = this.renderer.getClearAlpha()
     this.renderer.getClearColor(this.clearColor)
     this.renderer.setClearColor(0, 0)
-    this.renderer.setRenderTarget(this.source)
+    // The vertical buffer is available as a half-resolution source before the blur.
+    const source = halfResolution ? this.vertical : this.source
+    this.renderer.setRenderTarget(source)
     this.renderer.render(scene, camera)
-    this.draw(this.source, this.horizontal, 2 / this.source.width, 0)
+    this.draw(source, this.horizontal, 2 / this.source.width, 0)
     this.draw(this.horizontal, this.vertical, 0, 1 / this.horizontal.height)
     this.renderer.setRenderTarget(null)
     this.renderer.setClearColor(this.clearColor, alpha)

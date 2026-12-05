@@ -129,6 +129,14 @@ test('emitter interpolation and rewind reproduce the same frame', () => {
   assert.equal(model.frame(model.duration).count, 0)
 })
 
+test('emitter interpolation keeps serials aligned across a removal', () => {
+  const model = preview('/pdraw particle emitter sparks sample count 4 spawn vec3(i,0,0) move vec3(0,1,0) kill "i==1 && age>=2" rate all life 10 burst')
+  assert.deepEqual(model.frame(1.5).points.map(point => point.position), [
+    [0, 1.5, 0], [1, 1, 0], [2, 1.5, 0], [3, 1.5, 0],
+  ])
+  assert.deepEqual(model.frame(2).points.map(point => point.position), [[0, 2, 0], [2, 2, 0], [3, 2, 0]])
+})
+
 test('timeline steps by frame and second and keeps the frame when changing commands', () => {
   const timeline = new Timeline()
   timeline.replace(100, true)

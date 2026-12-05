@@ -31,6 +31,7 @@ export class Strands {
   private frame = 0
   hasEmission = false
   hasTranslucency = false
+  hasThroughBlocks = false
 
   private readonly scene: THREE.Scene
   private readonly assets: ParticleAssets
@@ -49,10 +50,13 @@ export class Strands {
     this.frame++
     this.hasEmission = false
     this.hasTranslucency = false
+    this.hasThroughBlocks = false
 
     const addSegment = (segment: Segment) => {
       const { look, age, life } = segment.from
       if (look.light_only) return
+      if (segment.from.color[3] <= 0 && segment.to.color[3] <= 0 &&
+        (!('edge' in segment) || segment.edge.every(point => point.color[3] <= 0))) return
       const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
       const key = [texture.image.texture.id, Number(Boolean(look.additive)), Number(Boolean(look.through_blocks))].join('/')
       const list = groups.get(key) ?? []
@@ -60,6 +64,7 @@ export class Strands {
       groups.set(key, list)
       this.hasEmission ||= (look.emission ?? 0) > 0
       this.hasTranslucency ||= !look.through_blocks && !look.additive
+      this.hasThroughBlocks ||= Boolean(look.through_blocks)
     }
     for (const segment of segments) addSegment(segment)
     for (const trail of trails) {
@@ -83,8 +88,13 @@ export class Strands {
         batch.frame = this.frame
         batch.emission = chunk.some(({ segment }) => (segment.from.look.emission ?? 0) > 0)
         batch.object.position.copy(vector(chunk[0].segment.from))
-        batch.geometry.setDrawRange(0, writeVertices(chunk, batch, camera))
-        for (const attribute of [batch.position, batch.tint, batch.uv, batch.power]) attribute.needsUpdate = true
+        const vertices = writeVertices(chunk, batch, camera)
+        batch.geometry.setDrawRange(0, vertices)
+        for (const attribute of [batch.position, batch.tint, batch.uv, batch.power]) {
+          attribute.clearUpdateRanges()
+          attribute.addUpdateRange(0, vertices * attribute.itemSize)
+          attribute.needsUpdate = true
+        }
       }
     }
     for (const [key, batch] of this.batches) {
@@ -98,7 +108,8 @@ export class Strands {
   draw(pass: 'normal' | 'emission' | 'through' | 'hidden' | TransparencyPass) {
     for (const batch of this.batches.values()) {
       const material = pass === 'normal' ? batch.material : pass === 'emission' ? (batch.emission ? batch.emitter : undefined)
-        : pass === 'through' ? (batch.through ? batch.material : undefined) : pass === 'hidden' ? undefined : batch.oit?.[pass]
+        : pass === 'through' ? (batch.through ? batch.material : undefined)
+          : pass === 'hidden' || pass === 'transmittance' && batch.additive ? undefined : batch.oit?.[pass]
       batch.object.visible = batch.frame === this.frame && Boolean(material)
       if (material) batch.object.material = material
     }
@@ -124,7 +135,7 @@ function makeBatch({ segment, texture }: Sample, capacity: number, transparency:
   const object = new THREE.Mesh(geometry, shading.material)
   object.frustumCulled = false
   object.renderOrder = through ? 4 : look.additive ? 3 : 2
-  return { ...shading, object, geometry, position, tint, uv, power, capacity, through, frame: 0, emission: false }
+  return { ...shading, object, geometry, position, tint, uv, power, capacity, through, additive: Boolean(look.additive), frame: 0, emission: false }
 }
 
 function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vector3) {

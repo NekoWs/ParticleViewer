@@ -136,12 +136,21 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
     const activeMorph = Array.from(morphs).findLast(([start]) => start <= time)
     const morph = activeMorph?.[1].sample(time - activeMorph[0], timeline.anchor)
     const scope = expression && time >= 0 ? variables(expressionTick) : undefined
+    const local = expression ? Math.max(0, expressionTick - expression.tick) * 50 : 0
+    const a = Math.floor(local / 50) * 50
+    const ratio = (local - a) / 50
+    let previousFigure: Figure | undefined
+    let previousAge = NaN
+    let appearance: ReturnType<typeof appearanceAt>
     return (figure: Figure, point: DrawPoint, member: number) => {
-      const sample = animatePoint(figure, point, tick - point.born)
+      const age = tick - point.born
+      if (figure !== previousFigure || age !== previousAge) {
+        previousFigure = figure
+        previousAge = age
+        appearance = appearanceAt(figure, age)
+      }
+      const sample = animatePoint(figure, point, age, appearance)
       if (expression && scope) {
-        const local = Math.max(0, expressionTick - expression.tick) * 50
-        const a = Math.floor(local / 50) * 50
-        const ratio = (local - a) / 50
         const from = expression.evaluate({ ...scope, i: member, n: count, t: a })
         const result = ratio ? expression.evaluate({ ...scope, i: member, n: count, t: a + 50 }) : from
         sample.position = mixPosition(from.position, result.position, ratio)
@@ -166,16 +175,27 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
   }
 }
 
-function animatePoint(figure: Figure, point: DrawPoint, age: number): Point {
-  const { look, entrance } = figure
-  const entranceMix = entrance ? easeAt(entrance.ease, age / entrance.ticks) : 1
+function appearanceAt({ look, entrance }: Figure, age: number) {
+  const entry = entrance ? easeAt(entrance.ease, age / entrance.ticks) : 1
+  return {
+    red: curveAt(look.red_curve, age), green: curveAt(look.green_curve, age),
+    blue: curveAt(look.blue_curve, age), alpha: curveAt(look.alpha_curve, age),
+    size: curveAt(look.size_curve, age), fade: entrance?.mode !== 'grow' ? entry : 1,
+    grow: entrance?.mode !== 'fade' ? entry : 1,
+  }
+}
+
+function animatePoint(figure: Figure, point: DrawPoint, age: number, appearance = appearanceAt(figure, age)): Point {
+  const { look } = figure
   const color: RGBA = [
-    clamp01(point.color[0] * curveAt(look.red_curve, age)), clamp01(point.color[1] * curveAt(look.green_curve, age)),
-    clamp01(point.color[2] * curveAt(look.blue_curve, age)),
-    clamp01(point.color[3] * curveAt(look.alpha_curve, age)) * (entrance?.mode !== 'grow' ? entranceMix : 1),
+    clamp01(point.color[0] * appearance.red), clamp01(point.color[1] * appearance.green),
+    clamp01(point.color[2] * appearance.blue), clamp01(point.color[3] * appearance.alpha) * appearance.fade,
   ]
   const taper = figure.taper && figure.shape !== 'beam' ? .25 + .75 * point.u : 1
-  const scale = taper * (look.size ? 1 : look.scale ?? 1) * curveAt(look.size_curve, age) * (entrance?.mode !== 'fade' ? entranceMix : 1)
+  const scale = taper * (look.size ? 1 : look.scale ?? 1) * appearance.size * appearance.grow
+  if (!figure.velocity && !figure.force) {
+    return { position: point.pos, color, look, scale, velocity: zero, age, life: figure.life }
+  }
   const active = figure.forceTicks < 0 ? age : Math.min(age, figure.forceTicks)
   const velocity = add(figure.velocity ?? zero, multiply(figure.force ?? zero, active))
   const position = add(point.pos, add(multiply(figure.velocity ?? zero, age),
@@ -205,14 +225,16 @@ function prepareVariables(actions: Action[]) {
   }
 }
 
-function rotate(point: Vec3, pivot: Vec3, direction: Vec3, angle: number): Vec3 {
+function rotation(pivot: Vec3, direction: Vec3, angle: number): (point: Vec3) => Vec3 {
   const [x, y, z] = multiply(direction, 1 / Math.hypot(...direction))
-  const [a, b, c] = subtract(point, pivot)
-  const dot = (a * x + b * y + c * z) * (1 - Math.cos(angle))
   const cos = Math.cos(angle)
   const sin = Math.sin(angle)
-  return add(pivot, [a * cos + (y * c - z * b) * sin + x * dot,
-    b * cos + (z * a - x * c) * sin + y * dot, c * cos + (x * b - y * a) * sin + z * dot])
+  return point => {
+    const [a, b, c] = subtract(point, pivot)
+    const dot = (a * x + b * y + c * z) * (1 - cos)
+    return add(pivot, [a * cos + (y * c - z * b) * sin + x * dot,
+      b * cos + (z * a - x * c) * sin + y * dot, c * cos + (x * b - y * a) * sin + z * dot])
+  }
 }
 
 function groupTimeline(actions: Action[], tick: number, initial: Vec3) {
@@ -254,12 +276,12 @@ function groupTimeline(actions: Action[], tick: number, initial: Vec3) {
         break
       }
       case 'move_offset': drift += action.ratio * t; break
-      case 'rotate': transforms.push(point => rotate(point, center, action.axis, action.angle * t)); break
+      case 'rotate': transforms.push(rotation(center, action.axis, action.angle * t)); break
       case 'spin':
       case 'pulse': {
         const stop = actions.slice(i + 1).find(next => next.type === 'stop_continuous')
         const age = Math.max(0, Math.min(elapsed, (stop?.tick ?? Infinity) - action.tick))
-        if (action.type === 'spin') transforms.push(point => rotate(point, center, action.axis, action.angle * age))
+        if (action.type === 'spin') transforms.push(rotation(center, action.axis, action.angle * age))
         else if (!(stop && tick >= stop.tick) && (action.cycles < 0 || age < action.period * 2 * action.cycles)) {
           const wave = 1 - Math.abs((age / action.period % 2) - 1)
           pulse = mix(1, action.peak, wave)

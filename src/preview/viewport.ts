@@ -212,7 +212,7 @@ export class Viewport {
     }
     if (!this.dirty) return
     this.updateAxis()
-    this.drawFrame(this.frame, this.camera, this.controls.target)
+    this.drawFrame(this.frame, this.camera, this.controls.target, this.touch.matches)
     this.dirty = false
   }
 
@@ -239,13 +239,13 @@ export class Viewport {
           this.grid.visible = visible
           opacity.value = this.gridOpacity
           this.grid.position.copy(position)
-          this.drawFrame(this.frame, this.camera, this.controls.target)
+          this.drawFrame(this.frame, this.camera, this.controls.target, this.touch.matches)
         }
       },
     }
   }
 
-  private drawFrame(frame: Frame, camera: THREE.PerspectiveCamera, target: THREE.Vector3) {
+  private drawFrame(frame: Frame, camera: THREE.PerspectiveCamera, target: THREE.Vector3, halfResolutionBloom = false) {
     this.grid.material.uniforms.focus.value.set(target.x, target.z)
     camera.updateMatrixWorld()
     this.sprites.write(frame.points, camera)
@@ -259,34 +259,35 @@ export class Viewport {
         this.sprites.orderIndependentPass(pass)
         this.strands.draw(pass)
       })
-      this.sprites.visibility(true)
-      this.strands.draw('normal')
     }
     if (compositeEmission) {
       this.grid.visible = false
       this.sprites.emissionPass(true)
       this.strands.draw('emission')
-      this.bloom.collect(this.scene, camera)
-      this.sprites.emissionPass(false)
-      this.strands.draw('normal')
+      this.bloom.collect(this.scene, camera, halfResolutionBloom)
     }
     if (compositeTransparency) {
       this.sprites.visibility(false)
       this.strands.draw('hidden')
+    } else if (compositeEmission) {
+      this.sprites.emissionPass(false)
+      this.strands.draw('normal')
     }
     this.grid.visible = grid
     this.renderer.render(this.scene, camera)
     if (compositeTransparency) {
       this.transparency.composite()
-      this.grid.visible = false
-      this.sprites.orderIndependentPass()
-      this.strands.draw('through')
-      this.renderer.autoClear = false
-      this.renderer.render(this.scene, camera)
-      this.renderer.autoClear = true
+      if (this.sprites.hasThroughBlocks || this.strands.hasThroughBlocks) {
+        this.grid.visible = false
+        this.sprites.orderIndependentPass()
+        this.strands.draw('through')
+        this.renderer.autoClear = false
+        this.renderer.render(this.scene, camera)
+        this.renderer.autoClear = true
+        this.grid.visible = grid
+      }
       this.sprites.visibility(true)
       this.strands.draw('normal')
-      this.grid.visible = grid
     }
     if (compositeEmission) this.bloom.composite()
   }
