@@ -282,7 +282,7 @@ export function particleMaterials(texture: THREE.Texture, vertexShader: string, 
     transparent: !opaque, depthTest: !through, depthWrite: opaque && !through,
     side: THREE.DoubleSide, forceSinglePass: true,
     blending: additive ? THREE.CustomBlending : opaque ? THREE.NoBlending : THREE.NormalBlending,
-    blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+    blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     toneMapped: false,
   })
   const emitter = new THREE.ShaderMaterial({

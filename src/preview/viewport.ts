@@ -43,6 +43,18 @@ const gridFragment = `
   }
 `
 
+const backdropFragment = `
+  varying vec2 screenUv;
+  void main() {
+    vec2 center = vec2(0.52, 0.54);
+    float radius = length((screenUv - center) / (center * sqrt(2.0)));
+    vec3 color = mix(vec3(35, 35, 55), vec3(25, 29, 43), min(radius / 0.44, 1.0));
+    color = mix(color, vec3(17, 20, 30), clamp((radius - 0.44) / 0.33, 0.0, 1.0));
+    color = mix(color, vec3(15, 18, 26), clamp((radius - 0.77) / 0.23, 0.0, 1.0));
+    gl_FragColor = vec4(color / 255.0, 1.0);
+  }
+`
+
 const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 type CaptureSize = { width: number; height: number }
@@ -56,6 +68,10 @@ export class Viewport {
   private bloom: Bloom
   private transparency: Transparency
   private strands: Strands
+  private backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    vertexShader: 'varying vec2 screenUv; void main() { screenUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: backdropFragment, depthTest: false, depthWrite: false, toneMapped: false,
+  }))
   private grid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     vertexShader: gridVertex, fragmentShader: gridFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { focus: { value: new THREE.Vector2() }, extent: { value: 36 }, opacity: { value: 1 } },
@@ -98,7 +114,9 @@ export class Viewport {
     this.grid.rotation.x = -Math.PI / 2
     this.grid.renderOrder = 0
     this.grid.scale.setScalar(36)
-    this.scene.add(this.grid)
+    this.backdrop.renderOrder = -1
+    this.backdrop.frustumCulled = false
+    this.scene.add(this.backdrop, this.grid)
     if (captureSize) this.resizeRenderer(captureSize.width, captureSize.height, 1)
     else {
       new ResizeObserver(() => this.resize()).observe(host)
@@ -301,15 +319,17 @@ export class Viewport {
     const grid = this.grid.visible
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
     const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission
-    if (compositeTransparency) {
+    if (compositeTransparency || compositeEmission) {
+      this.backdrop.visible = false
       this.grid.visible = false
+    }
+    if (compositeTransparency) {
       this.transparency.collect(this.scene, camera, pass => {
         this.sprites.orderIndependentPass(pass)
         this.strands.draw(pass)
       })
     }
     if (compositeEmission) {
-      this.grid.visible = false
       this.sprites.emissionPass(true)
       this.strands.draw('emission')
       this.bloom.collect(this.scene, camera, halfResolutionBloom)
@@ -321,17 +341,21 @@ export class Viewport {
       this.sprites.emissionPass(false)
       this.strands.draw('normal')
     }
+    // Additive light needs the backdrop in the same framebuffer as the particles.
+    this.backdrop.visible = true
     this.grid.visible = grid
     this.renderer.render(this.scene, camera)
     if (compositeTransparency) {
       this.transparency.composite()
       if (this.sprites.hasThroughBlocks || this.strands.hasThroughBlocks) {
+        this.backdrop.visible = false
         this.grid.visible = false
         this.sprites.orderIndependentPass()
         this.strands.draw('through')
         this.renderer.autoClear = false
         this.renderer.render(this.scene, camera)
         this.renderer.autoClear = true
+        this.backdrop.visible = true
         this.grid.visible = grid
       }
       this.sprites.visibility(true)

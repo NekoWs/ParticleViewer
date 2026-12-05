@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { InstancedBufferGeometry, Mesh, PerspectiveCamera, Scene, Vector3 } from 'three'
+import { InstancedBufferGeometry, Mesh, PerspectiveCamera, Scene, Vector3, ZeroFactor } from 'three'
 import { ParticleAssets } from '../src/assets/particle-assets.ts'
 import { MAX_PARTICLES } from '../src/command/input.ts'
 import type { Point } from '../src/preview/model.ts'
-import { Sprites } from '../src/preview/sprites.ts'
+import { particleMaterials, Sprites } from '../src/preview/sprites.ts'
 import { Strands } from '../src/preview/strands.ts'
 import type { Transparency } from '../src/preview/transparency.ts'
 
@@ -13,6 +13,12 @@ const transparency = { supported: false } as Transparency
 const batchSize = 2048
 const camera = new PerspectiveCamera()
 const point: Point = { position: [0, 0, -2], color: [1, 1, 1, 1], look: { additive: true }, scale: 1 }
+
+test('additive particle materials preserve framebuffer coverage', () => {
+  const { image } = assets.sample(undefined, 'soft_dot', 0, 1)
+  const { material } = particleMaterials(image.texture, '', true, false, false, transparency)
+  assert.equal(material.blendSrcAlpha, ZeroFactor)
+})
 
 test('sprite batches retain particles after the per-command limit and hide stale batches', () => {
   const scene = new Scene()

@@ -11,17 +11,10 @@ function makeCanvas(width: number, height: number) {
 
 export function sceneCanvas(width: number, height: number) {
   const { canvas, context } = makeCanvas(width, height)
-  context.scale(width, height)
-  const background = context.createRadialGradient(.52, .46, 0, .52, .46, .73)
-  background.addColorStop(0, '#232337')
-  background.addColorStop(.58, '#191d2b')
-  background.addColorStop(1, '#0f121a')
   return {
     canvas,
     draw(source: HTMLCanvasElement) {
-      context.fillStyle = background
-      context.fillRect(0, 0, 1, 1)
-      context.drawImage(source, 0, 0, 1, 1)
+      context.drawImage(source, 0, 0, width, height)
     },
   }
 }
