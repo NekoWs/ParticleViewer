@@ -15,7 +15,7 @@ pdraw particle emitter prism_fracture:slash_edge at ~ ~2.4 ~ sample count 41 str
   let zz "0.015*cos(q*16)-0.015"
   let width "max(0.025,pow(sin(PI*q),0.78))*(0.78+0.44*rand(331+i*53))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   look style soft_dot glow additive color #FFFDFD size 0.086 alpha_curve 0:0.69,1:1:ease_out,3:0.91,6:0.65,12:0.33,14:0:ease_in size_curve 0:0.86,1:1.18:ease_out,3:0.98,6:0.37:ease_out,12:0.20,14:0.04:ease_in
   life 14 rate 41
@@ -29,7 +29,7 @@ pdraw particle emitter prism_fracture:slash_ghost at ~ ~2.4 ~ sample count 37 st
   let zz "0.015*cos(q*16)-0.015"
   let width "max(0.025,pow(sin(PI*q),0.78))*(0.78+0.44*rand(331+i*53))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   look style soft_dot glow additive color #89DFFF size 0.194 alpha_curve 0:0.38,1:0.43:ease_out,3:0:ease_in size_curve 0:0.82,1:1:ease_out,3:0.40:ease_in
   life 3 rate 37
@@ -41,7 +41,7 @@ pdraw particle emitter prism_fracture:original_scar at ~ ~2.4 ~ sample count 37 
   let zz "0.012"
   let width "max(0.067,pow(sin(PI*q),0.54))*(0.83+0.25*rand(i*43+410))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   look style soft_dot glow additive color #E2F9FF size 0.046 alpha_curve 0:0,2:0.64:ease_out,6:0.87,11:0.93,12:0.62,15:0:ease_in size_curve 0:0.54,3:1:ease_out,11:0.98,15:0.13:ease_in
   life 15 rate 37
@@ -63,7 +63,7 @@ pdraw particle emitter prism_fracture:web_01 at ~ ~2.4 ~ sample count 7 strand 7
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(8906+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -83,7 +83,7 @@ pdraw particle emitter prism_fracture:web_02 at ~ ~2.4 ~ sample count 7 strand 7
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(9147+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -103,7 +103,7 @@ pdraw particle emitter prism_fracture:web_03 at ~ ~2.4 ~ sample count 7 strand 7
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(9388+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -123,7 +123,7 @@ pdraw particle emitter prism_fracture:web_04 at ~ ~2.4 ~ sample count 7 strand 7
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(9629+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -143,7 +143,7 @@ pdraw particle emitter prism_fracture:web_05 at ~ ~2.4 ~ sample count 7 strand 7
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(9870+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -163,7 +163,7 @@ pdraw particle emitter prism_fracture:web_06 at ~ ~2.4 ~ sample count 7 strand 7
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(10111+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -183,7 +183,7 @@ pdraw particle emitter prism_fracture:web_07 at ~ ~2.4 ~ sample count 5 strand 5
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(10352+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -203,7 +203,7 @@ pdraw particle emitter prism_fracture:web_08 at ~ ~2.4 ~ sample count 7 strand 7
   let webvis "0.89*max(spread,returnv)*(0.66+0.30*shine+0.04*cos(PI*u))"
   let websize "tips*(0.83+0.39*rand(10593+i*43))*(1+0.38*shine)"
   spawn "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
-  move set position "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
+  move set pos "vec3(0.92718*rraw+0.37461*vraw,0.92718*vraw-0.37461*rraw,0.012)"
   spawn set scale websize
   move set scale websize
   move set a webvis
@@ -236,7 +236,7 @@ pdraw particle emitter prism_fracture:side_fracture_01 at ~ ~2.4 ~ sample count 
   let armvis "(0.76-0.40*wake+0.17*flash)*(0.73+0.26*pow(1-u,0.71))"
   let armwidth "max(0.012,pow(1-0.99*u,0.92))*(0.83+0.35*rand(103333+i*47))"
   spawn "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
-  move set position "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
+  move set pos "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
   spawn set scale armwidth
   move set scale armwidth
   move set a armvis
@@ -269,7 +269,7 @@ pdraw particle emitter prism_fracture:side_fracture_02 at ~ ~2.4 ~ sample count 
   let armvis "(0.76-0.40*wake+0.17*flash)*(0.73+0.26*pow(1-u,0.71))"
   let armwidth "max(0.012,pow(1-0.99*u,0.92))*(0.83+0.35*rand(153375+i*47))"
   spawn "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
-  move set position "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
+  move set pos "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
   spawn set scale armwidth
   move set scale armwidth
   move set a armvis
@@ -302,7 +302,7 @@ pdraw particle emitter prism_fracture:side_fracture_03 at ~ ~2.4 ~ sample count 
   let armvis "(0.76-0.40*wake+0.17*flash)*(0.73+0.26*pow(1-u,0.71))"
   let armwidth "max(0.012,pow(1-0.99*u,0.92))*(0.83+0.35*rand(207720+i*47))"
   spawn "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
-  move set position "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
+  move set pos "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
   spawn set scale armwidth
   move set scale armwidth
   move set a armvis
@@ -335,7 +335,7 @@ pdraw particle emitter prism_fracture:side_fracture_04 at ~ ~2.4 ~ sample count 
   let armvis "(0.76-0.40*wake+0.17*flash)*(0.73+0.26*pow(1-u,0.71))"
   let armwidth "max(0.012,pow(1-0.99*u,0.92))*(0.83+0.35*rand(212746+i*47))"
   spawn "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
-  move set position "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
+  move set pos "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
   spawn set scale armwidth
   move set scale armwidth
   move set a armvis
@@ -368,7 +368,7 @@ pdraw particle emitter prism_fracture:side_fracture_05 at ~ ~2.4 ~ sample count 
   let armvis "(0.76-0.40*wake+0.17*flash)*(0.73+0.26*pow(1-u,0.71))"
   let armwidth "max(0.012,pow(1-0.99*u,0.92))*(0.83+0.35*rand(172094+i*47))"
   spawn "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
-  move set position "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
+  move set pos "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
   spawn set scale armwidth
   move set scale armwidth
   move set a armvis
@@ -401,7 +401,7 @@ pdraw particle emitter prism_fracture:side_fracture_06 at ~ ~2.4 ~ sample count 
   let armvis "(0.76-0.40*wake+0.17*flash)*(0.73+0.26*pow(1-u,0.71))"
   let armwidth "max(0.012,pow(1-0.99*u,0.92))*(0.83+0.35*rand(282709+i*47))"
   spawn "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
-  move set position "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
+  move set pos "vec3(0.92718*bpr+0.37461*bpv,0.92718*bpv-0.37461*bpr,bpz+(0.012))"
   spawn set scale armwidth
   move set scale armwidth
   move set a armvis
@@ -419,7 +419,7 @@ pdraw particle emitter prism_fracture:break_seam at ~ ~2.4 ~ sample count 49 str
   let zz "0.057+0.012*cos(q*16)"
   let width "max(0.025,pow(sin(PI*q),0.62))*(0.84+0.32*rand(791+i*53))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   look style soft_dot glow additive color #FFFFFF size 0.121 alpha_curve 0:0.94,1:1:ease_out,2:0.98,3:0.75,6:0:ease_in size_curve 0:0.93,1:1.28:ease_out,2:1.15,3:0.84,6:0.07:ease_in
   life 6 rate 49
@@ -431,7 +431,7 @@ pdraw particle emitter prism_fracture:break_sheath at ~ ~2.4 ~ sample count 49 s
   let zz "0.044+0.012*cos(q*16)"
   let width "max(0.025,pow(sin(PI*q),0.62))*(0.84+0.32*rand(791+i*53))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   look style soft_dot glow additive color #AEF0FF size 0.258 alpha_curve 0:0.32,1:0.52:ease_out,2:0.46,3:0.29,6:0:ease_in size_curve 0:0.78,1:1.19:ease_out,3:0.93,6:0.10:ease_in
   life 6 rate 49
@@ -462,7 +462,7 @@ pdraw particle emitter prism_fracture:heel_chip_edge_00 at ~ ~2.4 ~ sample count
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -491,7 +491,7 @@ pdraw particle emitter prism_fracture:heel_chip_edge_01 at ~ ~2.4 ~ sample count
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -520,7 +520,7 @@ pdraw particle emitter prism_fracture:keel_edge_00 at ~ ~2.4 ~ sample count 5 st
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -549,7 +549,7 @@ pdraw particle emitter prism_fracture:keel_edge_01 at ~ ~2.4 ~ sample count 7 st
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -578,7 +578,7 @@ pdraw particle emitter prism_fracture:keel_edge_01_glow at ~ ~2.4 ~ sample count
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -607,7 +607,7 @@ pdraw particle emitter prism_fracture:crown_edge_00 at ~ ~2.4 ~ sample count 7 s
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -636,7 +636,7 @@ pdraw particle emitter prism_fracture:crown_edge_00_glow at ~ ~2.4 ~ sample coun
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -665,7 +665,7 @@ pdraw particle emitter prism_fracture:crown_edge_01 at ~ ~2.4 ~ sample count 7 s
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -694,7 +694,7 @@ pdraw particle emitter prism_fracture:crown_edge_02 at ~ ~2.4 ~ sample count 7 s
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -723,7 +723,7 @@ pdraw particle emitter prism_fracture:upper_wing_edge_00 at ~ ~2.4 ~ sample coun
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -752,7 +752,7 @@ pdraw particle emitter prism_fracture:upper_wing_edge_01 at ~ ~2.4 ~ sample coun
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -781,7 +781,7 @@ pdraw particle emitter prism_fracture:spire_chip_edge_00 at ~ ~2.4 ~ sample coun
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -810,7 +810,7 @@ pdraw particle emitter prism_fracture:spire_chip_edge_01 at ~ ~2.4 ~ sample coun
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -839,7 +839,7 @@ pdraw particle emitter prism_fracture:inlet_edge_00 at ~ ~2.4 ~ sample count 7 s
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -868,7 +868,7 @@ pdraw particle emitter prism_fracture:inlet_edge_01 at ~ ~2.4 ~ sample count 7 s
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -897,7 +897,7 @@ pdraw particle emitter prism_fracture:flank_edge_00 at ~ ~2.4 ~ sample count 7 s
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -926,7 +926,7 @@ pdraw particle emitter prism_fracture:flank_edge_01 at ~ ~2.4 ~ sample count 7 s
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -955,7 +955,7 @@ pdraw particle emitter prism_fracture:window_edge_00 at ~ ~2.4 ~ sample count 7 
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -984,7 +984,7 @@ pdraw particle emitter prism_fracture:window_edge_00_glow at ~ ~2.4 ~ sample cou
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.006))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -1013,7 +1013,7 @@ pdraw particle emitter prism_fracture:window_edge_01 at ~ ~2.4 ~ sample count 7 
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -1042,7 +1042,7 @@ pdraw particle emitter prism_fracture:window_edge_02 at ~ ~2.4 ~ sample count 7 
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -1071,7 +1071,7 @@ pdraw particle emitter prism_fracture:east_edge_00 at ~ ~2.4 ~ sample count 7 st
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -1100,7 +1100,7 @@ pdraw particle emitter prism_fracture:east_edge_01 at ~ ~2.4 ~ sample count 5 st
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -1129,7 +1129,7 @@ pdraw particle emitter prism_fracture:eave_edge_00 at ~ ~2.4 ~ sample count 7 st
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -1158,7 +1158,7 @@ pdraw particle emitter prism_fracture:eave_edge_01 at ~ ~2.4 ~ sample count 5 st
   let edgevis "smoothstep(16.4,20, eptt)*(1-smoothstep(100,102,eptt))"
   let edgewidth "max(0.13,pow(sin(PI*u),0.58))*(0.91+0.12*sin(u*9+epf*0.27))"
   spawn "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
-  move set position "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
+  move set pos "vec3(0.92718*epr+0.37461*epv,0.92718*epv-0.37461*epr,epz+(0.012))"
   spawn set scale edgewidth
   move set scale edgewidth
   move set a edgevis
@@ -1192,7 +1192,7 @@ pdraw particle emitter prism_fracture:heel_chip_face at ~ ~2.4 ~ sample count 56
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(246+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1222,7 +1222,7 @@ pdraw particle emitter prism_fracture:keel_face at ~ ~2.4 ~ sample count 60 stra
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(463+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1254,7 +1254,7 @@ pdraw particle emitter prism_fracture:keel_face_sweep at ~ ~2.4 ~ sample count 7
   let sweepvis "pow(max(0,sin(PI*clamp((passv-0.13)/0.54,0,1))),1.48)*(0.21+0.76*sin(PI*u))"
   let sweepwidth "0.18+0.81*pow(sin(PI*u),0.68)"
   spawn "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
-  move set position "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
+  move set pos "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
   spawn set scale sweepwidth
   move set scale sweepwidth
   move set a sweepvis
@@ -1284,7 +1284,7 @@ pdraw particle emitter prism_fracture:crown_face at ~ ~2.4 ~ sample count 60 str
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(312+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1316,7 +1316,7 @@ pdraw particle emitter prism_fracture:crown_face_sweep at ~ ~2.4 ~ sample count 
   let sweepvis "pow(max(0,sin(PI*clamp((passv-0.13)/0.54,0,1))),1.48)*(0.21+0.76*sin(PI*u))"
   let sweepwidth "0.18+0.81*pow(sin(PI*u),0.68)"
   spawn "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
-  move set position "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
+  move set pos "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
   spawn set scale sweepwidth
   move set scale sweepwidth
   move set a sweepvis
@@ -1346,7 +1346,7 @@ pdraw particle emitter prism_fracture:upper_wing_face at ~ ~2.4 ~ sample count 5
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(627+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1376,7 +1376,7 @@ pdraw particle emitter prism_fracture:spire_chip_face at ~ ~2.4 ~ sample count 6
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(329+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1406,7 +1406,7 @@ pdraw particle emitter prism_fracture:inlet_face at ~ ~2.4 ~ sample count 60 str
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(717+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1436,7 +1436,7 @@ pdraw particle emitter prism_fracture:flank_face at ~ ~2.4 ~ sample count 60 str
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(642+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1466,7 +1466,7 @@ pdraw particle emitter prism_fracture:window_face at ~ ~2.4 ~ sample count 60 st
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(519+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1498,7 +1498,7 @@ pdraw particle emitter prism_fracture:window_face_sweep at ~ ~2.4 ~ sample count
   let sweepvis "pow(max(0,sin(PI*clamp((passv-0.13)/0.54,0,1))),1.48)*(0.21+0.76*sin(PI*u))"
   let sweepwidth "0.18+0.81*pow(sin(PI*u),0.68)"
   spawn "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
-  move set position "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
+  move set pos "vec3(0.92718*spr+0.37461*spv,0.92718*spv-0.37461*spr,spz+(0.025))"
   spawn set scale sweepwidth
   move set scale sweepwidth
   move set a sweepvis
@@ -1528,7 +1528,7 @@ pdraw particle emitter prism_fracture:east_face at ~ ~2.4 ~ sample count 60 stra
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(853+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1558,7 +1558,7 @@ pdraw particle emitter prism_fracture:eave_face at ~ ~2.4 ~ sample count 60 stra
   let facevis "(0.28*smoothstep(9,15,fptt)+0.72*smoothstep(16.2,22,fptt))*(1-smoothstep(102,106,fptt))*(0.69+0.30*sin(PI*slotu))*(1-0.49*pow(clamp(abs(rraw)/0.72,0,1),1.18))"
   let facewidth "(0.70+0.49*sin(PI*slotu))*(0.94+0.13*rand(393+rowid*59))"
   spawn "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
-  move set position "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
+  move set pos "vec3(0.92718*fpr+0.37461*fpv,0.92718*fpv-0.37461*fpr,fpz+(-0.005))"
   spawn set scale facewidth
   move set scale facewidth
   move set a facevis
@@ -1577,7 +1577,7 @@ pdraw particle emitter prism_fracture:abyss_body at ~ ~2.4 ~ sample count 45 str
   let zz "-0.375+0.018*sin(q*20)"
   let width "max(0.008,pow(skin,0.83))*(0.95+0.055*sin(q*18.8)+0.034*sin(age*0.09+q*4.5))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set scale width
   look style soft_dot glow color #04091A size_world 0.690 0.690 alpha_curve 0:0,3:0.02,8:0.72:ease_out,66:0.72,72:0.46:ease_in,75:0.10:ease_in,77:0 size_curve 0:0.08,3:0.18,8:1:ease_out,68:1,77:0.18:ease_in rate 45 max 45
@@ -1593,7 +1593,7 @@ pdraw particle emitter prism_fracture:abyss_rim at ~ ~2.4 ~ sample count 42 stra
   let width "max(0.01,pow(skin,0.74))*(0.90+0.08*sin(age*0.095+q*9+side))"
   let edgevis "skin*(0.13+0.78*pow(0.5+0.5*sin(q*27+side+age*0.12),2))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set scale width
   move set a edgevis
@@ -1610,7 +1610,7 @@ pdraw particle emitter prism_fracture:abyss_flow at ~ ~2.4 ~ sample count 41 str
   let width "max(0.018,pow(skin,0.72))*(0.75+0.20*pulse)"
   let visibility "skin*(0.32+0.62*pulse)*(0.80+0.16*sin(age*0.135+q*3.8))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set scale width
   move set a visibility
@@ -1631,7 +1631,7 @@ pdraw particle emitter prism_fracture:abyss_stardust at ~ ~2.4 ~ sample count 18
   let visibility "0.22+0.72*pow(0.5+0.5*sin(age*(0.12+0.17*rand(seedv+81))+phasev),3)"
   let radiusv "0.57+0.70*rand(seedv+19)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale radiusv
   move set a visibility
   look style soft_dot glow additive color #B9F9FF size_world 0.033 0.033 alpha_curve 0:0,5:0,12:0.58:ease_out,65:0.52,72:0.12:ease_in,75:0 size_curve 0:0.40,10:1:ease_out,68:1,76:0.23:ease_in rate 18 max 18
@@ -1646,7 +1646,7 @@ pdraw particle emitter prism_fracture:spine_halo at ~ ~2.4 ~ sample count 49 str
   let width "max(0.012,pow(belly,0.71))*(0.82+0.25*rand(i*91+233))*(0.92+0.08*sin(age*0.105+q*8))"
   let flicker "(0.80+0.14*sin(q*9-age*0.105)+0.05*sin(q*23+age*0.13))*pow(belly,0.21)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set scale width
   move set a flicker
@@ -1662,7 +1662,7 @@ pdraw particle emitter prism_fracture:spine_white at ~ ~2.4 ~ sample count 49 st
   let width "max(0.012,pow(belly,0.71))*(0.82+0.25*rand(i*91+233))*(0.92+0.08*sin(age*0.105+q*8))"
   let flicker "(0.80+0.14*sin(q*9-age*0.105)+0.05*sin(q*23+age*0.13))*pow(belly,0.21)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set scale width
   move set a flicker
@@ -1718,7 +1718,7 @@ pdraw particle emitter prism_fracture:floor_rime at ~ ~0.1 ~ sample count 26
   let fogsize "0.71+0.47*rand(fogseed+79)"
   let fogalpha "0.55+0.42*rand(fogseed+83)"
   spawn "vec3(rad*cos(theta),0.014+0.045*(rand(fogseed+97)-0.5)+0.008*sin(0.17*age+theta),rad*sin(theta))"
-  move set position "vec3(rad*cos(theta),0.014+0.045*(rand(fogseed+97)-0.5)+0.008*sin(0.17*age+theta),rad*sin(theta))"
+  move set pos "vec3(rad*cos(theta),0.014+0.045*(rand(fogseed+97)-0.5)+0.008*sin(0.17*age+theta),rad*sin(theta))"
   spawn set scale fogsize
   move set a fogalpha
   look style soft_dot glow color #6FA8CA size_world 0.88 0.17 soft 0.22 alpha_curve 0:0,3:0.069:ease_out,10:0.087:ease_out,27:0.057,48:0.024:ease_in,68:0 size_curve 0:0.56,9:0.96:ease_out,49:1.43:ease_out,68:1.52
@@ -1738,7 +1738,7 @@ pdraw particle emitter prism_fracture:floor_lift_dust at ~ ~0.1 ~ sample count 3
   let endv "53+10*rand(dustseed+97)"
   let dustalpha "smoothstep(liftstart,liftstart+6,age)*(1-smoothstep(endv,70,age))*(0.51+0.46*pow(0.5+0.5*sin(age*(0.15+0.06*rand(dustseed+107))+phasev),3))"
   spawn "vec3(rad*cos(theta)+sway*liftv*sin(phasev+0.084*age),0.024*rand(dustseed+113)+liftmax*liftv,rad*sin(theta)+sway*liftv*cos(phasev+0.063*age))"
-  move set position "vec3(rad*cos(theta)+sway*liftv*sin(phasev+0.084*age),0.024*rand(dustseed+113)+liftmax*liftv,rad*sin(theta)+sway*liftv*cos(phasev+0.063*age))"
+  move set pos "vec3(rad*cos(theta)+sway*liftv*sin(phasev+0.084*age),0.024*rand(dustseed+113)+liftmax*liftv,rad*sin(theta)+sway*liftv*cos(phasev+0.063*age))"
   spawn set scale dustsize
   move set a dustalpha
   look style soft_dot glow additive color #BCEBFF size 0.024 soft 0.16 alpha_curve 0:0,8:0.38:ease_out,24:0.54,46:0.48,65:0.19:ease_in,71:0 size_curve 0:0.56,11:1:ease_out,50:0.81,71:0.36:ease_in
@@ -1790,7 +1790,7 @@ pdraw particle emitter prism_fracture:stress_filament_01 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,4:0.45,5:0:ease_in size_curve 0:0.50,1:1:ease_out,5:0.09:ease_in
@@ -1838,7 +1838,7 @@ pdraw particle emitter prism_fracture:stress_filament_02 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,4:0.45,5:0:ease_in size_curve 0:0.50,1:1:ease_out,5:0.09:ease_in
@@ -1886,7 +1886,7 @@ pdraw particle emitter prism_fracture:stress_filament_03 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,5:0.45,6:0:ease_in size_curve 0:0.50,1:1:ease_out,6:0.09:ease_in
@@ -1934,7 +1934,7 @@ pdraw particle emitter prism_fracture:stress_filament_04 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,5:0.45,6:0:ease_in size_curve 0:0.50,1:1:ease_out,6:0.09:ease_in
@@ -1982,7 +1982,7 @@ pdraw particle emitter prism_fracture:stress_filament_05 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,4:0.45,5:0:ease_in size_curve 0:0.50,1:1:ease_out,5:0.09:ease_in
@@ -2030,7 +2030,7 @@ pdraw particle emitter prism_fracture:stress_filament_06 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,3:0.45,4:0:ease_in size_curve 0:0.50,1:1:ease_out,4:0.09:ease_in
@@ -2078,7 +2078,7 @@ pdraw particle emitter prism_fracture:stress_filament_07 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,5:0.45,6:0:ease_in size_curve 0:0.50,1:1:ease_out,6:0.09:ease_in
@@ -2126,7 +2126,7 @@ pdraw particle emitter prism_fracture:stress_filament_08 at ~ ~2.4 ~ sample coun
   let width "max(0.075,pow(sin(PI*q),0.59))*(0.70+0.52*rand(i*47+915))"
   let flicker "(0.49+0.50*pow(0.5+0.5*sin(age*1.6+q*8),2))*(0.54+0.46*sin(PI*q))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flicker"
   look style soft_dot glow additive color #C5EBFF size 0.022 alpha_curve 0:0.15,1:0.80:ease_out,4:0.45,5:0:ease_in size_curve 0:0.50,1:1:ease_out,5:0.09:ease_in
@@ -2163,7 +2163,7 @@ pdraw particle emitter prism_fracture:corner_flash_1_a at ~ ~2.4 ~ sample count 
   let width "max(0.035,pow(sin(PI*q),1.19))*(0.97-0.25*arm)"
   let flare "0.66+0.34*pow(sin(PI*q),1.8)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flare"
   look style soft_dot glow additive color #FFFFFF size 0.026 alpha_curve 0:0.14,1:0.89:ease_out,3:0.55,6:0:ease_in size_curve 0:0.62,1:1:ease_out,6:0.11:ease_in
@@ -2196,7 +2196,7 @@ pdraw particle emitter prism_fracture:corner_flash_1_b at ~ ~2.4 ~ sample count 
   let width "max(0.035,pow(sin(PI*q),1.19))*(0.97-0.25*arm)"
   let flare "0.66+0.34*pow(sin(PI*q),1.8)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flare"
   look style soft_dot glow additive color #FFFFFF size 0.026 alpha_curve 0:0.14,1:0.89:ease_out,3:0.55,7:0:ease_in size_curve 0:0.62,1:1:ease_out,7:0.11:ease_in
@@ -2229,7 +2229,7 @@ pdraw particle emitter prism_fracture:corner_flash_2_a at ~ ~2.4 ~ sample count 
   let width "max(0.035,pow(sin(PI*q),1.19))*(0.97-0.25*arm)"
   let flare "0.66+0.34*pow(sin(PI*q),1.8)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flare"
   look style soft_dot glow additive color #FFFFFF size 0.026 alpha_curve 0:0.14,1:0.89:ease_out,3:0.55,5:0:ease_in size_curve 0:0.62,1:1:ease_out,5:0.11:ease_in
@@ -2262,7 +2262,7 @@ pdraw particle emitter prism_fracture:corner_flash_2_b at ~ ~2.4 ~ sample count 
   let width "max(0.035,pow(sin(PI*q),1.19))*(0.97-0.25*arm)"
   let flare "0.66+0.34*pow(sin(PI*q),1.8)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flare"
   look style soft_dot glow additive color #FFFFFF size 0.026 alpha_curve 0:0.14,1:0.89:ease_out,3:0.55,7:0:ease_in size_curve 0:0.62,1:1:ease_out,7:0.11:ease_in
@@ -2295,7 +2295,7 @@ pdraw particle emitter prism_fracture:corner_flash_3_a at ~ ~2.4 ~ sample count 
   let width "max(0.035,pow(sin(PI*q),1.19))*(0.97-0.25*arm)"
   let flare "0.66+0.34*pow(sin(PI*q),1.8)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flare"
   look style soft_dot glow additive color #FFFFFF size 0.026 alpha_curve 0:0.14,1:0.89:ease_out,3:0.55,7:0:ease_in size_curve 0:0.62,1:1:ease_out,7:0.11:ease_in
@@ -2328,7 +2328,7 @@ pdraw particle emitter prism_fracture:corner_flash_3_b at ~ ~2.4 ~ sample count 
   let width "max(0.035,pow(sin(PI*q),1.19))*(0.97-0.25*arm)"
   let flare "0.66+0.34*pow(sin(PI*q),1.8)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set a "flare"
   look style soft_dot glow additive color #FFFFFF size 0.026 alpha_curve 0:0.14,1:0.89:ease_out,3:0.55,6:0:ease_in size_curve 0:0.62,1:1:ease_out,6:0.11:ease_in
@@ -2348,7 +2348,7 @@ pdraw particle emitter prism_fracture:healing_slit at ~ ~2.4 ~ sample count 45 s
   let center "pow(max(0,1-abs(2*q-1)),2.2)"
   let width "max(0.025,pow(sin(PI*q),0.72))*(0.86+0.28*rand(681+i*53))*(0.82+0.46*zipv*center)"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   move set scale width
   move set a "0.76+0.24*zipv*center"
@@ -2362,7 +2362,7 @@ pdraw particle emitter prism_fracture:pin_glint at ~ ~2.4 ~ sample count 15 stra
   let zz "0.023"
   let width "max(0.022,pow(sin(PI*q),0.84))*(0.8+0.44*rand(413+i*31))"
   spawn "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
-  move set position "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
+  move set pos "vec3(0.92718*rr+0.37461*vv,0.92718*vv-0.37461*rr,zz)"
   spawn set scale width
   look style soft_dot glow additive color #E8F9FF size 0.026 alpha_curve 0:0.72,0.8:1:ease_out,2:0:ease_in size_curve 0:0.74,1:1:ease_out,2:0.09:ease_in
   life 3 rate 15
