@@ -4,7 +4,7 @@ import { readMorph, readPointTarget, type MorphOptions, type PointTarget } from 
 import { CommandInput, type Vec3 } from './input.ts'
 import { readField, type FieldOp } from './fields.ts'
 import { readRuntime, type Runtime } from './runtime.ts'
-import { parseEmitter, readParticleOperation, type ParticleOperation } from './emitter.ts'
+import { annotateEmitterOverrides, parseEmitter, readParticleOperation, type ParticleOperation } from './emitter.ts'
 
 export type Axis = 'x' | 'y' | 'z'
 type Transform = { kind: 'translate'; vector: Vec3 } | { kind: 'scale'; scale: number }
@@ -52,7 +52,8 @@ export const localVerbs = ['pointset', 'group', 'program', 'start', 'burst', 'st
 export type LocalVerb = typeof localVerbs[number]
 const axes = ['x', 'y', 'z'] as const
 
-export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<string>): LocalOperation {
+export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<string>,
+  templateParameters?: ReadonlyMap<string, ProgramTemplate['parameters']>): LocalOperation {
   const offset = input.last
   let command: LocalCommand
   switch (verb) {
@@ -67,6 +68,7 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
       const name = input.name()
       const args = readParams(input, 'arg')
       const overrides = input.source.slice(input.skip())
+      if (overrides) annotateEmitterOverrides(input, name, { ...templateParameters?.get(template), ...args })
       input.cursor = input.source.length
       command = { kind: 'use', template, name, args, overrides }
       break

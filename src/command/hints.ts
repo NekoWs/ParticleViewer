@@ -2,7 +2,7 @@ import game from '../i18n/game-tooltips.json' with { type: 'json' }
 import { language, type Language } from '../i18n/locale.ts'
 import type { Candidate } from './completion.ts'
 import { formulaNameKind } from './formula.ts'
-import { parseSingle, splitCommands } from './parse.ts'
+import { parseCommandAt } from './parse.ts'
 
 type Key = keyof typeof game.en
 type Hint = { label: string; key: Key; argument?: string }
@@ -22,9 +22,9 @@ export function completionHint(candidate: Candidate): Hint | undefined {
 
 export function commandHintAt(source: string, position: number, side: -1 | 1) {
   const offset = position + (side < 0 ? -1 : 0)
-  const chunk = splitCommands(source).findLast(command => command.start <= offset)
+  const chunk = parseCommandAt(source, offset)
   if (!chunk) return
-  const { spans } = parseSingle(chunk.source)
+  const { spans } = chunk.parsed
   const local = offset - chunk.start
   const span = spans.find(item => item.from <= local && local < item.to)
   if (!span) return

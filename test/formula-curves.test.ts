@@ -45,6 +45,23 @@ test('emitter template bodies highlight the source and keep parameter references
   assert.equal(compileFormulaDraft(source, formula, 'sin(').issue?.key, 'issue.formula')
 })
 
+test('emitter template overrides highlight inherited options and resolve local parameter values', () => {
+  const source = '/pdraw particle template wave param rate 3 param angle "t/100"\n' +
+    '  with variable shift 0 rate 1\n' +
+    '/pdraw particle use wave as left arg angle "t/200"\n' +
+    '  without rate rate {rate} update set shift "sin({angle})" look color #FF0000 burst instanced'
+  const parsed = parseCommand(source)
+  assert.equal(parsed.issue, undefined)
+  const from = source.indexOf('without')
+  for (const [token, kind] of [['without', 'keyword'], ['{rate}', 'number'], ['sin', 'function'],
+    ['{angle}', 'variable'], ['#FF0000', 'color'], ['instanced', 'keyword']]) {
+    assert.ok(parsed.spans.some(span => span.from >= from && source.slice(span.from, span.to) === token && span.kind === kind), token)
+  }
+  const formula = formulaAt(source, source.indexOf('sin'))!
+  assert.equal(formula.source, 'sin({angle})')
+  assert.equal(formula.evaluate?.({ t: 100 * Math.PI }), 1)
+})
+
 test('formula edits preview in their command context and replace only the targeted argument', () => {
   const source = '/pdraw draw dot\n/pdraw draw circle then expression local 4 pos=vec3(i,0,0)\n/pdraw draw dot'
   const original = formulaAt(source, source.indexOf('vec3'))!

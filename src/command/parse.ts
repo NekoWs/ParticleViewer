@@ -1,5 +1,5 @@
 import { chatCommand, CommandInput, CommandIssue, type CompletionSink, type Span } from './input.ts'
-import { parseDraw, type DrawCommand } from './draw.ts'
+import { parseDraw, type DrawCommand, type ProgramTemplate } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
 import type { FormulaInspection } from './formula.ts'
 import { emitterControls, localVerbs, parseCamera, parseEmitterControl, parseLocal, parseRuntime, type LocalOperation, type LocalVerb } from './local.ts'
@@ -22,8 +22,9 @@ export function parseCommand(source: string): ParseResult {
   const formulas: FormulaInspection[] = []
   const warnings = new Set<string>()
   const commands: CommandEntry[] = []
+  const templateParameters = new Map<string, ProgramTemplate['parameters']>()
   for (const chunk of chunks) {
-    const parsed = parseSingle(chunk.source)
+    const parsed = parseSingle(chunk.source, undefined, templateParameters)
     spans.push(...parsed.spans.map(span => ({ ...span, from: span.from + chunk.start, to: span.to + chunk.start })))
     formulas.push(...parsed.formulas.map(formula => ({ ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start })))
     parsed.warnings.forEach(warning => warnings.add(warning))
@@ -31,9 +32,18 @@ export function parseCommand(source: string): ParseResult {
       const issue = new CommandIssue(parsed.issue.key, parsed.issue.offset + chunk.start, parsed.issue.args, parsed.issue.kind)
       return { spans, formulas, issue, warnings: [...warnings] }
     }
-    if (parsed.command) commands.push({ command: parsed.command, start: chunk.start })
+    if (parsed.command) {
+      commands.push({ command: parsed.command, start: chunk.start })
+      rememberTemplate(parsed.command, templateParameters)
+    }
   }
   return { spans, formulas, warnings: [...warnings], command: { kind: 'sequence', commands } }
+}
+
+function rememberTemplate(command: Command, parameters: Map<string, ProgramTemplate['parameters']>) {
+  if (command.kind === 'template' && command.op === 'define' && !command.dryrun) {
+    parameters.set(command.name, command.template.parameters)
+  }
 }
 
 export function splitCommands(source: string) {
@@ -86,7 +96,8 @@ export function copyCommands(source: string) {
 const roots = ['draw', 'particle', 'camera', 'runtime', 'texture', 'help', 'animation', 'light']
 const particleRoots = ['draw', 'emitter', ...localVerbs, 'help', 'bind', 'unbind']
 
-export function parseSingle(source: string, completions?: CompletionSink): Omit<ParseResult, 'command'> & { command?: Command } {
+export function parseSingle(source: string, completions?: CompletionSink,
+  templateParameters?: ReadonlyMap<string, ProgramTemplate['parameters']>): Omit<ParseResult, 'command'> & { command?: Command } {
   const input = new CommandInput(source, {}, completions)
   const warnings = new Set<string>()
   try {
@@ -126,7 +137,7 @@ export function parseSingle(source: string, completions?: CompletionSink): Omit<
         input.suggest(emitterControls)
         command = emitterControls.some(control => control === input.peek()) ? parseEmitterControl(input) : parseEmitter(input, warnings)
       } else if (localVerbs.includes(input.peek() as LocalVerb)) {
-        command = parseLocal(input, input.choice(localVerbs), warnings)
+        command = parseLocal(input, input.choice(localVerbs), warnings, templateParameters)
       } else if (input.done) return input.expectMore('draw/emitter')
       else if (input.take('help')) {
         command = { kind: 'help', offset: input.last, dryrun: input.finish() }
@@ -146,15 +157,30 @@ export function formulaAt(source: string, position: number) {
   return parsedFormulaAt(source, position)?.formula
 }
 
-function parsedFormulaAt(source: string, position: number) {
-  const chunk = splitCommands(source).findLast(command => command.start <= position)
+export function parseCommandAt(source: string, position: number) {
+  const chunks = splitCommands(source)
+  const index = chunks.findLastIndex(command => command.start <= position)
+  const chunk = chunks[index]
   if (!chunk) return
-  const parsed = parseSingle(chunk.source)
+  const templateParameters = new Map<string, ProgramTemplate['parameters']>()
+  if (/^\s*\/?pdraw\s+particle\s+use\b/.test(chunk.source)) {
+    for (const previous of chunks.slice(0, index)) {
+      if (!/^\s*\/?pdraw\s+particle\s+template\b/.test(previous.source)) continue
+      const { command } = parseSingle(previous.source)
+      if (command) rememberTemplate(command, templateParameters)
+    }
+  }
+  return { ...chunk, parsed: parseSingle(chunk.source, undefined, templateParameters) }
+}
+
+function parsedFormulaAt(source: string, position: number) {
+  const chunk = parseCommandAt(source, position)
+  if (!chunk) return
   const positionInChunk = position - chunk.start
-  const formula = parsed.formulas.find(formula => formula.from <= positionInChunk && formula.to > positionInChunk)
+  const formula = chunk.parsed.formulas.find(formula => formula.from <= positionInChunk && formula.to > positionInChunk)
   return {
     formula: formula && { ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start },
-    issue: parsed.issue,
+    issue: chunk.parsed.issue,
   }
 }
 

@@ -1,6 +1,6 @@
 import { namedColors, parseCommandColor, parseHexColor, type RGBA } from './colors.ts'
 import { decimal } from './input.ts'
-import { parseSingle, splitCommands } from './parse.ts'
+import { parseCommandAt } from './parse.ts'
 
 export type ColorTarget = {
   from: number
@@ -43,10 +43,10 @@ export function pickerHex(source: string) {
 }
 
 export function commandColorAt(source: string, position: number): ColorTarget | undefined {
-  const chunk = splitCommands(source).findLast(item => item.start <= position)
+  const chunk = parseCommandAt(source, position)
   if (!chunk) return
   const local = position - chunk.start
-  const { spans } = parseSingle(chunk.source)
+  const { spans } = chunk.parsed
   const literal = spans.find(span => span.kind === 'color' && span.from <= local && local <= span.to)
   if (literal) {
     const token = chunk.source.slice(literal.from, literal.to)

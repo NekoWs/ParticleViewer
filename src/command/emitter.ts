@@ -1,6 +1,6 @@
 import { readLook, type Look } from './appearance.ts'
 import { readFormula, type Formula } from './formula.ts'
-import { MAX_PARTICLES, type CommandInput, type Vec3 } from './input.ts'
+import { CommandInput, CommandIssue, MAX_PARTICLES, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
 
 export type Sample =
@@ -45,6 +45,19 @@ function defaults(name: string): EmitterCommand {
     lets: new Map(), variables: new Map(), updates: new Map(), birth: new Map(), motion: new Map(),
     groups: new Set(), state: new Map(), change: new Map(),
   }
+}
+
+export function annotateEmitterOverrides(input: CommandInput, name: string, parameters: Readonly<Record<string, string>>) {
+  const overrides = new CommandInput(input.source, parameters)
+  overrides.cursor = input.cursor
+  try {
+    parseEmitter(overrides, new Set(), defaults(name), name)
+  } catch (error) {
+    // The scene resolves inherited state and validates the merged emitter.
+    if (!(error instanceof CommandIssue)) throw error
+  }
+  input.spans.push(...overrides.spans)
+  input.formulas.push(...overrides.formulas)
 }
 
 export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: EmitterCommand, name = input.name()): EmitterCommand {
