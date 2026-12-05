@@ -52,12 +52,19 @@ test('armillary rails stay separate and the prism rift keeps its original igniti
   assert.ok(seam.frame(ignition.poster).segments.length)
 })
 
-test('the jet example keeps its direction tables readable and copies all 68 strands', () => {
+test('the jet example defines each direction once with points and copies all 68 strands', () => {
   const jets = examples.find(example => example.id === 'supernova-jets')!
-  const rows = jets.command.split('\n').filter(line => /^  (?:\d+|else) -> vec3\(/.test(line))
-  assert.equal(rows.length, 68)
   const copied = copyCommands(jets.command)
-  assert.equal(copied.split('\n').length, 5)
+  const { command } = parseCommand(copied)
+  assert.ok(command?.kind === 'sequence')
+  const definitions = command.commands.map(entry => entry.command)
+    .filter(entry => entry.kind === 'pointset' && entry.op === 'define')
+  assert.equal(definitions.length, 1)
+  const { target } = definitions[0]
+  assert.equal(target.kind, 'points')
+  const axes = target.points.map(([x]) => x)
+  assert.equal(axes.length, 68)
+  assert.ok(axes.every((x, i) => i === 0 || x > axes[i - 1]))
   const frame = preview(copied).frame(jets.poster)
   assert.equal(frame.count, 68 * 21)
   assert.equal(frame.segments.length, 68 * 20)
