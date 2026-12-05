@@ -85,6 +85,8 @@ export function mountLayout(root: HTMLElement) {
                 </div>
               </div>
               ${button('inspect-command', 'chart', 'editor.inspect', 'icon-button touch-inspect', ' aria-haspopup="dialog"')}
+              ${button('open-command', 'folder', 'editor.open')}
+              <input id="command-file" type="file" accept=".mcfunction,.txt,text/plain" hidden />
               ${button('copy', 'copy', 'editor.copy')}
               ${button('clear', 'clear', 'editor.clear')}
             </div>

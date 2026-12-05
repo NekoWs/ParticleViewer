@@ -222,11 +222,11 @@ function updateFrame() {
   write('particle-count', t('viewport.particleCount', { count: number(frame.count) }))
   const empty = get('viewport-empty')
   const unavailable = issue?.kind === 'unsupported' ? issue : undefined
-  empty.dataset.visible = String(!viewport || Boolean(unavailable) || frame.count === 0 && !frame.trails?.length)
-  const message = !viewport ? 'viewport.webgl' : preview ? 'viewport.none' : 'viewport.empty'
-  const shownIssue = locationOptions.only && issue?.kind === 'error' ? issue : unavailable
-  if (shownIssue && locationOptions.only) empty.dataset.visible = 'true'
-  write('viewport-message', viewport && shownIssue ? diagnosticText(shownIssue) : t(message))
+  const hasParticles = frame.count > 0 || frame.segments.length > 0 || Boolean(frame.trails?.length)
+  const invalidScene = issue && issue.key !== 'issue.empty' && (!preview || locationOptions.only && issue.kind === 'error')
+  const shownIssue = invalidScene ? issue : unavailable
+  empty.dataset.visible = String(!viewport || Boolean(shownIssue) || !hasParticles)
+  write('viewport-message', viewport && shownIssue ? diagnosticText(shownIssue) : t(viewport ? 'viewport.empty' : 'viewport.webgl'))
   playButton.disabled = disabled
   if (playShown !== player.playing) {
     playShown = player.playing
@@ -290,6 +290,19 @@ function updateTextureState() {
 }
 
 get('clear').addEventListener('click', event => editor.replace('', !touchActivation(event)))
+const commandFile = get<HTMLInputElement>('command-file')
+get('open-command').addEventListener('click', () => commandFile.click())
+commandFile.addEventListener('change', async () => {
+  const file = commandFile.files?.[0]
+  if (!file) return
+  commandFile.value = ''
+  try {
+    const source = await file.text()
+    editor.replace(source)
+    pendingSource = undefined
+    refreshCommand(source, true)
+  } catch { toast('editor.openError') }
+})
 get('inspect-command').addEventListener('click', () => {
   if (!editor.inspectSelection()) toast('editor.inspectHint')
 })
