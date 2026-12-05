@@ -134,6 +134,15 @@ test('timeline steps by frame and second and keeps the frame when changing comma
   timeline.toggle()
   assert.equal(timeline.frame, 0)
   assert.equal(timeline.playing, true)
+  timeline.advance(.05)
+  timeline.replay()
+  assert.equal(timeline.frame, 0)
+  assert.equal(timeline.playing, true)
+  timeline.seek(0)
+  assert.equal(timeline.playing, false)
+  timeline.replace(0, true)
+  timeline.replay()
+  assert.equal(timeline.playing, false)
 })
 
 test('embed parameters keep command characters and control timeline visibility and playback', () => {
@@ -171,6 +180,9 @@ test('shared preview links round-trip the entire editor source and iframe attrib
 test('player shortcuts skip one second while playing, or pause on a shifted single-frame step', () => {
   const modifiers = { shiftKey: false, metaKey: false, ctrlKey: false, altKey: false }
   assert.deepEqual(playbackShortcut({ ...modifiers, key: ' ' }), { type: 'toggle' })
+  assert.deepEqual(playbackShortcut({ ...modifiers, key: 'r' }), { type: 'replay' })
+  assert.deepEqual(playbackShortcut({ ...modifiers, key: 'R', shiftKey: true }), { type: 'replay' })
+  assert.equal(playbackShortcut({ ...modifiers, key: 'r', ctrlKey: true }), undefined)
   assert.deepEqual(playbackShortcut({ ...modifiers, key: 'ArrowRight' }), { type: 'step', ticks: 20, keepPlaying: true })
   assert.deepEqual(playbackShortcut({ ...modifiers, key: 'ArrowLeft', shiftKey: true }), { type: 'step', ticks: -1, keepPlaying: false })
   assert.equal(playbackShortcut({ ...modifiers, key: 'ArrowLeft', altKey: true }), undefined)

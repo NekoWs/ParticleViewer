@@ -47,6 +47,8 @@ const docking = locationOptions.only ? undefined : dockWorkspace(get('workspace'
 bar.hidden = !locationOptions.timeline
 const diagnostic = get('diagnostic-content')
 const playButton = get<HTMLButtonElement>('play')
+const replayButton = get<HTMLButtonElement>('replay')
+const stopButton = get<HTMLButtonElement>('stop')
 const gridButton = get<HTMLButtonElement>('grid')
 const shareButton = get<HTMLButtonElement>('share-preview')
 const exportButton = get<HTMLButtonElement>('export-preview')
@@ -126,15 +128,7 @@ const languages = languagePicker(get('language-control'), refreshLocale)
 const compact = phoneTools(root)
 const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, chooseExample)
 animateDialogEscapes(root)
-const education = lessonPanel(get('lesson-panel'),
-  tick => {
-    player.seek(tick)
-    updateFrame()
-  }, () => {
-    player.seek(0)
-    player.toggle()
-    updateFrame()
-  })
+const education = lessonPanel(get('lesson-panel'))
 let formatter = new Intl.NumberFormat(language())
 const number = (value: number) => formatter.format(value)
 function write(id: string, value: string) {
@@ -231,6 +225,8 @@ function updateFrame() {
   empty.dataset.visible = String(!viewport || Boolean(shownIssue) || !hasParticles)
   write('viewport-message', viewport && shownIssue ? locatedDiagnosticText(shownIssue, editor.source) : t(viewport ? 'viewport.empty' : 'viewport.webgl'))
   playButton.disabled = disabled
+  replayButton.disabled = disabled
+  stopButton.disabled = disabled || (!player.playing && player.frame === 0)
   if (playShown !== player.playing) {
     playShown = player.playing
     playButton.replaceChildren(icon(player.playing ? 'pause' : 'play'))
@@ -353,6 +349,8 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !document.querySelector('dialog[open]')) panel.removeAttribute('data-expanded')
 })
 playButton.addEventListener('click', () => { player.toggle(); updateFrame() })
+replayButton.addEventListener('click', () => { player.replay(); updateFrame() })
+stopButton.addEventListener('click', () => { player.seek(0); updateFrame() })
 slider.addEventListener('input', () => { player.seek(slider.valueAsNumber); updateFrame() })
 for (const { button, by } of jumps) button.addEventListener('click', () => { player.step(by, Math.abs(by) > 1); updateFrame() })
 

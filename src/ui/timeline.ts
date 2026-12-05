@@ -17,6 +17,11 @@ export class Timeline {
     this.playing = !this.playing
   }
 
+  replay() {
+    this.frame = 0
+    this.playing = this.duration > 0
+  }
+
   seek(frame: number, keepPlaying = false) {
     this.frame = Math.max(0, Math.min(this.duration, frame))
     if (!keepPlaying || this.frame >= this.duration) this.playing = false

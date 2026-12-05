@@ -2,7 +2,7 @@ import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
   Crosshair, Download, Film, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
-  SkipForward, Sparkles, Terminal, Trash2, X, Image, FolderOpen, Ellipsis, createElement,
+  SkipForward, Sparkles, Square, Terminal, Trash2, X, Image, FolderOpen, Ellipsis, createElement,
 } from 'lucide'
 import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
@@ -11,7 +11,7 @@ import { dockEdges, resizeEdges } from './dock-layout.ts'
 const icons = {
   aperture: Aperture, docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
   fit: Crosshair, globe: Globe, grid: Grid2X2, maximize: Maximize, minimize: Minimize, orbit: Orbit,
-  play: Play, pause: Pause, reset: RotateCcw, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
+  play: Play, pause: Pause, reset: RotateCcw, stop: Square, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
   clear: Trash2, previousSecond: ChevronsLeft, nextSecond: ChevronsRight,
   texture: Image, folder: FolderOpen, close: X,
   dock: PanelsTopLeft, float: PictureInPicture2,
@@ -100,10 +100,6 @@ export function mountLayout(root: HTMLElement) {
                   <li id="lesson-step-1"></li>
                   <li id="lesson-step-2"></li>
                 </ol>
-                <div class="lesson-playback">
-                  <button type="button" id="lesson-observe"></button>
-                  <button type="button" id="lesson-replay"><i data-icon="play"></i><span data-i18n="lesson.replay"></span></button>
-                </div>
               </div>
             </details>
             ${button('lesson-close', 'close', 'lesson.close')}
@@ -146,7 +142,11 @@ export function mountLayout(root: HTMLElement) {
         <div class="timeline" id="timeline" role="group" data-label="timeline.title">
           <input id="progress" type="range" min="0" max="1" step="1" value="0" data-tip="timeline.drag" />
           <div class="timeline-controls">
-            ${button('play', 'play', 'timeline.play', 'icon-button play-button')}
+            <div class="playback-actions">
+              ${button('play', 'play', 'timeline.play', 'icon-button play-button')}
+              ${button('replay', 'reset', 'timeline.replay', 'icon-button', ' aria-keyshortcuts="R"')}
+              ${button('stop', 'stop', 'timeline.stop')}
+            </div>
             <div class="readout"><output id="timecode">00:00.00</output><span class="readout-divider">/</span><span id="endcode">00:00.00</span></div>
             <div class="transport">
               ${button('previous-second', 'previousSecond', 'timeline.previousSecond')}

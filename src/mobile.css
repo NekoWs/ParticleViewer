@@ -209,7 +209,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .editor-heading .touch-inspect { display: inline-flex; }
   .workspace { --split-gap: 16px; }
   .dock-choices button, .example-tabs button, .language-option,
-  .share-actions button, .export-actions button, .color-footer button, .color-modes button, .lesson-playback button,
+  .share-actions button, .export-actions button, .color-footer button, .color-modes button,
   .texture-choice, .texture-transport .icon-button, .formula-axes button { min-height: 44px; }
   .lesson-panel #lesson-close { width: 36px; height: 36px; }
   .lesson-panel summary { min-height: 44px; padding-top: 13px; }
@@ -253,10 +253,10 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
     .viewport-info { top: 65px; left: 11px; }
     .axes { right: 9px; bottom: 6px; }
     .timeline:not([hidden]) {
-      --playback-button-size: clamp(28px, calc((100cqw - 26px) / 6), 44px);
+      --playback-button-size: clamp(23px, calc((100cqw - 30px) / 8), 44px);
       display: grid;
-      grid-template-areas: 'scrub scrub scrub time time time' 'play transport transport transport transport full';
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-areas: 'scrub scrub scrub scrub time time time time' 'playback playback playback transport transport transport transport full';
+      grid-template-columns: repeat(8, minmax(0, 1fr));
       align-items: center;
       gap: 1px 2px;
       padding-inline: 8px;
@@ -270,12 +270,14 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
       height: auto;
       aspect-ratio: 1;
     }
-    .timeline-controls .play-button { grid-area: play; }
+    .timeline-controls .playback-actions { grid-area: playback; }
     .timeline-controls #fullscreen { grid-area: full; justify-self: end; }
-    .timeline-controls .transport { grid-area: transport; justify-self: stretch; justify-content: space-evenly; gap: 0; }
+    .timeline-controls .transport { grid-area: transport; }
+    .timeline-controls :is(.playback-actions, .transport) { justify-self: stretch; justify-content: space-evenly; gap: 0; }
+    .timeline-controls .playback-actions .icon-button { max-width: 33.33%; }
     .timeline-controls .transport .icon-button { max-width: 25%; }
   }
   @container (max-width: 265px) {
-    .timeline:not([hidden]) { grid-template-areas: 'scrub scrub time time time time' 'play transport transport transport transport full'; }
+    .timeline:not([hidden]) { grid-template-areas: 'scrub scrub scrub time time time time time' 'playback playback playback transport transport transport transport full'; }
   }
 }

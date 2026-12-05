@@ -355,14 +355,6 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .lesson-body { display: grid; gap: 9px; padding: 0 12px 12px; }
 .lesson-steps { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.35em; color: var(--text); font-size: .77rem; line-height: 1.55; overflow-wrap: anywhere; }
 .lesson-steps li::marker { color: var(--accent); }
-.lesson-playback { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
-.lesson-playback button {
-  display: inline-flex; align-items: center; gap: 4px; min-height: 27px; padding: 0 6px;
-  border: 1px solid transparent; border-radius: 5px; background: transparent;
-  color: var(--muted); font-size: .73rem; cursor: pointer;
-}
-.lesson-playback button:hover { color: var(--text); background: #242936; border-color: #42485b; }
-.lesson-playback svg { width: 13px; height: 13px; }
 .command-input {
   position: relative;
   min-height: 0;
@@ -659,10 +651,11 @@ body:has(.preview-panel[data-expanded]) { overflow: hidden; }
 .timeline { min-width: 0; border-top: 1px solid var(--edge); background: #191b22; padding: 5px 15px 8px; }
 .timeline[hidden] { display: none; }
 .timeline-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
-.transport { display: flex; align-items: center; gap: 4px; }
+.playback-actions, .transport { display: flex; align-items: center; gap: 4px; }
 .timeline-controls .icon-button { width: 32px; height: 33px; }
 .timeline-controls .play-button { width: 36px; color: var(--accent); }
 .play-button svg { width: 18px; height: 18px; fill: currentColor; }
+#stop svg { width: 15px; height: 15px; fill: currentColor; }
 .readout { display: flex; align-items: center; gap: 6px; color: var(--muted); font: .73rem var(--mono); white-space: nowrap; }
 .readout output { color: var(--text); font-weight: 650; }
 .readout-divider { color: #777d90; }
@@ -727,18 +720,20 @@ body:has(.preview-panel[data-expanded]) { overflow: hidden; }
   .viewport-actions { top: 8px; right: 8px; }
   .viewport-actions .icon-button { width: 30px; height: 30px; }
 }
-@container (max-width: 355px) {
+@container (max-width: 480px) {
   .timeline { padding-inline: 8px; }
   .timeline-controls { gap: 4px; }
   .timeline-controls .icon-button { width: 26px; }
-  .timeline-controls .transport { gap: 1px; }
+  .timeline-controls :is(.playback-actions, .transport) { gap: 1px; }
+}
+@container (max-width: 375px) {
+  .timeline-controls { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .timeline-controls .transport { grid-area: 2 / 1 / auto / -1; justify-self: center; }
 }
 @container (max-width: 275px) {
   .viewport-actions .icon-button { width: 25px; height: 27px; }
   .viewport-actions .toolbar-divider { display: none; }
   .viewport-info { top: 72px; left: 8px; }
-  .timeline-controls { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .timeline-controls .transport { grid-area: 2 / 1 / auto / -1; justify-self: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; }

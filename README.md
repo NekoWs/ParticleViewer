@@ -56,6 +56,8 @@ The preview also reads `execute as @p run pdraw camera …` in data pack functio
 | Inspect and edit a formula | Ctrl+click or Ctrl+Enter inside the formula |
 | Open the color picker | Ctrl+click a named color, HEX value, or a `color(...)` call with numeric constants |
 | Play or pause | Click the scene without dragging, or press Space |
+| Replay from the start | Click Replay or press R |
+| Stop and return to the start | Click Stop |
 | Seek by one second | Left/Right |
 | Step by one frame | Shift+Left/Right |
 

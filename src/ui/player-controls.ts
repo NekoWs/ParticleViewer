@@ -4,6 +4,7 @@ import type { Timeline } from './timeline.ts'
 export function playbackShortcut(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'>) {
   if (event.metaKey || event.ctrlKey || event.altKey) return
   if (event.key === ' ') return { type: 'toggle' } as const
+  if (event.key.toLowerCase() === 'r') return { type: 'replay' } as const
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
   const direction = event.key === 'ArrowLeft' ? -1 : 1
   return { type: 'step', ticks: direction * (event.shiftKey ? 1 : TICKS_PER_SECOND), keepPlaying: !event.shiftKey } as const
@@ -43,11 +44,12 @@ export function playerControls(stage: HTMLElement, bar: HTMLElement, progress: H
       (target?.closest('input') && target !== progress)) return
     if (target?.closest('button, a') && (shortcut.type === 'toggle' || !bar.contains(target))) return
     event.preventDefault()
-    if (shortcut.type === 'toggle') {
-      if (!event.repeat) toggle()
-    } else {
+    if (shortcut.type === 'step') {
       player.step(shortcut.ticks, shortcut.keepPlaying)
       update()
+    } else if (!event.repeat) {
+      if (shortcut.type === 'replay') { player.replay(); update() }
+      else toggle()
     }
   })
 }
