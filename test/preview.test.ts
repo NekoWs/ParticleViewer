@@ -52,6 +52,17 @@ test('armillary rails stay separate and the prism rift keeps its original igniti
   assert.ok(seam.frame(ignition.poster).segments.length)
 })
 
+test('the jet example keeps its direction tables readable and copies all 68 strands', () => {
+  const jets = examples.find(example => example.id === 'supernova-jets')!
+  const rows = jets.command.split('\n').filter(line => /^  (?:\d+|else) -> vec3\(/.test(line))
+  assert.equal(rows.length, 68)
+  const copied = copyCommands(jets.command)
+  assert.equal(copied.split('\n').length, 5)
+  const frame = preview(copied).frame(jets.poster)
+  assert.equal(frame.count, 68 * 21)
+  assert.equal(frame.segments.length, 68 * 20)
+})
+
 test('syntax spans follow the game categories, including escaped formula whitespace', () => {
   assert.equal(chatCommand('pdraw draw text "A  B\nC"'), '/pdraw draw text "A  B\\nC"')
   const source = '/pdraw draw expr count 4 "vec3(u,\\nPI,0)" look style square glow true emission 1 size 0.2'
