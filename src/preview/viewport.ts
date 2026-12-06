@@ -8,7 +8,6 @@ import { trailPath } from './trails.ts'
 import { EMPTY_FRAME, type Frame, type Preview } from './model.ts'
 
 const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 type CaptureSize = { width: number; height: number }
 
 export class Viewport {
@@ -26,6 +25,8 @@ export class Viewport {
   private dirty = true
   private hasFramed = false
   private readonly touch = matchMedia('(pointer: coarse)')
+  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  private axisRotation?: THREE.Quaternion
   private gridEnabled = true
 
   constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets,
@@ -75,7 +76,7 @@ export class Viewport {
       this.smoothing = shot.smooth
       const target = new THREE.Vector3(...shot.target)
       const camera = new THREE.Vector3(...shot.position)
-      if (!shot.smooth || reducedMotion()) {
+      if (!shot.smooth || this.reducedMotion.matches) {
         this.focus = undefined
         this.camera.position.copy(camera)
         this.controls.target.copy(target)
@@ -129,7 +130,7 @@ export class Viewport {
     this.gridTarget.set(sphere.center.x, Math.min(0, box.min.y - Math.max(.18, sphere.radius * .1)), sphere.center.z)
     this.scene.grid.scale.setScalar(scale)
     this.scene.grid.material.uniforms.extent.value = scale
-    if (!this.hasFramed || reducedMotion()) {
+    if (!this.hasFramed || this.reducedMotion.matches) {
       this.camera.position.copy(camera)
       this.controls.target.copy(sphere.center)
       this.scene.grid.position.copy(this.gridTarget)
@@ -140,7 +141,7 @@ export class Viewport {
   }
 
   render(delta: number) {
-    const fraction = reducedMotion() ? 1 : 1 - Math.exp(-Math.min(.05, delta) * (this.smoothing || 13))
+    const fraction = this.reducedMotion.matches ? 1 : 1 - Math.exp(-Math.min(.05, delta) * (this.smoothing || 13))
     if (this.focus) {
       this.controls.target.lerp(this.focus.center, fraction)
       this.camera.position.lerp(this.focus.camera, fraction)
@@ -236,8 +237,11 @@ export class Viewport {
 
   private updateAxis() {
     const axesElement = this.axis
-    if (!axesElement) return
-    const cameraSpace = this.camera.quaternion.clone().invert()
+    const rotation = this.camera.quaternion
+    if (!axesElement || this.axisRotation?.equals(rotation)) return
+    this.axisRotation ??= new THREE.Quaternion()
+    this.axisRotation.copy(rotation)
+    const cameraSpace = rotation.clone().invert()
     const axes: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
     axes.forEach((axis, i) => {
       const point = new THREE.Vector3(...axis).applyQuaternion(cameraSpace)

@@ -22,8 +22,10 @@ const zero: Vec3 = [0, 0, 0]
 const axes = new Map([['x', 0], ['y', 1], ['z', 2], ['r', 0], ['g', 1], ['b', 2], ['a', 3]])
 const MAX_SIMULATION_TICKS = 400
 const MAX_EMITTED_PARTICLES = 65_536
+export const REWIND_PARTICLE_BUDGET = 6 * MAX_PARTICLES
 
-export function emission(command: EmitterCommand, resolve?: PointResolver, fieldQuery?: ForceQuery, operations: ParticleOperation[] = []): Preview {
+export function emission(command: EmitterCommand, resolve?: PointResolver, fieldQuery?: ForceQuery,
+  operations: ParticleOperation[] = [], rewindBudget = REWIND_PARTICLE_BUDGET): Preview {
   const { sample, look, subemit } = command
   const warnings: string[] = []
   if (command.dryrun || !command.action) {
@@ -66,19 +68,33 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     tick: !curve && !command.updates.size ? command.from - 1 : -1, cursor: 0,
     variables: Object.fromEntries(command.variables), particles: [], children: [], detached: [],
   })
-  let current = before()
-  let previous = current
+  const initial = before()
+  let current = initial
+  const recent = new Map<number, { state: State; weight: number }>()
+  let recentWeight = 0
   const checkpoints = new Map<number, State>()
-  const checkpointLimit = Math.min(10, Math.max(1, Math.floor(10 * MAX_PARTICLES / Math.min(peak, limit))))
+  const trailWeight = 1 + Math.ceil(trail / 4)
+  const checkpointWeight = Math.min(peak, limit) * trailWeight + (subemit ? capacity : 0)
+  const checkpointLimit = Math.min(16, Math.max(1, Math.floor(10 * MAX_PARTICLES / checkpointWeight)))
+  const checkpointSpacing = checkpointLimit === 1 ? 25 : Math.max(1, Math.ceil((duration - initial.tick) / (checkpointLimit + 1)))
+  const usesRandom = [command.orbit, command.filter, command.kill, look.colorFormula, curve?.formula,
+    ...command.birth.values(), ...command.motion.values(), ...command.updates.values(), ...command.lets.values(),
+    ...operations.flatMap(operation => [operation.where, ...(operation.rules?.values() ?? [])]),
+  ].some(formula => formula?.usesRandom)
+  const glowLook = Boolean(look.glow) ? look : { ...look, glow: true }
+  const plainLook = look.glow ? { ...look, glow: false } : look
+  const childLook = look.glow === false ? look : { ...look, glow: false }
   const anchorAt = (state: State) => add(command.origin, command.orbit
     ? evaluateFormula(command.orbit, withLets(command, { ...state.variables, t: state.tick * 50, dt: 1 }), 'vector') : zero)
 
   function step(state: State): State {
     const tick = state.tick + 1
-    const oldValues = { ...state.variables, t: tick * 50, dt: 1 }
-    const updates = command.updates.size ? withLets(command, oldValues) : oldValues
-    const variables: Variables = { ...state.variables }
-    for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar')
+    let variables = state.variables
+    if (command.updates.size) {
+      const updates = withLets(command, { ...variables, t: tick * 50, dt: 1 })
+      variables = { ...variables }
+      for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar')
+    }
     const children = state.children.filter(child => tick - child.born < childLife)
     const childTails = childLinger ? state.children.filter(child => tick - child.born >= childLife &&
       tick - child.born < childLife + childLinger).slice(-64) : []
@@ -166,19 +182,47 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   }
 
   function at(tick: number) {
-    if (tick < current.tick - 1) {
-      current = [...checkpoints.values()].reverse().find(state => state.tick < tick) ?? before()
-      previous = current
+    if (tick <= initial.tick) return initial
+    if (tick === current.tick) return current
+    const cached = recent.get(tick)?.state ?? checkpoints.get(tick)
+    if (cached) return cached
+    if (tick !== current.tick + 1) {
+      let start = current.tick < tick ? current : initial
+      for (const state of checkpoints.values()) {
+        if (state.tick > start.tick && state.tick < tick) start = state
+      }
+      for (const { state } of recent.values()) {
+        if (state.tick > start.tick && state.tick < tick) start = state
+      }
+      // A replay through random() may take a different path. Discard the old future before branching.
+      if (usesRandom && tick < current.tick) {
+        for (const [key, entry] of recent) if (key > start.tick) {
+          recent.delete(key)
+          recentWeight -= entry.weight
+        }
+        for (const key of checkpoints.keys()) if (key > start.tick) checkpoints.delete(key)
+      }
+      current = start
     }
     while (current.tick < tick) {
-      previous = current
       current = step(current)
-      if (current.tick % 25 === 0 && !checkpoints.has(current.tick)) {
+      // Retain adjacent ticks for scrubbing, with sparse checkpoints spanning longer jumps.
+      if (!recent.has(current.tick)) {
+        const weight = 1 + (current.particles.length + current.detached.length) * trailWeight + current.children.length
+        recent.set(current.tick, { state: current, weight })
+        recentWeight += weight
+        while (recent.size > 2 && (recentWeight > rewindBudget || recent.size > MAX_SIMULATION_TICKS + 1)) {
+          const [oldest, entry] = recent.entries().next().value!
+          recentWeight -= entry.weight
+          recent.delete(oldest)
+        }
+      }
+      if ((current.tick - initial.tick) % checkpointSpacing === 0 && !checkpoints.has(current.tick)) {
         checkpoints.set(current.tick, current)
         if (checkpoints.size > checkpointLimit) checkpoints.delete(checkpoints.keys().next().value!)
       }
     }
-    return current.tick === tick ? current : previous
+    return current
   }
 
   const first = before()
@@ -252,7 +296,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         }
         const view: Point = {
           position, color,
-          look: Boolean(p.glow) === Boolean(look.glow) ? look : { ...look, glow: Boolean(p.glow) },
+          look: p.glow ? glowLook : plainLook,
           scale: mix(p.scale, b.scale, fraction) * size, velocity: p.velocity,
           age, life: curve ? curve.duration - p.born : command.life,
         }
@@ -283,7 +327,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         const visualAge = alive ? age : childLife - 1
         const position = add(child.position, multiply(child.velocity, visualAge))
         const point: Point = { position, color: child.color, velocity: child.velocity, scale: child.scale,
-          age: visualAge, life: childLife, look: { ...look, glow: false } }
+          age: visualAge, life: childLife, look: childLook }
         if (alive) {
           points.push(point)
           frame.count++
@@ -380,10 +424,8 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
 }
 
 function withLets(command: EmitterCommand, vars: Variables) {
-  if (!command.lets.size) return vars
-  const scope = { ...vars }
-  for (const [key, fn] of command.lets) scope[key] = fn(scope)
-  return scope
+  for (const [key, fn] of command.lets) vars[key] = fn(vars)
+  return vars
 }
 
 function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery) {

@@ -52,16 +52,19 @@ export class Strands {
     this.hasTranslucency = false
     this.hasThroughBlocks = false
 
-    const addSegment = (segment: Segment) => {
+    const addSegment = (segment: Segment, trailTexture?: TextureSample) => {
       const { look, age, life } = segment.from
       if (look.light_only) return
       if (segment.from.color[3] <= 0 && segment.to.color[3] <= 0 &&
         (!('edge' in segment) || segment.edge.every(point => point.color[3] <= 0))) return
-      const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
-      const key = [texture.image.texture.id, Number(Boolean(look.additive)), Number(Boolean(look.through_blocks))].join('/')
-      const list = groups.get(key) ?? []
+      const texture = trailTexture ?? this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
+      const key = `${texture.image.texture.id}/${look.additive ? 1 : 0}${look.through_blocks ? 1 : 0}`
+      let list = groups.get(key)
+      if (!list) {
+        list = []
+        groups.set(key, list)
+      }
       list.push({ segment, texture })
-      groups.set(key, list)
       this.hasEmission ||= (look.emission ?? 0) > 0
       this.hasTranslucency ||= !look.through_blocks && !look.additive
       this.hasThroughBlocks ||= Boolean(look.through_blocks)
@@ -72,7 +75,7 @@ export class Strands {
       if (look.light_only) continue
       const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
       const height = particleDimensions(trail.point, texture.sizeFactor)[1] * .5
-      for (const segment of trailSegments(trail, height, camera, Infinity)) addSegment(segment)
+      for (const segment of trailSegments(trail, height, camera, Infinity)) addSegment(segment, texture)
     }
     for (const [key, samples] of groups) {
       for (let start = 0; start < samples.length; start += this.batchSize) {

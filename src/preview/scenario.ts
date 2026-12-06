@@ -1,12 +1,12 @@
 import { type DrawCommand, type ProgramTemplate } from '../command/draw.ts'
 import { parseEmitter, type EmitterCommand, type ParticleOperation } from '../command/emitter.ts'
-import { CommandInput, CommandIssue, type MessageArgs, type Vec3 } from '../command/input.ts'
+import { CommandInput, CommandIssue, MAX_PARTICLES, type MessageArgs, type Vec3 } from '../command/input.ts'
 import type { CameraShot, LocalOperation } from '../command/local.ts'
 import type { MorphOptions, PointResolver, PointTarget } from '../command/morph.ts'
 import type { CommandEntry } from '../command/parse.ts'
 import type { Field } from '../command/fields.ts'
 import { drawing } from './drawing.ts'
-import { emission } from './emission.ts'
+import { emission, REWIND_PARTICLE_BUDGET } from './emission.ts'
 import { subtract } from './geometry.ts'
 import { type Frame, type Preview } from './model.ts'
 import { pointSetOperation } from './pointsets.ts'
@@ -15,6 +15,7 @@ import { coverage } from './coverage.ts'
 import { LocalRuntime } from './runtime.ts'
 
 const origin: Vec3 = [0, 0, 0]
+const SCENE_REWIND_PARTICLE_BUDGET = 40 * MAX_PARTICLES
 type Group = { command: DrawCommand; preview?: Preview; draft?: MorphOptions; offset: number }
 type Instance = { command: EmitterCommand; operations: ParticleOperation[]; stopped?: boolean }
 type EmitterEntry = { declaration: EmitterCommand; instances: Instance[]; offset: number }
@@ -70,16 +71,21 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
 
   const previews = [...anonymous, ...Array.from(named.values(), entry => entry.preview).filter((value): value is Preview => Boolean(value))]
   const fieldQuery = fields.size ? forceFields([...fields.values()]) : undefined
+  const runtimeSources = [...runtime.sources()]
+  let emitterCount = runtimeSources.length
+  for (const entry of emitters.values()) emitterCount += entry.instances.length
+  // Many per-member emitters share the rewind budget so their tick histories cannot grow independently.
+  const rewindBudget = Math.min(REWIND_PARTICLE_BUDGET, Math.floor(SCENE_REWIND_PARTICLE_BUDGET / Math.max(1, emitterCount)))
   for (const entry of emitters.values()) {
     for (const { command, operations, stopped } of entry.instances) {
       try {
         const anchor = resolveAnchor(command, new Set([command.name]))
         previews.push(emission({ ...command, origin: anchor, until: stopped ? Math.min(command.until, 1) : command.until },
-          resolver, fieldQuery, operations))
+          resolver, fieldQuery, operations, rewindBudget))
       } catch (error) { rethrowAt(error, entry.offset) }
     }
   }
-  for (const source of runtime.sources()) previews.push(emission(source.command, source.resolve ?? resolver, fieldQuery))
+  for (const source of runtimeSources) previews.push(emission(source.command, source.resolve ?? resolver, fieldQuery, [], rewindBudget))
   const previewPoints = !previews.length && inspection ? inspection : []
   const fallback: Frame = {
     points: previewPoints.map(position => ({ position, color: [.55, .87, 1, 1], scale: 1, look: { size: [.07, .07], glow: true } })),

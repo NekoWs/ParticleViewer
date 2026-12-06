@@ -131,7 +131,7 @@ export class Sprites {
       const through = Boolean(look.through_blocks)
       this.translucent ||= !through && !additive && !opaque
       this.hasThroughBlocks ||= through
-      const key = [texture.image.texture.id, model.id, Number(additive), Number(opaque), Number(through)].join('/')
+      const key = `${texture.image.texture.id}/${model.id}/${Number(additive)}${Number(opaque)}${Number(through)}`
       let group = grouped.get(key)
       if (!group) {
         group = { settings: { texture: texture.image.texture, model, additive, opaque, through }, samples: [] }
@@ -248,7 +248,7 @@ export function particleDimensions({ look, scale, velocity, morphSize }: Point, 
   const explicit = look.size
   const axis = explicit && !look.relativeSize ? 1 : .2 * density
   const base = explicit ?? [1, 1]
-  const gain = look.align_velocity !== false && velocity ? 1 + Math.hypot(...velocity) * (look.stretch ?? 0) : 1
+  const gain = look.stretch && velocity && look.align_velocity !== false ? 1 + Math.hypot(...velocity) * look.stretch : 1
   if (morphSize !== undefined) {
     const width = .2 * density * morphSize
     return [width * gain, width * (base[0] > 0 && base[1] > 0 ? base[1] / base[0] : 1)]

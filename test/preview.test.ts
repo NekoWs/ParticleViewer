@@ -149,6 +149,34 @@ test('emitter interpolation and rewind reproduce the same frame', () => {
   assert.equal(model.frame(model.duration).count, 0)
 })
 
+test('reverse scrubbing reuses visited emitter ticks and their fractional frames', () => {
+  const { command } = parseCommand('/pdraw particle emitter rewind sample count 16 move { pos.y = t / 50 + u } rate all life 180 burst')
+  assert.ok(command?.kind === 'emitter')
+  const motion = command.motion.get('pos.y')!
+  let evaluations = 0
+  command.motion.set('pos.y', vars => {
+    evaluations++
+    return motion(vars)
+  })
+  const model = createPreview(command)
+  const frames = Array.from({ length: 170 }, (_, tick) => model.frame(tick + .5))
+  const afterForward = evaluations
+  for (let tick = frames.length - 1; tick >= 0; tick--) assert.deepEqual(model.frame(tick + .5), frames[tick])
+  assert.equal(evaluations, afterForward)
+})
+
+test('rewinding past retained ticks never blends two random emitter histories', () => {
+  const { command } = parseCommand('/pdraw particle emitter rewind sample count 1000 spawn { pos.x = random() } rate all life 100 burst')
+  assert.ok(command?.kind === 'emitter')
+  assert.equal(command.birth.get('pos.x')?.usesRandom, true)
+  let serial = 0
+  command.birth.set('pos.x', Object.assign(() => ++serial, { usesRandom: true as const }))
+  const model = createPreview(command)
+  model.frame(85)
+  const position = model.frame(0).points[0].position
+  for (let tick = .5; tick <= 12; tick += .5) assert.deepEqual(model.frame(tick).points[0].position, position)
+})
+
 test('emitter interpolation keeps serials aligned across a removal', () => {
   const model = preview('/pdraw particle emitter sparks sample count 4 spawn vec3(i,0,0) move vec3(0,1,0) kill "i==1 && age>=2" rate all life 10 burst')
   assert.deepEqual(model.frame(1.5).points.map(point => point.position), [

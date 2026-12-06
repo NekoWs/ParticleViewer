@@ -3,7 +3,7 @@ import { fbm, mulberry, noise3D } from './noise.ts'
 
 export type Value = number | boolean | string | number[] | { [key: string]: Value }
 export type Variables = Record<string, Value>
-export interface Formula { (variables: Variables): Value; offset?: number }
+export interface Formula { (variables: Variables): Value; offset?: number; usesRandom?: true }
 export type FormulaInspection = {
   from: number; to: number; source: string; label: string
   evaluate?: Formula; assigned?: string[]; expandedSource?: string
@@ -255,7 +255,10 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
     const token = stream[cursor++]
     if (!token) fail()
     const { text } = token
-    if (numberToken.test(text)) return () => Number(text)
+    if (numberToken.test(text)) {
+      const value = Number(text)
+      return () => value
+    }
     if (text.startsWith('"')) {
       let value: string
       try { value = JSON.parse(text) } catch { return fail(token) }
@@ -311,9 +314,22 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         while (take(','))
       }
       expect(')')
-      return vars => functions[text](...argumentsList.map(argument => argument(vars)) as never[])
+      const fn = functions[text] as (...args: Value[]) => Value
+      const [a, b, c, d] = argumentsList
+      // Common math calls can evaluate arguments without allocating an array for each particle.
+      switch (argumentsList.length) {
+        case 0: return () => fn()
+        case 1: return vars => fn(a(vars))
+        case 2: return vars => fn(a(vars), b(vars))
+        case 3: return vars => fn(a(vars), b(vars), c(vars))
+        case 4: return vars => fn(a(vars), b(vars), c(vars), d(vars))
+        default: return vars => fn(...argumentsList.map(argument => argument(vars)))
+      }
     }
-    if (Object.hasOwn(constants, text)) return () => constants[text]
+    if (Object.hasOwn(constants, text)) {
+      const value = constants[text]
+      return () => value
+    }
     if (names && !names.has(text)) fail(token)
     return vars => Object.hasOwn(vars, text) ? vars[text] : NaN
   }
@@ -382,6 +398,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
 
   const evaluate = expression()
   if (cursor !== stream.length) fail()
+  if (stream.some((token, i) => token.text === 'random' && stream[i + 1]?.text === '(')) evaluate.usesRandom = true
   return evaluate
 }
 

@@ -77,6 +77,7 @@ let autoStart = locationOptions.autoplay
 let previousTick = -1
 let previousTime = performance.now()
 let pendingCommand: { source: string; typing?: boolean } | undefined
+let pendingSeek = false
 let selected: ExampleId | undefined
 let issue: CommandIssue | undefined
 let quietIssue = false
@@ -191,6 +192,7 @@ function refreshReadouts() {
 }
 
 function updateFrame() {
+  pendingSeek = false
   if (previousTick !== player.frame) {
     previousTick = player.frame
     try {
@@ -210,9 +212,10 @@ function updateFrame() {
   const disabled = !player.duration
   const progress = disabled ? 0 : player.frame / player.duration
   slider.disabled = disabled
-  slider.value = String(tick)
+  if (slider.valueAsNumber !== tick) slider.value = String(tick)
   slider.style.setProperty('--progress', (progress * 100) + '%')
-  slider.setAttribute('aria-valuetext', t('timeline.seconds', { value: (tick / TICKS_PER_SECOND).toFixed(2) }))
+  const valueText = t('timeline.seconds', { value: (tick / TICKS_PER_SECOND).toFixed(2) })
+  if (slider.getAttribute('aria-valuetext') !== valueText) slider.setAttribute('aria-valuetext', valueText)
   const now = timecode(player.frame)
   write('timecode', now)
   write('particle-count', t('viewport.particleCount', { count: number(frame.count) }))
@@ -350,7 +353,10 @@ document.addEventListener('keydown', event => {
 playButton.addEventListener('click', () => { player.toggle(); updateFrame() })
 replayButton.addEventListener('click', () => { player.replay(); updateFrame() })
 stopButton.addEventListener('click', () => { player.seek(0); updateFrame() })
-slider.addEventListener('input', () => { player.seek(slider.valueAsNumber); updateFrame() })
+slider.addEventListener('input', () => {
+  player.seek(slider.valueAsNumber)
+  pendingSeek = true
+})
 for (const { button, by } of jumps) button.addEventListener('click', () => { player.step(by, Math.abs(by) > 1); updateFrame() })
 
 function render(time: number) {
@@ -361,10 +367,8 @@ function render(time: number) {
     pendingCommand = undefined
     refreshCommand(source, false, typing)
   }
-  if (player.playing) {
-    player.advance(dt, locationOptions.only)
-    updateFrame()
-  }
+  if (player.playing) player.advance(dt, locationOptions.only)
+  if (pendingSeek || previousTick !== player.frame) updateFrame()
   viewport?.render(dt)
   requestAnimationFrame(render)
 }
