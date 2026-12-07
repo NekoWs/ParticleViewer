@@ -1,0 +1,152 @@
+import { readLook, type Look } from './appearance.ts'
+import { readInlineFormula, type Formula } from './formula.ts'
+import { CommandInput, CommandIssue } from './input.ts'
+
+const separators = /[;\r\n]/
+const formulaDelimiters = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|[()\[\]{};\r\n]/g
+
+// Unlike the legacy token reader, block statements also end at punctuation or a newline.
+export class BlockInput {
+  readonly joins: number[] = []
+  readonly input: CommandInput
+  constructor(input: CommandInput) { this.input = input }
+
+  private get source() { return this.input.source }
+
+  peek() {
+    return /^[^\s{}();,=]+/.exec(this.source.slice(this.input.skip()))?.[0] ?? ''
+  }
+
+  at(token: string) {
+    const previous = this.input.cursor
+    const offset = this.input.skip()
+    const matches = token.length === 1 && '{}();,='.includes(token) ? this.source[offset] === token : this.peek() === token
+    this.input.cursor = previous
+    return matches
+  }
+
+  word(label: string, kind: 'keyword' | 'value' | 'variable' | 'number' = 'keyword') {
+    const value = this.peek()
+    if (!value) this.input.want(label)
+    this.input.last = this.input.cursor
+    this.input.cursor += value.length
+    this.input.mark(this.input.last, this.input.cursor, kind)
+    return value
+  }
+
+  choice<T extends string>(choices: readonly T[]): T {
+    this.input.suggest(choices)
+    if (!choices.includes(this.peek() as T)) this.input.want(choices.join('/'))
+    return this.word(choices.join('/')) as T
+  }
+
+  expect(value: string) { this.choice([value]) }
+
+  integer(label: string, min: number, max: number) {
+    const raw = this.word(label, 'number')
+    if (!/^\+?\d+$/.test(raw)) this.input.fail('issue.integer', { label })
+    const value = Number(raw)
+    if (!Number.isSafeInteger(value) || value < min || value > max) this.input.fail('issue.range', { label, min, max })
+    return value
+  }
+
+  accept(symbol: string) {
+    if (!this.at(symbol)) return false
+    this.input.last = this.input.skip()
+    this.input.cursor++
+    this.input.mark(this.input.last, this.input.cursor, 'operator')
+    return true
+  }
+
+  symbol(value: string) {
+    this.input.suggest([value])
+    if (!this.accept(value)) this.input.want(value)
+  }
+
+  private spaces() {
+    while (/[ \t]/.test(this.source[this.input.cursor] ?? '')) this.input.cursor++
+  }
+
+  breaks() {
+    for (;;) {
+      this.spaces()
+      const char = this.source[this.input.cursor] ?? ''
+      if (separators.test(char)) {
+        if (char === '\n') this.joins.push(this.input.cursor)
+        this.input.cursor++
+      } else if (this.source.startsWith('//', this.input.cursor)) {
+        const newline = this.source.indexOf('\n', this.input.cursor)
+        this.input.cursor = newline < 0 ? this.source.length : newline
+      } else if (this.source.startsWith('/*', this.input.cursor)) {
+        const closure = this.source.indexOf('*/', this.input.cursor + 2)
+        if (closure < 0) this.input.expectMore('*/')
+        this.input.cursor = closure + 2
+      } else return
+    }
+  }
+
+  endStatement() {
+    this.spaces()
+    const char = this.source[this.input.cursor] ?? ''
+    if (!char) this.input.expectMore('}')
+    if (char === '}' || separators.test(char) || this.source.startsWith('//', this.input.cursor) ||
+        this.source.startsWith('/*', this.input.cursor)) return
+    this.input.fail('issue.expected', { label: '; or }' }, this.input.cursor)
+  }
+
+  limit(start: number, closing = false) {
+    let depth = 0
+    for (const match of this.source.slice(start).matchAll(formulaDelimiters)) {
+      const token = match[0]
+      if (token.startsWith('//') || token.startsWith('/*') || token.startsWith('"')) continue
+      if (!depth && (closing ? token === ')' : token === ';' || token === '}' || token === '\n' || token === '\r')) return start + match.index
+      if ('([{'.includes(token)) depth++
+      else if (')]}'.includes(token)) depth--
+    }
+    return this.source.length
+  }
+
+  formula(names: ReadonlySet<string>, label: string): Formula {
+    this.spaces()
+    const start = this.input.cursor
+    this.input.cursor = this.limit(start)
+    return readInlineFormula(this.input, start, this.input.cursor, label, names)
+  }
+
+  parens(names: ReadonlySet<string>): Formula {
+    this.symbol('(')
+    const from = this.input.cursor
+    const to = this.limit(from, true)
+    this.input.cursor = to
+    const formula = readInlineFormula(this.input, from, to, 'arg.formula', names)
+    this.symbol(')')
+    return formula
+  }
+
+  /** A single static look option through the normal look parser, retaining its source span. */
+  lookOption(key: string, warnings: Set<string>): Look {
+    const at = this.input.last
+    const from = this.input.cursor
+    const to = this.limit(from)
+    this.input.cursor = to
+    const option = new CommandInput(key + ' ' + this.source.slice(from, to), {}, (tokens, kind, names, offset) =>
+      this.input.suggest(tokens, kind, names, offset === undefined ? offset : from + offset - key.length - 1))
+    try {
+      const result = readLook(option, warnings, 'emitter')
+      if (!option.done) throw new CommandIssue('issue.unexpected', option.cursor, { token: option.peek() })
+      this.input.spans.push(...option.spans.filter(span => span.from > key.length).map(span =>
+        ({ ...span, from: span.from - key.length - 1 + from, to: span.to - key.length - 1 + from })))
+      this.input.cursor = to
+      return result
+    } catch (error) {
+      if (error instanceof CommandIssue) throw new CommandIssue(error.key,
+        Math.max(at, from + error.offset - key.length - 1), error.args, error.kind)
+      throw error
+    }
+  }
+}
+
+export function setOnce(input: CommandInput, seen: Set<string>, key: string, at = input.last) {
+  if (seen.has(key)) input.fail('issue.duplicate', { label: key }, at)
+  seen.add(key)
+}

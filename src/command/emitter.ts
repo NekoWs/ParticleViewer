@@ -1,7 +1,8 @@
 import { readLook, type Look } from './appearance.ts'
 import { readAssignmentBlock, readFormula, type Formula } from './formula.ts'
-import { CommandInput, CommandIssue, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
+import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
+import { parsePhasedEmitter, type PhasedEmitter } from './emitter-block.ts'
 
 export type Sample =
   | { kind: 'count'; count: number }
@@ -14,6 +15,7 @@ export type Sample =
 export interface EmitterCommand {
   kind: 'emitter'; name: string; origin: Vec3; sample: Sample; look: Look; dryrun: boolean
   parent?: string
+  phased?: PhasedEmitter
   life: number; rate: number; interval: number; maximum: number; from: number; until: number
   action?: 'start' | 'burst'; mode: string; follow: boolean; strand: number; edgePairs: boolean
   lets: Map<string, Formula>; variables: Map<string, number>; updates: Map<string, Formula>
@@ -36,7 +38,7 @@ const outputFields = ['pos', 'velocity', 'acceleration', 'color', 'scale', 'glow
   'color.r', 'color.g', 'color.b', 'color.a']
 const particleInputs = ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'sample', 'world', 'field']
-export const MAX_EMISSION_RATE = 1_048_576
+export { MAX_EMISSION_RATE }
 const aliases: Record<string, string> = {
   position: 'pos', x: 'pos.x', y: 'pos.y', z: 'pos.z', px: 'pos.x', py: 'pos.y', pz: 'pos.z',
   vx: 'velocity.x', vy: 'velocity.y', vz: 'velocity.z', ax: 'acceleration.x', ay: 'acceleration.y', az: 'acceleration.z',
@@ -66,6 +68,19 @@ export function annotateEmitterOverrides(input: CommandInput, name: string, para
 }
 
 export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: EmitterCommand, name = input.name()): EmitterCommand {
+  if (!base) {
+    // First probe with a fork: legacy at/sample commands keep their original behavior and source spans.
+    const probe = input.fork(input.substitutions)
+    if (probe.take('at') && probe.peek() !== 'emitter' && !probe.peek().startsWith('@')) {
+      const origin = probe.position()
+      if (probe.source[probe.skip()] === '{') {
+        input.spans.push(...probe.spans)
+        input.cursor = probe.cursor
+        return parsePhasedEmitter(input, warnings, defaults(name), origin)
+      }
+      if (probe.done) input.suggest(['{'])
+    }
+  }
   const command: EmitterCommand = base ? { ...base, name, dryrun: false, action: undefined, look: { ...base.look },
     lets: new Map(base.lets), variables: new Map(base.variables), updates: new Map(base.updates),
     birth: new Map(base.birth), motion: new Map(base.motion), state: new Map(base.state),

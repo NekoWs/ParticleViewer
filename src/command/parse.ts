@@ -53,7 +53,7 @@ export function splitCommands(source: string, forChat = false) {
   let line = 0
   let continuation = -1
   let blockDepth = 0
-  let compose = false
+  let structured = false
   let commentEnd = 0
   const comment = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/y
   const input = source.split('')
@@ -74,8 +74,9 @@ export function splitCommands(source: string, forChat = false) {
         if (i > 0 && !joined && /^\s*\/?(?:pdraw|execute)(?:\s|$)/.test(text)) {
           starts.push({ start: i, joinedLines: new Set<number>() })
         }
-        if (/^\s*\/?pdraw\s+particle\s+compose(?:\s|$)/.test(text)) compose = true
-        else if (!joined && /^\s*\/?(?:pdraw|execute)(?:\s|$)/.test(text)) compose = false
+        if (/^\s*\/?pdraw\s+particle\s+compose(?:\s|$)/.test(text)) structured = true
+        else if (/^\s*\/?pdraw\s+particle\s+emitter\s+(?:"[A-Za-z0-9_.:-]+"|[A-Za-z0-9_.:-]+)\s+at\s+[^\s{}]+\s+[^\s{}]+\s+[^\s{}]+\s+\{/.test(source.slice(i))) structured = true
+        else if (!joined && /^\s*\/?(?:pdraw|execute)(?:\s|$)/.test(text)) structured = false
       }
     }
     if (blockDepth && !quoted && char === '/' && i >= commentEnd) {
@@ -85,7 +86,7 @@ export function splitCommands(source: string, forChat = false) {
     if (i < commentEnd) {
       if (char === '\n') line = i + 1
       else if (forChat) input[i] = ' '
-    } else if (!quoted && char === '{' && (blockDepth || compose || assignmentStart.test(source.slice(i)))) blockDepth++
+    } else if (!quoted && char === '{' && (blockDepth || structured || assignmentStart.test(source.slice(i)))) blockDepth++
     else if (!quoted && char === '}' && blockDepth) blockDepth--
     else if (char === '\\' && quoted && i + 1 < source.length && source[i + 1] !== '\n') i++
     else if (char === '\\' && !quoted) {
@@ -108,11 +109,10 @@ export function splitCommands(source: string, forChat = false) {
 export function copyCommands(source: string) {
   return splitCommands(source, true).map(chunk => {
     let copy = chunk.source
-    if (/^\s*\/?pdraw\s+particle\s+compose(?:\s|$)/.test(copy)) {
-      const { command } = parseSingle(copy)
-      if (command?.kind === 'compose') for (const at of [...command.separators].reverse()) {
-        copy = copy.slice(0, at) + ';' + copy.slice(at + 1)
-      }
+    const { command } = parseSingle(copy)
+    const separators = command?.kind === 'compose' ? command.separators : command?.kind === 'emitter' ? command.phased?.separators : undefined
+    if (separators) for (const at of [...separators].reverse()) {
+      copy = copy.slice(0, at) + ';' + copy.slice(at + 1)
     }
     return chatCommand(copy)
   }).filter(Boolean).join('\n')

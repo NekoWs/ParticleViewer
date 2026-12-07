@@ -63,9 +63,28 @@ The preview also reads `execute as @p run pdraw camera …` in data pack functio
 
 ## Compose editable effects
 
-The Armillary ring and mark presets use `pdraw particle compose`. Repeat groups expose `index`, `u`, and `count`, and each drawn path has its own `sample.u`. Put shared transforms in the enclosing group. Use `path circle` with `along path` for objects attached to the same moving guide, and use a local `offset` or a `draw curve` formula to customize just one shape. Add an optional `phase (<expression>)` to an attachment to move it along the same guide over time.
+The Armillary ring and mark presets use `pdraw particle compose`. Repeat groups expose `index`, `u`, and `count`. Put shared transforms in the enclosing group. Declare a `path circle` as a non-rendering guide, then use `along path count ... as ...` for evenly spaced decorations, `draw path at (turns) render points samples 1` for one point, or `draw path from (start) to (end) render ribbon samples N` for a directed ribbon. Turns are not wrapped before interpolation, so negative turns and crossings of the seam work in either direction. `path.u` is the current turn in a draw's offsets and look, while `sample.u` always runs from 0 to 1 along that draw. A draw can override just its own `look` fields or offsets without changing the guide or its other users.
 
-Open [the combined Armillary sample](examples/armillary-compose.mcfunction) in the editor. Change `repeat 6 as ring` for the layers, `repeat 3 as rail` for the rails, or `along path count 32` for the marks; the sample totals and ribbon boundaries follow automatically. Copy Commands adds semicolons while flattening the block onto one line; use the sample function file for longer commands. A game build with `compose` support is required to run the same source in Minecraft.
+Open [the full Armillary sample](examples/armillary-full.mcfunction) in the editor. Change `repeat 6 as ring` to adjust all four ring layers together (rails, marks, stars and tails), or edit `tailTurns` alone to change only the trails. [A shorter rails and marks sample](examples/armillary-compose.mcfunction) is also available. Copy Commands adds semicolons while flattening the block onto one line; use the sample function file for longer commands. Run the same source in a game build that supports these commands.
+
+## Split an emitter into phases
+
+```text
+pdraw particle emitter sparks at ~ ~ ~ {
+  emit burst count 16
+  life 30 ticks
+  init { let drift = rand01(0) - 0.5; }
+  state { distance = 0; }
+  tick { distance = distance + 0.08; }
+  frame {
+    pos = vec3(drift, distance + 0.02 * sin(time.s * 8), sample.u)
+    color.a = 1 - progress
+  }
+  look { style soft_dot; color = rgb(1, 0.75, 0.55); size 0.14; glow additive; }
+}
+```
+
+`init` saves particle-specific constants once, `tick` commits state updates together from their previous values, and `frame` controls the visual output at the requested time without writing state. `time.s` and `time.ms` are measured from the start of the emitter; use `age` for each particle's elapsed ticks. `rand01(channel)` takes a nonnegative integer literal and produces a stable value per particle and channel. Replace the burst with `emit stream rate N max N` for continuous spawning with a live-particle cap. The flat emitter command still works.
 
 ## Share and embed a scene
 

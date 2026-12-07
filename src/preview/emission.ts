@@ -7,12 +7,13 @@ import type { PointCloud, PointResolver } from '../command/morph.ts'
 import { add, multiply, progress, subtract, textPoints } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
 import type { ForceQuery } from './fields.ts'
+import type { Phase } from '../command/emitter-block.ts'
 
 type Seed = { pos: Vec3; u: number; i: number; n: number; asset?: NonNullable<PointCloud['metadata']>[number] }
 type Particle = {
   seed: Seed; born: number; serial: number; initial: Vec3; anchor: Vec3
   position: Vec3; velocity: Vec3; acceleration: Vec3; color: RGBA; scale: number; glow: number; light: number
-  values: Record<string, number>; motion?: { rules: Map<string, Formula>; variables: Variables }
+  values: Record<string, number>; constants?: Variables; motion?: { rules: Map<string, Formula>; variables: Variables }
   history?: Vec3[]
 }
 type Child = { born: number; position: Vec3; velocity: Vec3; color: RGBA; scale: number }
@@ -41,7 +42,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const capacity = trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
   const limit = Math.min(maximum, capacity)
   const attempts = Math.min(curve ? seeds.count : rate, capacity)
-  const hasMotionRules = command.motion.size > 0 || Boolean(command.kill) || command.lets.size > 0
+  const hasMotionRules = command.motion.size > 0 || Boolean(command.kill) || command.lets.size > 0 || Boolean(command.phased?.tick.writes.size)
   const linger = trail ? (look.trail_linger ?? 0) : 0
   const childLife = subemit?.lifetime ?? 0
   const childLinger = childLife > 1 ? linger : 0
@@ -77,8 +78,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const checkpointWeight = Math.min(peak, limit) * trailWeight + (subemit ? capacity : 0)
   const checkpointLimit = Math.min(16, Math.max(1, Math.floor(10 * MAX_PARTICLES / checkpointWeight)))
   const checkpointSpacing = checkpointLimit === 1 ? 25 : Math.max(1, Math.ceil((duration - initial.tick) / (checkpointLimit + 1)))
+  const phased = command.phased
+  const phases = phased ? [phased.init, phased.tick, phased.frame, phased.paint] : []
   const usesRandom = [command.orbit, command.filter, command.kill, look.colorFormula, curve?.formula,
     ...command.birth.values(), ...command.motion.values(), ...command.updates.values(), ...command.lets.values(),
+    ...phases.flatMap(phase => [...phase.lets.values(), ...phase.writes.values()]), ...phased?.state.values() ?? [],
     ...operations.flatMap(operation => [operation.where, ...(operation.rules?.values() ?? [])]),
   ].some(formula => formula?.usesRandom)
   const glowLook = Boolean(look.glow) ? look : { ...look, glow: true }
@@ -120,7 +124,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         const at = (time: number) => evaluateFormula(curve.formula, { u, t: time * 50 }, 'vector')
         particle.position = add(old.position, subtract(at(tick), at(tick - 1)))
       }
-      if (hasMotionRules) {
+      if (command.phased?.tick.writes.size) {
+        const vars = phaseValues(command.phased.tick, particleVars(command, next, particle, age, fieldQuery))
+        particle.values = evaluateState(command.phased.tick.writes, vars, particle.values)
+      }
+      if (hasMotionRules && !command.phased) {
         const vars = particleVars(command, next, particle, age, fieldQuery)
         if (command.kill && evaluateFormula(command.kill, vars, 'boolean')) {
           if (subemit || linger) removed.push(old)
@@ -230,7 +238,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const initialAnchor = anchorAt(first)
   const bounds = Array.from({ length: Math.min(48, seeds.count) }, (_, i) => {
     const seed = seeds.get(Math.floor(progress(i, Math.min(48, seeds.count)) * (seeds.count - 1)))
-    const particle = birth(command, first, seed, initialAnchor, i, fieldQuery)
+    const particle = display(command, first, birth(command, first, seed, initialAnchor, phased ? seed.i : i, fieldQuery), first.tick, fieldQuery)
     const atBirth = add(particle.anchor, particle.position)
     const age = Math.min(40, command.life > 0 ? command.life : 40)
     return [atBirth, ...[age / 4, age / 2, age * .75, age].map(tick => add(atBirth,
@@ -260,7 +268,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       if (!curve && tick < command.from || curve && tick >= finish) return EMPTY_FRAME
       const baseTick = Math.floor(tick)
       const a = at(baseTick)
-      const next = tick > baseTick && tick < duration - 1 ? at(baseTick + 1) : a
+      const next = !phased && tick > baseTick && tick < duration - 1 ? at(baseTick + 1) : a
       const fraction = tick - baseTick
       const points: Point[] = []
       const keyed = new Map<number, Point>()
@@ -268,9 +276,10 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       let advancedIndex = 0
       let curveAge = NaN
       let red = 1, green = 1, blue = 1, alpha = 1, size = 1
-      for (const p of a.particles) {
+      for (const stored of a.particles) {
+        const p = phased ? display(command, a, stored, tick, fieldQuery) : stored
         let b = p
-        if (next !== a) {
+        if (!phased && next !== a) {
           // Ticks remove expired particles and append new serials in birth order.
           while (advancedIndex < next.particles.length && next.particles[advancedIndex].serial < p.serial) advancedIndex++
           const advanced = next.particles[advancedIndex]
@@ -410,6 +419,15 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
     acceleration: zero, color: command.look.color ?? seed.asset?.color ?? WHITE, scale: command.look.scale ?? 1,
     glow: Number(command.look.glow ?? false), light: 0, values: Object.fromEntries(command.state),
   }
+  if (command.phased) {
+    const { init, state: initialState } = command.phased
+    const vars = particleVars(command, state, p, 0, fieldQuery)
+    const initVars = phaseValues(init, vars)
+    p.constants = Object.fromEntries([...init.lets.keys()].map(key => [key, initVars[key]]))
+    applyWrites(p, init.writes, initVars, true)
+    p.values = Object.fromEntries([...initialState.keys()].map(key => [key, 0]))
+    p.values = evaluateState(initialState, particleVars(command, state, p, 0, fieldQuery))
+  }
   if (command.look.colorFormula || command.birth.size || command.lets.size) {
     const vars = particleVars(command, state, p, 0, fieldQuery)
     if (command.look.colorFormula) {
@@ -423,26 +441,52 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
   return p
 }
 
+function phaseValues(phase: Phase, vars: Variables) {
+  if (!phase.lets.size) return vars
+  const scoped = { ...vars }
+  for (const [key, formula] of phase.lets) scoped[key] = evaluateFormula(formula, scoped, 'value')
+  return scoped
+}
+
+function evaluateState(rules: Map<string, Formula>, vars: Variables, before: Record<string, number> = {}) {
+  const state = { ...before }
+  for (const [key, formula] of rules) state[key] = evaluateFormula(formula, vars, 'scalar')
+  return state
+}
+
+function display(command: EmitterCommand, state: State, particle: Particle, tick: number, fieldQuery?: ForceQuery) {
+  if (!command.phased) return particle
+  const vars = particleVars(command, state, particle, state.tick - particle.born, fieldQuery, tick)
+  const point = { ...particle }
+  for (const phase of [command.phased.paint, command.phased.frame]) {
+    if (phase.writes.size) applyWrites(point, phase.writes, phaseValues(phase, vars), true)
+  }
+  return point
+}
+
 function withLets(command: EmitterCommand, vars: Variables) {
   for (const [key, fn] of command.lets) vars[key] = fn(vars)
   return vars
 }
 
-function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery) {
+function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery, exactTick = state.tick) {
   const { i, n, u, pos, asset } = p.seed
   const position = add(p.anchor, p.position)
   return withLets(command, {
-    ...state.variables, ...p.values, i, n, u, t: state.tick * 50, dt: 1, age, life: command.life,
+    ...state.variables, ...p.constants, ...p.values, i: command.phased ? p.serial : i, n, u,
+    t: exactTick * 50, dt: 1, age, life: command.life,
+    ...(command.phased ? { time: { ms: exactTick * 50, s: exactTick / 20 } } : {}),
     progress: command.life > 0 ? age / command.life : 0, pos: p.position, initial: { pos: p.initial },
     seed: { pos }, velocity: p.velocity, acceleration: p.acceleration, color: p.color, scale: p.scale,
     glow: p.glow, light: p.light, sx: pos[0], sy: pos[1], sz: pos[2], world: { pos: position },
     field: { acceleration: fieldQuery?.(position, state.tick) ?? zero },
-    sample: { localIndex: i, normal: asset?.normal ?? zero, uv: { u: asset?.uv?.[0] ?? 0, v: asset?.uv?.[1] ?? 0 },
+    sample: { localIndex: i, ...(command.phased ? { index: p.serial, u, count: n } : {}),
+      normal: asset?.normal ?? zero, uv: { u: asset?.uv?.[0] ?? 0, v: asset?.uv?.[1] ?? 0 },
       hasUv: Boolean(asset?.uv), face: asset?.face ?? -1, area: asset?.area ?? 0 },
   })
 }
 
-function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Variables) {
+function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Variables, extendedColor = false) {
   for (const [field, fn] of rules) {
     if (Object.hasOwn(particle.values, field)) {
       particle.values = { ...particle.values, [field]: evaluateFormula(fn, vars, 'scalar') }
@@ -454,7 +498,11 @@ function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Vari
     } else if (key === 'color') {
       const color: RGBA = [...particle.color]
       if (component) color[axes.get(component)!] = clamp01(evaluateFormula(fn, vars, 'scalar'))
-      else color.splice(0, 3, ...evaluateFormula(fn, vars, 'vector').map(clamp01))
+      else if (extendedColor) {
+        const rgba = evaluateFormula(fn, vars, 'rgba')
+        color.splice(0, 3, ...rgba.slice(0, 3).map(clamp01))
+        if (rgba.length === 4 && !rules.has('color.a')) color[3] = clamp01(rgba[3])
+      } else color.splice(0, 3, ...evaluateFormula(fn, vars, 'vector').map(clamp01))
       particle.color = color
     } else if (key === 'pos' || key === 'velocity' || key === 'acceleration') {
       const target = key === 'pos' ? 'position' : key === 'velocity' ? 'velocity' : 'acceleration'

@@ -1,6 +1,7 @@
-import { readLook, type Look } from './appearance.ts'
+import type { Look } from './appearance.ts'
+import { BlockInput, setOnce } from './block.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
-import { evaluateFormula, readInlineFormula, type Formula, type Variables } from './formula.ts'
+import { evaluateFormula, type Formula, type Variables } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_PARTICLES, type Vec3 } from './input.ts'
 
 type Plane = 'xz' | 'xy' | 'yz'
@@ -10,10 +11,11 @@ type ColorField = 'color' | 'alpha' | 'scale'
 type Binding = { name: string; formula: Formula }
 type Circle = { kind: 'circle'; plane: Plane; radius: Formula }
 type Shape = Circle | { kind: 'curve'; position: Formula } | { kind: 'radial'; start: Formula; end: Formula }
+  | { kind: 'path'; guide: Circle; start: Formula; end?: Formula }
 type Copy = { count: number; name: string; guide?: Circle; phase?: Formula }
 type Rotation = { axis: Axis; angle: Formula }
 type Paint = { look: Look; lets: Binding[]; fields: Partial<Record<ColorField, Formula>> }
-type Draw = { shape: Shape; offsets: [OffsetAxis, Formula][]; samples: number; ribbon: boolean; at: number }
+type Draw = { shape: Shape; offsets: [OffsetAxis, Formula][]; samples: number; ribbon: boolean; at: number; paint?: Paint }
 type Scope = { lets: Binding[]; copy?: Copy; rotations: Rotation[]; guide?: Circle; paint?: Paint; children: (Scope | Draw)[] }
 type Frame = { radial: Vec3; normal: Vec3; tangent: Vec3 }
 export type ComposeCommand = { kind: 'compose'; name: string; dryrun: boolean; emitters: EmitterCommand[]; separators: number[] }
@@ -25,16 +27,27 @@ const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'p
 const scopeWords = ['let', 'repeat', 'transform', 'path', 'along', 'draw', 'look']
 const lookWords = ['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow'] as const
 const numericNames = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i
-const separator = /[;\r\n]/
 const safeIdentifier = /^(?!__proto__$|constructor$|prototype$)[A-Za-z_]\w*$/
-const expressionTokens = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|[()\[\]{};\r\n]/g
 
 export function parseCompose(input: CommandInput, warnings: Set<string>): ComposeCommand {
   const source = input.source
   const name = input.name()
   input.expect('at')
   const origin = input.position()
-  const separators: number[] = []
+  const tokens = new BlockInput(input)
+  const { joins: separators } = tokens
+  const matches = tokens.at.bind(tokens)
+  const token = tokens.word.bind(tokens)
+  const choose = tokens.choice.bind(tokens)
+  const take = tokens.expect.bind(tokens)
+  const accept = tokens.accept.bind(tokens)
+  const symbol = tokens.symbol.bind(tokens)
+  const integer = tokens.integer.bind(tokens)
+  const breaks = tokens.breaks.bind(tokens)
+  const endStatement = tokens.endStatement.bind(tokens)
+  const untilBreak = tokens.formula.bind(tokens)
+  const parens = tokens.parens.bind(tokens)
+  const once = (seen: Set<string>, key: string, at: number) => setOnce(input, seen, key, at)
   let life = 80, drawings = 0
   const root = block(new Set(rootNames), 0)
   const dryrun = input.finish()
@@ -91,11 +104,21 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           break
         case 'draw': {
           if (++drawings > MAX_DRAWS) input.fail('issue.range', { label: 'draw', min: 1, max: MAX_DRAWS }, at)
-          const primitive = choose(['circle', 'curve', 'line'])
+          const primitive = choose(['circle', 'curve', 'line', 'path'])
           let shape: Shape
           if (primitive === 'circle') shape = circle(allNames)
           else if (primitive === 'curve') shape = { kind: 'curve', position: parens(allNames) }
-          else {
+          else if (primitive === 'path') {
+            const circle = guide ?? input.fail('issue.expected', { label: 'path circle' }, at)
+            const kind = choose(['at', 'from'])
+            const start = parens(allNames)
+            let end: Formula | undefined
+            if (kind === 'from') {
+              take('to')
+              end = parens(allNames)
+            }
+            shape = { kind: 'path', guide: circle, start, end }
+          } else {
             take('radial')
             if (!attached) input.fail('issue.expected', { label: 'along path' }, at)
             take('from')
@@ -103,15 +126,16 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
             take('to')
             shape = { kind: 'radial', start, end: scalar(allNames) }
           }
+          const drawnNames = shape.kind === 'path' ? new Set([...allNames, 'path']) : allNames
           const offsets: Draw['offsets'] = []
           while (matches('offset')) {
             take('offset')
             const field = choose(['local.x', 'local.y', 'local.z', 'local.radial', 'local.normal', 'local.tangent'])
             const axis = field.slice(6) as OffsetAxis
-            if (axis.length > 1 && shape.kind !== 'circle' && !attached) {
+            if (axis.length > 1 && shape.kind !== 'circle' && shape.kind !== 'path' && !attached) {
               input.fail('issue.expected', { label: 'circle or along path' })
             }
-            offsets.push([axis, parens(allNames)])
+            offsets.push([axis, parens(drawnNames)])
           }
           take('render')
           const ribbon = choose(['ribbon', 'points']) === 'ribbon'
@@ -121,7 +145,11 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
             take('seam'); take('duplicate')
             if (shape.kind !== 'circle') input.fail('issue.option', { label: 'seam duplicate' })
           }
-          item.children.push({ shape, offsets, samples, ribbon, at })
+          if (shape.kind === 'path' && !shape.end && (ribbon || samples !== 1)) {
+            input.fail('issue.option', { label: 'draw path at requires render points samples 1' }, at)
+          }
+          const drawPaint = matches('{') ? drawBody(drawnNames) : undefined
+          item.children.push({ shape, offsets, samples, ribbon, at, paint: drawPaint })
           break
         }
         case 'look':
@@ -143,6 +171,19 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
       const plane = matches('plane') ? (take('plane'), choose(['xz', 'xy', 'yz'])) : 'xz'
       take('radius')
       return { kind: 'circle', plane, radius: parens(scope) }
+    }
+  }
+
+  function drawBody(names: Set<string>): Paint | undefined {
+    symbol('{')
+    let result: Paint | undefined
+    for (;;) {
+      breaks()
+      if (accept('}')) return result
+      take('look')
+      if (result) input.fail('issue.duplicate', { label: 'look' })
+      result = paint(new Set(names))
+      endStatement()
     }
   }
 
@@ -170,23 +211,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           if (key === 'texture' && p.look.style || key === 'style' && p.look.texture) {
             input.fail('issue.duplicate', { label: 'texture/style' }, at)
           }
-          const from = input.cursor
-          const to = limit(from)
-          const parameter = new CommandInput(key + ' ' + source.slice(from, to))
-          try {
-            const result = readLook(parameter, warnings, 'emitter')
-            if (!parameter.done) {
-              throw new CommandIssue('issue.unexpected', parameter.cursor, { token: parameter.peek() })
-            }
-            Object.assign(p.look, result)
-            input.spans.push(...parameter.spans.filter(span => span.from > key.length)
-              .map(span => ({ ...span, from: span.from - key.length - 1 + from, to: span.to - key.length - 1 + from })))
-          } catch (error) {
-            if (error instanceof CommandIssue) throw new CommandIssue(error.key,
-              Math.max(at, from + error.offset - key.length - 1), error.args, error.kind)
-            throw error
-          }
-          input.cursor = to
+          Object.assign(p.look, tokens.lookOption(key, warnings))
         }
       }
       endStatement()
@@ -219,70 +244,10 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
 
   function bindName(names: Set<string>, alias = true) {
     const id = token(alias ? 'scope' : 'variable', 'variable')
-    if (!safeIdentifier.test(id) || rootNames.includes(id) || (alias && names.has(id))) {
+    if (!safeIdentifier.test(id) || id === 'path' || rootNames.includes(id) || (alias && names.has(id))) {
       input.fail('issue.name', { token: id })
     }
     return id
-  }
-
-  function skipSpaces() {
-    while (/[ \t]/.test(source[input.cursor] ?? '')) input.cursor++
-  }
-
-  function breaks() {
-    for (;;) {
-      skipSpaces()
-      const ch = source[input.cursor] ?? ''
-      if (separator.test(ch)) {
-        if (ch === '\n') separators.push(input.cursor)
-        input.cursor++
-      } else if (source.startsWith('//', input.cursor)) {
-        const newline = source.indexOf('\n', input.cursor)
-        input.cursor = newline < 0 ? source.length : newline
-      } else if (source.startsWith('/*', input.cursor)) {
-        const closure = source.indexOf('*/', input.cursor + 2)
-        if (closure < 0) input.fail('issue.expected', { label: '*/' }, source.length, 'incomplete')
-        input.cursor = closure + 2
-      } else return
-    }
-  }
-
-  function endStatement() {
-    skipSpaces()
-    const ch = source[input.cursor] ?? ''
-    if (!ch) input.expectMore('}')
-    if (ch === '}' || separator.test(ch) || source.startsWith('//', input.cursor) || source.startsWith('/*', input.cursor)) return
-    input.fail('issue.expected', { label: '; or }' }, input.cursor)
-  }
-
-  function limit(start: number, closing = false) {
-    let depth = 0
-    for (const m of source.slice(start).matchAll(expressionTokens)) {
-      if (m[0].startsWith('//') || m[0].startsWith('/*') || m[0].startsWith('"')) continue
-      const c = m[0]
-      if (!depth && (closing ? c === ')' : c === ';' || c === '}' || c === '\n' || c === '\r')) return start + m.index
-      if ('([{'.includes(c)) depth++
-      else if (')]}'.includes(c)) depth--
-    }
-    return source.length
-  }
-
-  function untilBreak(names: Set<string>, label: string) {
-    skipSpaces()
-    const from = input.cursor
-    const to = limit(from)
-    input.cursor = to
-    return readInlineFormula(input, from, to, label, names)
-  }
-
-  function parens(names: Set<string>) {
-    symbol('(')
-    const from = input.cursor
-    const to = limit(from, true)
-    input.cursor = to
-    const formula = readInlineFormula(input, from, to, 'arg.formula', names)
-    symbol(')')
-    return formula
   }
 
   function scalar(names: Set<string>) {
@@ -291,62 +256,6 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
     if (!numericNames.test(value) || !Number.isFinite(Number(value))) input.fail('issue.number', { label: 'arg.number' })
     const n = Number(value)
     return () => n
-  }
-
-  function once(used: Set<string>, key: string, at: number) {
-    if (used.has(key)) input.fail('issue.duplicate', { label: key }, at)
-    used.add(key)
-  }
-
-  function peek() {
-    return /^[^\s{}();,=]+/.exec(source.slice(input.skip()))?.[0] ?? ''
-  }
-
-  function matches(word: string) {
-    const saved = input.cursor
-    const result = peek() === word
-    input.cursor = saved
-    return result
-  }
-
-  function token(label: string, kind: 'keyword' | 'value' | 'variable' | 'number' = 'keyword') {
-    const value = peek()
-    if (!value) input.want(label)
-    input.last = input.cursor
-    input.cursor += value.length
-    input.mark(input.last, input.cursor, kind)
-    return value
-  }
-
-  function choose<T extends string>(choices: readonly T[]): T {
-    input.suggest(choices)
-    if (!choices.includes(peek() as T)) input.want(choices.join('/'))
-    return token(choices.join('/')) as T
-  }
-
-  function take(word: string) { choose([word]) }
-
-  function accept(ch: string) {
-    const saved = input.cursor
-    const at = input.skip()
-    if (source[at] !== ch) { input.cursor = saved; return false }
-    input.last = at
-    input.cursor++
-    input.mark(at, at + 1, 'operator')
-    return true
-  }
-
-  function symbol(ch: string) {
-    input.suggest([ch])
-    if (!accept(ch)) input.want(ch)
-  }
-
-  function integer(label: string, min: number, max: number) {
-    const value = token(label, 'number')
-    if (!/^\+?\d+$/.test(value)) input.fail('issue.integer', { label })
-    const n = Number(value)
-    if (!Number.isSafeInteger(n) || n < min || n > max) input.fail('issue.range', { label, min, max })
-    return n
   }
 
   function collect(item: Scope, outer: Scope[], count: number) {
@@ -368,8 +277,9 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
 function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: number, life: number,
   dryrun: boolean, warnings: Set<string>): EmitterCommand {
   const base = parseEmitter(new CommandInput(''), warnings, undefined, name)
+  const paintScopes = draw.paint ? [...chain, { paint: draw.paint, lets: [] }] : chain
   const inheritedLook: Look = {}
-  for (const { paint } of chain) if (paint) {
+  for (const { paint } of paintScopes) if (paint) {
     if (paint.look.style) delete inheritedLook.texture
     if (paint.look.texture) delete inheritedLook.style
     Object.assign(inheritedLook, paint.look)
@@ -379,12 +289,12 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     inheritedLook.additive = true
     inheritedLook.glow = true
   }
-  const paintFields = new Map<ColorField, { scope: Scope; formula: Formula }>()
-  for (const scope of chain) for (const field of ['color', 'alpha', 'scale'] as const) {
+  const paintFields = new Map<ColorField, { scope: typeof paintScopes[number]; formula: Formula }>()
+  for (const scope of paintScopes) for (const field of ['color', 'alpha', 'scale'] as const) {
     const formula = scope.paint?.fields[field]
     if (formula) paintFields.set(field, { scope, formula })
   }
-  const colorsByScope = new Map<Scope, [ColorField, Formula][]>()
+  const colorsByScope = new Map<typeof paintScopes[number], [ColorField, Formula][]>()
   for (const [field, { scope, formula }] of paintFields) {
     if (!colorsByScope.has(scope)) colorsByScope.set(scope, [])
     colorsByScope.get(scope)!.push([field, formula])
@@ -407,6 +317,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     const values: Variables = { ...vars, time: { ms: time, s: time / 1000 }, sample: { index, count: draw.samples, u } }
     const results: Variables = {}
     const guideRadii: number[] = []
+    const paints: { paint: Paint; values: Variables; fields: [ColorField, Formula][] }[] = []
     const placements: ({ frame: Frame; radius: number } | undefined)[] = []
     const rotations: ([Axis, number][])[] = []
     for (const [scopeIndex, scope] of chain.entries()) {
@@ -425,17 +336,20 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       if (scope.guide) guideRadii[guideIndexes.get(scope.guide)!] = evaluateFormula(scope.guide.radius, values, 'scalar')
       rotations[scopeIndex] = scope.rotations.map(({ axis, angle }) => [axis, evaluateFormula(angle, values, 'scalar')])
       const winningFields = colorsByScope.get(scope)
-      if (winningFields) {
-        const paintValues = { ...values }
-        for (const binding of scope.paint!.lets) paintValues[binding.name] = binding.formula(paintValues)
-        for (const [field, formula] of winningFields) results[field] =
-          field === 'color' ? evaluateFormula(formula, paintValues, 'vector') : evaluateFormula(formula, paintValues, 'scalar')
-      }
+      if (winningFields) paints.push({ paint: scope.paint!, values: { ...values }, fields: winningFields })
     }
     let p: Vec3
     const shape = draw.shape
-    const frame = shape.kind === 'circle' ? basis(shape.plane, u) : undefined
-    if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shape.radius, values, 'scalar'))
+    let frame = shape.kind === 'circle' ? basis(shape.plane, u) : undefined
+    if (shape.kind === 'path') {
+      const start = evaluateFormula(shape.start, values, 'scalar')
+      const end = shape.end ? evaluateFormula(shape.end, values, 'scalar') : start
+      const turns = start + (end - start) * u
+      const radius = guideRadii[guideIndexes.get(shape.guide)!]
+      values.path = { u: turns }
+      frame = basis(shape.guide.plane, turns)
+      p = scaled(frame.radial, radius)
+    } else if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shape.radius, values, 'scalar'))
     else if (shape.kind === 'curve') p = [...evaluateFormula(shape.position, values, 'vector')]
     else {
       const start = evaluateFormula(shape.start, values, 'scalar')
@@ -456,6 +370,15 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
         p = sum(sum(scaled(f.radial, radius + p[0]), scaled(f.normal, p[1])), scaled(f.tangent, p[2]))
       }
     }
+    if (draw.paint) {
+      const fields = colorsByScope.get(paintScopes.at(-1)!)
+      if (fields) paints.push({ paint: draw.paint, values, fields })
+    }
+    for (const { paint, values: paintValues, fields } of paints) {
+      for (const binding of paint.lets) paintValues[binding.name] = binding.formula(paintValues)
+      for (const [field, formula] of fields) results[field] =
+        field === 'color' ? evaluateFormula(formula, paintValues, 'vector') : evaluateFormula(formula, paintValues, 'scalar')
+    }
     results.pos = p
     return results
   }
@@ -468,6 +391,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       scope.copy?.phase,
       ...scope.paint?.lets.map(binding => binding.formula) ?? [],
     ]),
+    ...draw.paint?.lets.map(binding => binding.formula) ?? [],
     ...[...paintFields.values()].map(x => x.formula),
     ...draw.offsets.map(x => x[1]),
     ...(draw.shape.kind === 'circle' ? [draw.shape.radius] : draw.shape.kind === 'curve'

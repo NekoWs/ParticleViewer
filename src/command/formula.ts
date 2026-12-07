@@ -91,7 +91,7 @@ const identifier = /^[A-Za-z_]\w*$/
 const components: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
 
 export function formulaNameKind(name: string) {
-  if (Object.hasOwn(functions, name)) return 'function'
+  if (name === 'rand01' || Object.hasOwn(functions, name)) return 'function'
   if (Object.hasOwn(constants, name)) return 'constant'
   return 'variable'
 }
@@ -116,7 +116,7 @@ export function colorFormula(input: CommandInput, argument: Pick<ReturnType<Comm
     if (word.startsWith('"') || word.startsWith('//') || word.startsWith('/*')) kind = 'string'
     else if (word === 'when' || word === 'else') kind = 'keyword'
     else if (numberToken.test(word) || Object.hasOwn(constants, word) && typeof constants[word] === 'number') kind = 'number'
-    else if (Object.hasOwn(functions, word) && value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
+    else if (formulaNameKind(word) === 'function' && value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
     else if (identifier.test(word) || word.startsWith('{')) kind = 'variable'
     const start = offsets[token.from] ?? offsets.at(-1)!
     const end = offsets[token.to] ?? offsets.at(-1)!
@@ -157,9 +157,13 @@ export function readInlineFormula(input: CommandInput, start: number, end: numbe
   const to = from + value.length
   const offsets = Array.from({ length: value.length + 1 }, (_, i) => from + i)
   if (end === input.source.length) {
-    const fragment = /[A-Za-z_]\w*$/.exec(value)
-    input.suggest([...Object.keys(functions), ...Object.keys(constants), ...names], 'formula', undefined,
-      fragment ? from + fragment.index : to)
+    const fragment = /[A-Za-z_]\w*(?:\.\w*)*$/.exec(value)
+    const members = [
+      ...(names.has('time') ? ['time.ms', 'time.s', 'sample.index', 'sample.u', 'sample.count'] : []),
+      ...(names.has('path') ? ['path.u'] : []),
+    ]
+    input.suggest([...Object.keys(functions), ...(names.has('rand01') ? ['rand01'] : []), ...members, ...Object.keys(constants), ...names],
+      'formula', undefined, fragment ? from + fragment.index : to)
   }
   return compileInspected(inspectFormula(input, label, { value, rawValue: value, from, to, offsets }, true), names)
 }
@@ -251,7 +255,7 @@ export function formulaInputs(source: string, assigned: readonly string[] = []) 
   for (const [i, token] of tokens.entries()) {
     const name = token.text
     if (identifier.test(name) && tokens[i - 1]?.text !== '.' && tokens[i + 1]?.text !== '(' &&
-      !assigned.includes(name) && !Object.hasOwn(constants, name) && !Object.hasOwn(functions, name)) names.add(name)
+      !assigned.includes(name) && formulaNameKind(name) === 'variable') names.add(name)
   }
   return [...names]
 }
@@ -322,6 +326,16 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
     }
     if (!identifier.test(text)) fail(token)
     if (take('(')) {
+      if (text === 'rand01' && names?.has('rand01')) {
+        const channel = stream[cursor++]
+        const value = Number(channel?.text)
+        if (!channel || !/^\d+$/.test(channel.text) || value > 2147483647) fail(channel)
+        expect(')')
+        return vars => {
+          const hash = Math.sin((Number(vars.i) + 1) * 12.9898 + (value + 1) * 78.233) * 43758.5453
+          return hash - Math.floor(hash)
+        }
+      }
       if (!Object.hasOwn(functions, text)) fail(token)
       const argumentsList: Formula[] = []
       if (peek() !== ')') {
@@ -418,14 +432,20 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
 }
 
 export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector'): [number, number, number]
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'rgba'): [number, number, number] | [number, number, number, number]
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'value'): Value
 export function evaluateFormula(formula: Formula, vars: Variables, type: 'boolean'): boolean
 export function evaluateFormula(formula: Formula, vars: Variables, type: 'scalar'): number
-export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector' | 'boolean' | 'scalar'): Value {
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector' | 'rgba' | 'value' | 'boolean' | 'scalar'): Value {
   let result: Value | undefined
   try { result = formula(vars) } catch { /* Report runtime failures at the formula argument. */ }
-  const valid = type === 'vector' ? Array.isArray(result) && result.length === 3 && result.every(Number.isFinite)
-    : type === 'boolean' ? typeof result === 'boolean'
-      : Number.isFinite(result)
-  if (!valid) throw new CommandIssue('issue.formulaResult', formula.offset ?? 0, { label: 'arg.' + type })
+  const components = Array.isArray(result) && result.every(Number.isFinite) ? result.length : 0
+  const valid = type === 'vector' ? components === 3
+    : type === 'rgba' ? components === 3 || components === 4
+      : type === 'boolean' ? typeof result === 'boolean'
+        : type === 'value' ? Number.isFinite(result) || typeof result === 'boolean' || components >= 2 && components <= 4
+          : Number.isFinite(result)
+  const label = type === 'rgba' ? 'vector' : type === 'value' ? 'formula' : type
+  if (!valid) throw new CommandIssue('issue.formulaResult', formula.offset ?? 0, { label: 'arg.' + label })
   return result!
 }

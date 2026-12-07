@@ -22,6 +22,7 @@ export class CommandIssue extends Error {
 }
 
 export const MAX_PARTICLES = 8192
+export const MAX_EMISSION_RATE = 1_048_576
 export const MAX_DRAW_MEMBERS = 1_000_000
 export const MAX_TICK = 2147483647
 export const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i

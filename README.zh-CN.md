@@ -63,9 +63,28 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 ## 组合绘制
 
-浑天仪的光环和刻度示例都使用 `pdraw particle compose`。重复组提供 `index`、`u`、`count`，每条路径有自己的 `sample.u`。把共同旋转写在外层，用 `path circle` 和 `along path` 将对象附着在同一个运动圆上；用局部 `offset` 或 `draw curve` 只修改想改的那一处。给附着加上可选的 `phase (<公式>)`，就能让它沿同一条路径移动。
+浑天仪的光环和刻度示例使用 `pdraw particle compose`。重复组提供 `index`、`u`、`count`，共用变换写在外层。用 `path circle` 声明一条不绘制的引导圆，再用 `along path count ... as ...` 均匀摆放装饰、用 `draw path at (圈数) render points samples 1` 画单点，或用 `draw path from (起点) to (终点) render ribbon samples N` 画一段有方向的丝带。圈数在插值前不取模，可以倒着走，也可以跨过圆的接缝。偏移和外观里的 `path.u` 是当前圈数，`sample.u` 则是这一条丝带自己的 0 到 1。单条绘制可以覆盖自己的 `look` 字段或偏移，不影响同组其他元素。
 
-可在编辑器打开[组合版浑天仪示例](examples/armillary-compose.mcfunction)。改 `repeat 6 as ring` 调层数，改 `repeat 3 as rail` 调轨数，改 `along path count 32` 调刻度数量。采样总数和光带分组会自动跟随。「复制命令」会加上分号并把块折成一行；较长的指令直接使用示例函数文件。在游戏内运行需要支持 `compose` 的版本。
+在编辑器打开[完整浑天仪示例](examples/armillary-full.mcfunction)。改 `repeat 6 as ring` 会让光轨、刻度、星点和星尾一起增减；只改 `tailTurns` 就能调尾迹长度。也可以从[光轨和刻度的短示例](examples/armillary-compose.mcfunction)入门。「复制命令」会加上分号并把块折成一行；长指令建议用示例函数文件。游戏内运行需要支持这些命令的版本。
+
+## 分阶段编写发射器
+
+```text
+pdraw particle emitter sparks at ~ ~ ~ {
+  emit burst count 16
+  life 30 ticks
+  init { let drift = rand01(0) - 0.5; }
+  state { distance = 0; }
+  tick { distance = distance + 0.08; }
+  frame {
+    pos = vec3(drift, distance + 0.02 * sin(time.s * 8), sample.u)
+    color.a = 1 - progress
+  }
+  look { style soft_dot; color = rgb(1, 0.75, 0.55); size 0.14; glow additive; }
+}
+```
+
+`init` 在每个粒子出生时保存常量，`tick` 用旧值计算并同时提交状态，`frame` 按当前时间计算外观、不写状态。`time.s`、`time.ms` 从发射器启动算起，单粒子已存活的刻数用 `age`。`rand01(通道)` 接受非负整数字面量，同一粒子、同一通道的值不变。想持续发射就改用 `emit stream rate N max N`，其中 `max` 是同时存活的粒子上限。旧版平铺发射器命令仍然可用。
 
 ## 分享和嵌入场景
 
