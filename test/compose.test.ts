@@ -155,3 +155,44 @@ test('phase moves one attachment along a guide without changing its siblings', (
   near(b.points[0].position[1], 3)
   assert.equal(b.points[0].look.style, 'square')
 })
+
+test('compose carries scene material through to points and ribbon with draw-local overrides', () => {
+  const source = 'pdraw particle compose material_check at 0 0 0 { look { emission 2; depth_fade 0.5; distortion 4; dispersion 0.5; refraction_tint 0.25; } draw line from 0 0 0 to 1 0 0 render ribbon samples 3; draw dot render points samples 1 { look { emission 0; depth_fade 0; distortion 0; } } }'
+  const { command, issue, warnings } = parseCommand(source)
+  assert.ok(command, JSON.stringify(issue))
+  assert.deepEqual(warnings, ['warning.worldLook'])
+  const { count, points, segments } = createPreview(command).frame(0)
+  assert.equal(count, 4)
+  assert.equal(points.length, 1)
+  assert.equal(segments.length, 2)
+  const inherited = { emission: 2, depth_fade: .5, distortion: 4, dispersion: .5, refraction_tint: .25 }
+  assert.deepEqual(points[0].look, { ...inherited, emission: 0, depth_fade: 0, distortion: 0 })
+  for (const { from, to } of segments) {
+    assert.deepEqual(from.look, { ...inherited, additive: true, glow: true })
+    assert.deepEqual(to.look, from.look)
+  }
+})
+
+test('compose and block emitter use the same static material ranges and reject duplicates', () => {
+  const commands = [
+    (look: string) => 'pdraw particle compose material_check at 0 0 0 { look { ' + look + ' } draw dot render points samples 1; }',
+    (look: string) => 'pdraw particle emitter material_block at 0 0 0 { emit burst count 1; look { ' + look + ' } }',
+  ]
+  for (const wrap of commands) {
+    const source = wrap('emission 2;')
+    const { command, issue, warnings } = parseCommand(source)
+    assert.ok(command, JSON.stringify(issue))
+    assert.deepEqual(warnings, [])
+    assert.equal(createPreview(command).frame(0).points[0].look.emission, 2)
+    const spaced = parseCommand(wrap('emission 2 depth_fade 0.5 distortion 4 dispersion 0.5 refraction_tint 0.25'))
+    assert.ok(spaced.command, JSON.stringify(spaced.issue))
+    assert.deepEqual(spaced.warnings, ['warning.worldLook'])
+    for (const [field, limit] of Object.entries({ emission: 8, depth_fade: 16, distortion: 32, dispersion: 1, refraction_tint: 1 })) {
+      assert.ok(parseCommand(wrap(field + ' ' + limit + ';')).command)
+      assert.equal(parseCommand(wrap(field + ' ' + (limit + 1) + ';')).issue?.key, 'issue.range')
+      assert.equal(parseCommand(wrap(field + ' -1;')).issue?.key, 'issue.range')
+    }
+    assert.equal(parseCommand(wrap('emission 1; emission 2;')).issue?.key, 'issue.duplicate')
+    assert.equal(parseCommand(wrap('emission "2";')).issue?.key, 'issue.number')
+  }
+})

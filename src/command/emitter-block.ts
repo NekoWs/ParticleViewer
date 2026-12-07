@@ -1,3 +1,4 @@
+import { blockLookWords } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import type { EmitterCommand } from './emitter.ts'
 import type { Formula, FormulaInspection } from './formula.ts'
@@ -129,7 +130,7 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
     for (;;) {
       block.breaks()
       if (block.accept('}')) return
-      const key = block.choice(['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow'])
+      const key = block.choice(blockLookWords)
       if (key === 'let') {
         input.cursor = input.last
         addLet(phased.paint, names)

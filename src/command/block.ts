@@ -1,4 +1,4 @@
-import { readLook, type Look } from './appearance.ts'
+import { isSceneMaterialField, readLook, type Look } from './appearance.ts'
 import { formulaTokens, readInlineFormula, type Formula } from './formula.ts'
 import { CommandInput, CommandIssue } from './input.ts'
 
@@ -173,6 +173,9 @@ export class BlockInput {
     const at = this.input.last
     const from = this.input.cursor
     this.spaces()
+    if (isSceneMaterialField(key) && this.source[this.input.cursor] === '"') {
+      this.input.fail('issue.number', { label: key }, this.input.cursor)
+    }
     const to = this.input.cursor + (lookValue.exec(this.source.slice(this.input.cursor))?.[0].length ?? 0)
     this.input.cursor = to
     const option = new CommandInput(key + ' ' + this.source.slice(from, to), {}, (tokens, kind, names, offset) =>

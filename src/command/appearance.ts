@@ -12,6 +12,7 @@ export type Look = {
   size?: [number, number]; relativeSize?: boolean; scale?: number; style?: Style
   texture?: string; model?: string; additive?: boolean; glow?: boolean; billboard?: boolean
   spin?: Vec3; spin_space?: string; uv?: number[]; align_velocity?: boolean; stretch?: number
+  depth_fade?: number; distortion?: number; dispersion?: number; refraction_tint?: number
   emission?: number; alpha_curve?: Curve; size_curve?: Curve; red_curve?: Curve; green_curve?: Curve; blue_curve?: Curve
   trail?: number; trail_width?: number[]; trail_color?: [RGBA | null, RGBA | null]
   trail_linger?: number; trail_sides?: number; trail_profile?: TrailProfile
@@ -92,20 +93,26 @@ export function color(input: CommandInput, value?: string): RGBA {
 const alias: Record<string, string> = { glowing: 'glow', intensity: 'light_intensity' }
 const flags = ['glow', 'additive', 'billboard', 'light_only', 'align_velocity', 'through_blocks', 'trail_head'] as const
 const curves = ['alpha_curve', 'size_curve', 'red_curve', 'green_curve', 'blue_curve'] as const
+const sceneMaterial = {
+  depth_fade: [0, 16], distortion: [0, 32], dispersion: [0, 1], refraction_tint: [0, 1], emission: [0, 8],
+} as const
+export const isSceneMaterialField = (key: string) => Object.hasOwn(sceneMaterial, key)
+export const blockLookWords = ['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow',
+  ...Object.keys(sceneMaterial)] as const
 const numeric = {
-  scale: [0, Infinity], stretch: [0, 10], emission: [0, 8],
+  scale: [0, Infinity], stretch: [0, 10], ...sceneMaterial,
   trail: [0, 32], trail_sides: [0, 12], trail_linger: [0, 200],
 } as const
 const worldNumeric: Record<string, [number, number]> = {
   light: [0, 15], light_intensity: [0, Infinity], light_range: [0, Infinity], soft: [0, 4],
-  depth_fade: [0, 16], distortion: [0, 32], dispersion: [0, 1], refraction_tint: [0, 1],
 }
 const otherLookFields = [
   'color', 'gradient', 'style', 'texture', 'model', 'size', 'size_world', 'size_relative', 'uv', 'spin', 'spin_space',
   'trail_width', 'trail_color', 'trail_profile', 'trail_twist', 'trail_length', 'spot', 'light_dir', 'light_falloff', 'light_curve',
 ]
 const fields = new Set([...flags, ...curves, ...Object.keys(numeric), ...Object.keys(worldNumeric), ...otherLookFields, ...Object.keys(alias)])
-const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 'through_blocks', ...curves, 'light_curve'])
+const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 'through_blocks',
+  ...curves, 'light_curve', ...Object.keys(sceneMaterial)])
 export const drawingVariables = new Set(['i', 'n', 'u'])
 
 export function readLook(input: CommandInput, warnings: Set<string>, context: 'draw' | 'beam' | 'emitter' = 'draw',
@@ -135,6 +142,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
     else if (number) {
       const [min, max] = numeric[number]
       look[number] = number.startsWith('trail') ? input.integer(key, min, max, 'value') : input.number(key, min, max, 'value')
+      if (number !== 'emission' && isSceneMaterialField(number)) warnings.add('warning.worldLook')
       if (number === 'trail_sides' && [1, 2].includes(look[number]!)) input.fail('issue.option', { label: key })
     } else if (Object.hasOwn(worldNumeric, key)) {
       const [min, max] = worldNumeric[key]

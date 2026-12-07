@@ -1,4 +1,4 @@
-import type { Look } from './appearance.ts'
+import { blockLookWords, type Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
@@ -27,7 +27,6 @@ const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'p
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'world', 'field']
 const scopeWords = ['let', 'repeat', 'transform', 'path', 'along', 'draw', 'look']
 const curveTerminators = new Set(['offset', 'render'])
-const lookWords = ['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow'] as const
 const numericNames = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i
 const safeIdentifier = /^(?!__proto__$|constructor$|prototype$)[A-Za-z_]\w*$/
 
@@ -212,7 +211,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
     for (;;) {
       breaks()
       if (accept('}')) return p
-      const key = choose(lookWords)
+      const key = choose(blockLookWords)
       const at = input.last
       if (key === 'let') p.lets.push(binding(names, used))
       else {

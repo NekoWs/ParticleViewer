@@ -395,6 +395,18 @@
     "en": "Fade particles based on their separation from scene geometry. The distance is in blocks.",
     "zh-CN": "根据粒子与场景几何体的深度差淡出，距离的单位是方块。"
   },
+  "keyword.distortion": {
+    "en": "Set the particle’s refraction offset in pixels. A value of 0 disables refraction.",
+    "zh-CN": "设置粒子的折射偏移，单位是像素。0 关闭折射。"
+  },
+  "keyword.dispersion": {
+    "en": "Set how much the refraction offset differs across the red, green, and blue channels.",
+    "zh-CN": "设置红、绿、蓝三个通道之间的折射偏移差异。"
+  },
+  "keyword.refraction_tint": {
+    "en": "Set how much the particle color tints the refracted scene.",
+    "zh-CN": "设置粒子颜色对折射场景的染色比例。"
+  },
   "keyword.emission": {
     "en": "Set the particle’s bloom intensity. A value of 0 disables bloom.",
     "zh-CN": "设置粒子的泛光强度。0 关闭泛光。"

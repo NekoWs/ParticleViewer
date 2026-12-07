@@ -37,3 +37,17 @@ test('compose rejects figure options without a compose rendering effect', () => 
     assert.ok(parseCommand(source).issue, shape)
   }
 })
+
+test('beam look keeps scene material on its rendered quad', () => {
+  const beam = 'pdraw particle draw beam from -1 0 0 to 1 0 0 look '
+  const { points } = preview(beam + 'emission 2').frame(0)
+  assert.equal(points.length, 1)
+  assert.equal(points[0].look.emission, 2)
+  const parsed = parseCommand(beam + 'depth_fade 0.5 distortion 4 dispersion 0.5 refraction_tint 0.25')
+  assert.ok(parsed.command, JSON.stringify(parsed.issue))
+  assert.deepEqual(parsed.warnings, ['warning.worldLook'])
+  const { look } = createPreview(parsed.command).frame(0).points[0]
+  assert.deepEqual([look.depth_fade, look.distortion, look.dispersion, look.refraction_tint], [.5, 4, .5, .25])
+  assert.equal(parseCommand(beam + 'emission 9').issue?.key, 'issue.range')
+  assert.equal(parseCommand(beam + 'style square').issue?.key, 'issue.option')
+})
