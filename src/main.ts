@@ -8,6 +8,7 @@ import { commandColorAt, replaceColor } from './command/color-edit.ts'
 import { ParticleAssets } from './assets/particle-assets.ts'
 import { pointAssets } from './assets/point-assets.ts'
 import { compileFormulaDraft, copyCommands, formulaAt, parseCommand } from './command/parse.ts'
+import { formulaDraftCompletion } from './command/completion.ts'
 import { language, localize, t } from './i18n/locale.ts'
 import { locatedDiagnosticText } from './i18n/diagnostics.ts'
 import { createPreview } from './preview/create-preview.ts'
@@ -109,6 +110,7 @@ const editor = makeEditor(get('editor'), initialCommand, (source, typing) => {
     const ms = 1000 / TICKS_PER_SECOND
     formulaView.open(initial, { time: player.frame * ms, duration: player.duration * ms, members: Math.max(1, frame.count) }, {
       compile: text => compileFormulaDraft(source, formula, text),
+      complete: (text, caret, explicit) => formulaDraftCompletion(source, formula, text, caret, explicit),
       apply(draft) {
         if (!draft.formula || editor.source !== source) return false
         editor.replaceArgument(formula.from, formula.to, draft.insert)

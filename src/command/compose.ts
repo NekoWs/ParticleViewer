@@ -83,8 +83,15 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           take('as')
           const id = bindName(allNames)
           const withAlias = new Set([...allNames, id])
-          const phase = path && matches('phase') ? (take('phase'), parens(withAlias)) : undefined
-          item.children.push(block(withAlias, depth + 1, { count, name: id, guide: path, phase }, guide, attached || Boolean(path)))
+          const firstFormula = input.formulas.length
+          try {
+            const phase = path && matches('phase') ? (take('phase'), parens(withAlias)) : undefined
+            item.children.push(block(withAlias, depth + 1, { count, name: id, guide: path, phase }, guide, attached || Boolean(path)))
+          } finally {
+            for (const { completion } of input.formulas.slice(firstFormula)) {
+              if (completion?.names.includes(id)) (completion.repeatAliases ??= []).push(id)
+            }
+          }
           break
         }
         case 'transform':

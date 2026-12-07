@@ -1,12 +1,18 @@
 import { formulaParameters, sampleFormula, type CurveSamples, type CurveSeries, type FormulaParameter } from '../command/formula-curves.ts'
+import type { CommandCompletion } from '../command/completion.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import type { FormulaDraft } from '../command/parse.ts'
 import { diagnosticText } from '../i18n/diagnostics.ts'
 import { language, t } from '../i18n/locale.ts'
 import { closeDialog, openDialog } from './dialog-motion.ts'
+import { makeFormulaEditor } from './formula-editor.ts'
 
 type Context = { time: number; duration: number; members: number }
-type Edits = { compile(source: string): FormulaDraft; apply(draft: FormulaDraft): boolean }
+type Edits = {
+  compile(source: string): FormulaDraft
+  complete(source: string, caret: number, explicit: boolean): CommandCompletion | undefined
+  apply(draft: FormulaDraft): boolean
+}
 type Plot = { canvas: HTMLCanvasElement; lines: CurveSeries[]; values: HTMLOutputElement[]; visible: boolean[] }
 const colors = ['#ff869e', '#b6ec83', '#82b7ff', '#ffd187', '#c8a1ff', '#7ce7e1']
 const left = 48, right = 12, top = 9, bottom = 22
@@ -14,7 +20,6 @@ const indexCounts: Readonly<Record<string, string>> = { i: 'n', 'sample.localInd
 
 export function formulaInspector(dialog: HTMLDialogElement) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#' + id)!
-  const code = get<HTMLTextAreaElement>('formula-code')
   const apply = get<HTMLButtonElement>('formula-apply')
   const axisList = get('formula-axes')
   const inputs = get('formula-inputs')
@@ -38,6 +43,7 @@ export function formulaInspector(dialog: HTMLDialogElement) {
   let end = 1
   let samples: CurveSamples | undefined
   let plots: Plot[] = []
+  let backdropPressed = false
   let standard = new Intl.NumberFormat(language(), { maximumSignificantDigits: 5 })
   let scientific = new Intl.NumberFormat(language(), { notation: 'scientific', maximumSignificantDigits: 5 })
   const number = (value: number) => {
@@ -45,6 +51,12 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     return (magnitude >= 1e6 || (magnitude > 0 && magnitude < 1e-4) ? scientific : standard).format(value)
   }
   const settings = get('formula-inputs').parentElement!
+  const code = makeFormulaEditor(get('formula-code'), dialog, text => {
+    draft = text === appliedText ? undefined : edits.compile(text)
+    if (!draft) useFormula(original)
+    else if (draft.formula?.evaluate) useFormula(draft.formula)
+    recalculate()
+  }, (text, caret, explicit) => edits.complete(text, caret, explicit))
 
   function range(name: string): [number, number] {
     if (name === 't') return [0, Math.max(50, Math.min(context.duration, 60_000_000))]
@@ -93,7 +105,7 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     const valid = Boolean(draft ? draft.formula?.evaluate : formula.evaluate)
     apply.hidden = !draft
     apply.disabled = !valid
-    code.setAttribute('aria-invalid', String(!valid))
+    code.setInvalid(!valid)
     settings.hidden = !valid
     if (!valid) {
       clearPlots()
@@ -171,7 +183,10 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       check.addEventListener('change', () => { plot.visible[i] = check.checked; redraw() })
       const name = document.createElement('code')
       name.textContent = line.name
+      name.title = line.name
+      check.setAttribute('aria-label', line.name)
       const value = document.createElement('output')
+      value.setAttribute('aria-live', 'off')
       plot.values.push(value)
       label.append(check, name, value)
       legend.append(label)
@@ -208,19 +223,17 @@ export function formulaInspector(dialog: HTMLDialogElement) {
   }
 
   close.addEventListener('click', () => void closeDialog(dialog))
-  dialog.addEventListener('click', event => { if (event.target === dialog) void closeDialog(dialog) })
-  progress.addEventListener('input', redraw)
-  code.addEventListener('input', () => {
-    draft = code.value === appliedText ? undefined : edits.compile(code.value)
-    if (!draft) useFormula(original)
-    else if (draft.formula?.evaluate) useFormula(draft.formula)
-    recalculate()
+  dialog.addEventListener('pointerdown', event => { backdropPressed = event.target === dialog }, true)
+  dialog.addEventListener('click', event => {
+    if (backdropPressed && event.target === dialog) void closeDialog(dialog)
+    backdropPressed = false
   })
+  progress.addEventListener('input', redraw)
   apply.addEventListener('click', () => {
     if (!draft?.formula?.evaluate) return
     if (!edits.apply(draft)) { displayStatus('formula.conflict'); return }
     original = draft.formula
-    appliedText = code.value
+    appliedText = code.source
     draft = undefined
     code.focus()
     recalculate()
@@ -233,8 +246,9 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       context = defaults
       edits = editor
       draft = undefined
-      code.value = target.source
-      appliedText = code.value
+      backdropPressed = false
+      code.reset(target.source)
+      appliedText = code.source
       clearPlots()
       useFormula(target, true)
       recalculate(fixed[axis] ?? start)

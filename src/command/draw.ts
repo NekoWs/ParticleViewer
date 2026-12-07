@@ -138,10 +138,11 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
 const programTerminators = new Set(['then', 'end', 'else', 'dryrun'])
 export type ProgramTemplate = { parameters: Record<string, string>; body: string }
 
-export function readActions(input: CommandInput, depth = 0): Action[] {
+export function readActions(input: CommandInput, depth = 0, inheritedVariables: Iterable<string> = []): Action[] {
   if (depth > 32) input.fail('issue.programLimit')
   const actions: Action[] = []
   let tick = 0
+  const variableNames = new Set(inheritedVariables)
   while (input.take('then')) {
     const type = input.choice(['delay', 'pivot', 'follow', 'anchor', 'move', 'move_offset', 'move_path', 'rotate',
       'recolor', 'scale_by', 'scale_to', 'spin', 'pulse', 'fade_in', 'fade_out', 'fade_out_keep',
@@ -218,7 +219,7 @@ export function readActions(input: CommandInput, depth = 0): Action[] {
         const local = input.take('local')
         const duration = input.integer('arg.ticks', 0, MAX_ACTION_TICK)
         if (tick + duration > MAX_ACTION_TICK) input.fail('issue.timeLimit')
-        actions.push({ ...instant, type, local, duration, evaluate: readExpression(input), offset })
+        actions.push({ ...instant, type, local, duration, evaluate: readExpression(input, variableNames), offset })
         break
       }
       case 'morph': {
@@ -237,8 +238,10 @@ export function readActions(input: CommandInput, depth = 0): Action[] {
         if (mode === 'set' && actions.some(action => action.type === 'variable' && action.name === name)) {
           input.fail('issue.duplicate', { label: name }, offset)
         }
-        const value = mode === 'set' ? input.number('arg.scalar') : readFormula(input)
+        const value = mode === 'set' ? input.number('arg.scalar') :
+          readFormula(input, 'arg.formula', undefined, new Set(['t', ...variableNames]))
         actions.push({ ...(mode === 'ease' ? timed() : instant), type, name, mode, value, offset })
+        variableNames.add(name)
         break
       }
       case 'repeat': {
@@ -246,7 +249,7 @@ export function readActions(input: CommandInput, depth = 0): Action[] {
         const from = input.skip()
         const before = input.substitutions
         input.substitutions = { ...before, r: '0' }
-        try { readActions(input, depth + 1) } finally { input.substitutions = before }
+        try { readActions(input, depth + 1, variableNames) } finally { input.substitutions = before }
         const body = input.source.slice(from, input.skip())
         input.expect('end')
         actions.push({ ...instant, type, times, body, offset })
@@ -254,8 +257,8 @@ export function readActions(input: CommandInput, depth = 0): Action[] {
       }
       case 'if': {
         const condition = readCondition(input)
-        const yes = readActions(input, depth + 1)
-        const no = input.take('else') ? readActions(input, depth + 1) : []
+        const yes = readActions(input, depth + 1, variableNames)
+        const no = input.take('else') ? readActions(input, depth + 1, variableNames) : []
         input.expect('end')
         actions.push({ ...instant, type, condition, yes, no, offset })
         break
@@ -287,7 +290,7 @@ export function readActions(input: CommandInput, depth = 0): Action[] {
 
 function readCondition(input: CommandInput) {
   const from = input.skip()
-  if (input.source[from] === '"') return readFormula(input)
+  if (input.source[from] === '"') return readFormula(input, 'arg.formula', undefined, new Set(['n']))
   const offsets: number[] = []
   let value = ''
   while (!input.done && !programTerminators.has(input.peek())) {

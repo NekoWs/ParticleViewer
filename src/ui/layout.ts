@@ -289,10 +289,10 @@ export function mountLayout(root: HTMLElement) {
       <div class="formula-body">
         <div class="formula-source">
           <div class="formula-source-heading">
-            <label for="formula-code" data-i18n="formula.source"></label>
+            <span id="formula-code-label" data-i18n="formula.source"></span>
             <button type="button" id="formula-apply" data-i18n="formula.apply" hidden></button>
           </div>
-          <textarea class="formula-code" id="formula-code" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="formula-status"></textarea>
+          <div class="formula-code" id="formula-code"></div>
         </div>
         <div class="formula-settings">
           <div class="formula-axes-row"><span data-i18n="formula.horizontal"></span><div class="formula-axes" id="formula-axes" role="group" data-label="formula.horizontal"></div></div>
@@ -300,8 +300,8 @@ export function mountLayout(root: HTMLElement) {
           <p class="formula-context" data-i18n="formula.context"></p>
         </div>
         <div class="formula-cursor" id="formula-cursor" hidden>
-          <input id="formula-progress" type="range" min="0" step="1" data-label="formula.cursor"/>
           <output id="formula-x" for="formula-progress"></output>
+          <input id="formula-progress" type="range" min="0" step="1" data-label="formula.cursor"/>
         </div>
         <p class="formula-status" id="formula-status" role="status" hidden></p>
         <div class="formula-plots" id="formula-plots"></div>

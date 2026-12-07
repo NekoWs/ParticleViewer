@@ -223,7 +223,8 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .floating-resize[data-resize=n], .floating-resize[data-resize=s] { height: 10px; }
   .floating-resize[data-resize=e], .floating-resize[data-resize=w] { width: 10px; }
   .floating-resize:is([data-resize=nw], [data-resize=ne], [data-resize=se], [data-resize=sw]) { width: 18px; height: 18px; }
-  :is(.cm-editor, .formula-code, .formula-inputs input, .color-fields input, .texture-tools input[type=search], .export-range input, .export-range select, .share-value) { font-size: 16px; }
+  :is(.cm-editor, .formula-inputs input, .color-fields input, .texture-tools input[type=search], .export-range input, .export-range select, .share-value),
+  .formula-code .cm-editor { font-size: 16px; }
   .cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] > li[role=option] { min-height: 44px; }
   .cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox] { max-height: min(240px, calc(var(--visual-height, 100dvh) * .42)); }
   .color-plane { min-height: 100px; }
@@ -231,6 +232,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .color-slider input::-webkit-slider-thumb { height: 24px; width: 17px; }
   .color-slider input::-moz-range-thumb { height: 22px; width: 15px; }
   .formula-plot canvas { touch-action: pan-y; }
+  .formula-legend label { min-height: 34px; }
   dialog.panel {
     max-height: calc(var(--visual-height, 100dvh) - max(8px, var(--safe-top)) - max(8px, var(--safe-bottom)));
     max-width: calc(100% - max(8px, var(--safe-left)) - max(8px, var(--safe-right)));

@@ -1,18 +1,12 @@
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
-import { acceptCompletion, autocompletion, completionStatus, pickedCompletion, startCompletion, type Completion } from '@codemirror/autocomplete'
+import { acceptCompletion, completionStatus, pickedCompletion, startCompletion, type Completion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
 import { formatCommands } from '../command/format.ts'
-import { completionHint, hintText } from '../command/hints.ts'
-import { animatedTooltipHost, hintContent, keywordHover, selectCompletionOnHover } from './editor-hints.ts'
-import { icon } from './layout.ts'
-
-type CommandOption = Completion & { candidate: Candidate }
-const completionIcons = { keyword: 'terminal', formula: 'chart', number: 'hash', texture: 'texture', value: 'code' } as const
-const candidateOf = (option: Completion) => (option as Partial<CommandOption>).candidate
+import { animatedTooltipHost, editorAutocomplete, keywordHover, tooltipViewport } from './editor-hints.ts'
 
 const followTouchCaret = ViewPlugin.fromClass(class {
   private observer: ResizeObserver
@@ -138,40 +132,8 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       event.preventDefault()
       return true
     } }),
-    tooltips({
-      parent: animatedTooltipHost(),
-      tooltipSpace(view) {
-        const visual = view.dom.ownerDocument.defaultView?.visualViewport
-        const left = visual?.offsetLeft ?? 0
-        const top = visual?.offsetTop ?? 0
-        const root = view.dom.ownerDocument.documentElement
-        return { left, top, right: left + (visual?.width ?? root.clientWidth), bottom: top + (visual?.height ?? root.clientHeight) }
-      },
-    }),
-    autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, icons: false,
-      addToOptions: [
-        { position: 10, render(option, _, view) {
-          const item = candidateOf(option)
-          if (!item) return null
-          const glyph = view.dom.ownerDocument.createElement('span')
-          glyph.className = 'command-completion-icon'
-          glyph.append(icon(completionIcons[item.kind]))
-          selectCompletionOnHover(glyph, option, view)
-          return glyph
-        } },
-      ], override: [context => {
-      const result = commandCompletion(context.state.doc.toString(), context.pos, catalog())
-      if (!result) return null
-      const options: CommandOption[] = result.options.map(item => {
-        const hint = completionHint(item)
-        return {
-          label: item.label, detail: item.frames === undefined ? undefined : describe(item.frames),
-          candidate: item, info: hint ? () => hintContent(hint.label, hintText(hint)) : undefined,
-          apply: (view, completion, from, to) => insert(view, from, to, item, completion),
-        }
-      })
-      return { ...result, options, filter: false }
-    }] }),
+    tooltips({ parent: animatedTooltipHost(), tooltipSpace: tooltipViewport }),
+    editorAutocomplete((source, caret) => commandCompletion(source, caret, catalog()), { describeFrames: describe, apply: insert }),
     Prec.highest(keymap.of([{ key: 'Alt-Shift-f', run: format }, { key: 'Ctrl-Enter', run: view => inspect(view.state.selection.main.head) },
       { key: 'Meta-Enter', run: view => inspect(view.state.selection.main.head) }, { key: 'Tab', run(view) {
       if (completionStatus(view.state) === 'active' && acceptCompletion(view)) {

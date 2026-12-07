@@ -1,4 +1,4 @@
-import { compileFormula, readFormulaText, type Formula, type FormulaToken, type Value, type Variables } from './formula.ts'
+import { compileFormula, formulaTokens, readFormulaText, type Formula, type FormulaToken, type Value, type Variables } from './formula.ts'
 import { CommandIssue, type CommandInput, type Vec3 } from './input.ts'
 import type { RGBA } from './appearance.ts'
 
@@ -22,24 +22,15 @@ const binary: Record<string, (a: number, b: number) => number> = {
   '/=': (a, b) => a / b, '%=': (a, b) => a % b, '^=': (a, b) => a ** b,
 }
 
-export function readExpression(input: CommandInput): ExpressionProgram {
-  const text = readFormulaText(input)
+const expressionInputs = ['i', 'n', 't', 'pos', 'color', 'scale', 'velocity', 'glow', 'light']
+
+export function readExpression(input: CommandInput, variables: Iterable<string> = []): ExpressionProgram {
+  const text = readFormulaText(input, 'arg.formula', new Set([...expressionInputs, ...variables]))
   const offset = (i: number) => text.offsets[i] ?? text.from
   const tokens = text.tokens.filter(token => !token.text.startsWith('//') && !token.text.startsWith('/*'))
   const statements: Assignment[] = []
-  let start = 0
-  let depth = 0
-  for (let i = 0; i <= tokens.length; i++) {
-    const token = tokens[i]
-    const next = token?.text
-    const last = tokens[i - 1]
-    const newline = last && token && text.value.slice(last.to, token.from).includes('\n')
-    if (!token || depth === 0 && (next === ';' || newline && beginsAssignment(tokens, i))) {
-      if (i > start) statements.push(compile(tokens.slice(start, i), text.value, offset))
-      start = next === ';' ? i + 1 : i
-    }
-    if (next === '(' || next === '[') depth++
-    if (next === ')' || next === ']') depth--
+  for (const { tokens: statement } of expressionStatements(text.value, tokens)) {
+    statements.push(compile(statement, text.value, offset))
   }
   if (!statements.length) input.fail('issue.formula', { token: '…' }, text.from)
   const assigned = [...new Set(statements.flatMap(statement => statement.targets))]
@@ -77,6 +68,36 @@ export function readExpression(input: CommandInput): ExpressionProgram {
   }
 }
 
+function* expressionStatements(source: string, tokens: FormulaToken[]) {
+  let start = 0
+  let depth = 0
+  for (let i = 0; i <= tokens.length; i++) {
+    const token = tokens[i]
+    const next = token?.text
+    const last = tokens[i - 1]
+    const newline = last && token && source.slice(last.to, token.from).includes('\n')
+    if (!token || depth === 0 && (next === ';' || newline && beginsAssignment(tokens, i))) {
+      if (i > start) yield { tokens: tokens.slice(start, i), next: next === ';' ? token.to : token?.from }
+      start = next === ';' ? i + 1 : i
+    }
+    if (next === '(' || next === '[') depth++
+    if (next === ')' || next === ']') depth--
+  }
+}
+
+export function expressionDraftNames(source: string, from: number) {
+  const tokens = formulaTokens(source).filter(token => !token.text.startsWith('//') && !token.text.startsWith('/*'))
+  const names = new Set<string>()
+  for (const { tokens: statement, next } of expressionStatements(source, tokens)) {
+    if (next === undefined || next > from) break
+    const op = statement.findIndex(token => assignment.test(token.text))
+    if (op < 1 || op === statement.length - 1) continue
+    const { targets } = assignmentTargets(statement.slice(0, op))
+    for (const name of targets) if (/^[A-Za-z_]\w*$/.test(name) && !forbidden.has(name)) names.add(name)
+  }
+  return [...names]
+}
+
 function beginsAssignment(tokens: FormulaToken[], start: number) {
   let i = start
   if (tokens[i]?.text === '[') {
@@ -95,9 +116,7 @@ function compile(tokens: FormulaToken[], source: string, offset: (position: numb
   const operator = tokens[opIndex]?.text
   const rhs = tokens.slice(opIndex + 1)
   if (opIndex < 1 || !rhs.length) throw new CommandIssue('issue.formula', offset(first.from), { token: first.text })
-  const lhs = tokens.slice(0, opIndex).map(token => token.text).join('')
-  const unpack = /^\[[A-Za-z_]\w*(?:,[A-Za-z_]\w*)+\]$/.test(lhs)
-  const targets = unpack ? lhs.slice(1, -1).split(',') : Object.hasOwn(targetGroups, lhs) ? targetGroups[lhs] : [lhs]
+  const { targets, unpack } = assignmentTargets(tokens.slice(0, opIndex))
   for (const name of targets) {
     if (!/^(?:[A-Za-z_]\w*|pos\.[xyz]|color\.[rgba])$/.test(name) || forbidden.has(name) || unpack && Object.hasOwn(targetGroups, name)) {
       throw new CommandIssue('issue.output', offset(first.from), { token: name })
@@ -112,6 +131,13 @@ function compile(tokens: FormulaToken[], source: string, offset: (position: numb
     throw new CommandIssue('issue.formulaResult', offset(from), { label: 'arg.vector' })
   }
   return { targets, program, operator, from: offset(from) }
+}
+
+function assignmentTargets(tokens: FormulaToken[]) {
+  const lhs = tokens.map(token => token.text).join('')
+  const unpack = /^\[[A-Za-z_]\w*(?:,[A-Za-z_]\w*)+\]$/.test(lhs)
+  const targets = unpack ? lhs.slice(1, -1).split(',') : Object.hasOwn(targetGroups, lhs) ? targetGroups[lhs] : [lhs]
+  return { targets, unpack }
 }
 
 function unpackValues(tokens: FormulaToken[]) {

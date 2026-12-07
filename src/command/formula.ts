@@ -1,4 +1,4 @@
-import { CommandIssue, substitute, type CommandInput, type SyntaxKind } from './input.ts'
+import { CommandIssue, substitute, type CommandInput, type HintContext, type SyntaxKind } from './input.ts'
 import { fbm, mulberry, noise3D } from './noise.ts'
 
 export type Value = number | boolean | string | number[] | { [key: string]: Value }
@@ -8,6 +8,12 @@ export type FormulaInspection = {
   from: number; to: number; source: string; label: string
   evaluate?: Formula; assigned?: string[]; expandedSource?: string; sampleCount?: number
   inBlock?: true
+  completion?: {
+    names: readonly string[]
+    placeholders: readonly string[]
+    hintContext?: HintContext
+    repeatAliases?: string[]
+  }
 }
 type NumericOperation = (a: number, b: number) => number | boolean
 export type FormulaToken = { text: string; from: number; to: number }
@@ -89,6 +95,7 @@ const operators: Record<string, [number, NumericOperation?]> = {
 const numberToken = /^(?:\d|\.\d)/
 const identifier = /^[A-Za-z_]\w*$/
 export const formulaComponents: Readonly<Record<string, number>> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
+export const formulaMethods = ['len', 'length', 'normalize', 'dot', 'cross', 'rotateY', 'rotateZ']
 
 export function formulaNameKind(name: string) {
   if (name === 'rand01' || Object.hasOwn(functions, name)) return 'function'
@@ -110,13 +117,14 @@ export function formulaTokens(source: string): FormulaToken[] {
 export function colorFormula(input: CommandInput, argument: Pick<ReturnType<CommandInput['read']>, 'offsets' | 'value' | 'from' | 'to'>, tokens: FormulaToken[]) {
   const { offsets, value, from, to } = argument
   let last = from
-  for (const token of tokens) {
+  for (const [index, token] of tokens.entries()) {
     const word = token.text
     let kind: SyntaxKind = 'operator'
     if (word.startsWith('"') || word.startsWith('//') || word.startsWith('/*')) kind = 'string'
     else if (word === 'when' || word === 'else') kind = 'keyword'
-    else if (numberToken.test(word) || Object.hasOwn(constants, word) && typeof constants[word] === 'number') kind = 'number'
-    else if (formulaNameKind(word) === 'function' && value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
+    else if (numberToken.test(word) || Object.hasOwn(constants, word)) kind = 'number'
+    else if ((formulaNameKind(word) === 'function' || tokens[index - 1]?.text === '.' && formulaMethods.includes(word)) &&
+      value.slice(token.to).trimStart().startsWith('(')) kind = 'function'
     else if (identifier.test(word) || word.startsWith('{')) kind = 'variable'
     const start = offsets[token.from] ?? offsets.at(-1)!
     const end = offsets[token.to] ?? offsets.at(-1)!
@@ -127,17 +135,23 @@ export function colorFormula(input: CommandInput, argument: Pick<ReturnType<Comm
   input.mark(last, to, 'string')
 }
 
-export function readFormulaText(input: CommandInput, label = 'arg.formula') {
+export function readFormulaText(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
   input.suggest([...Object.keys(functions), ...Object.keys(constants)], 'formula')
-  return inspectFormula(input, label, input.read(label, null))
+  return inspectFormula(input, label, input.read(label, null), names)
 }
 
-function inspectFormula(input: CommandInput, label: string, argument: ReturnType<CommandInput['read']>, inBlock?: true) {
+export function formulaCompletionNames(names: readonly string[]) {
+  return [...Object.keys(functions), ...Object.keys(constants), 'when', ...names]
+}
+
+function inspectFormula(input: CommandInput, label: string, argument: ReturnType<CommandInput['read']>,
+  names?: ReadonlySet<string>, inBlock?: true, placeholders = Object.keys(input.substitutions)) {
   const tokens = formulaTokens(argument.value)
   const { value, rawValue, from, to } = argument
   const substituted = rawValue !== value
   colorFormula(input, { ...argument, value: rawValue }, substituted ? formulaTokens(rawValue) : tokens)
   const inspection: FormulaInspection = { from, to, source: rawValue, label }
+  inspection.completion = { names: names ? [...names] : [], placeholders, hintContext: input.hintContext }
   if (inBlock) inspection.inBlock = true
   if (substituted) inspection.expandedSource = value
   input.formulas.push(inspection)
@@ -145,9 +159,9 @@ function inspectFormula(input: CommandInput, label: string, argument: ReturnType
   return { ...argument, tokens, inspection }
 }
 
-export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
+export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>, completionNames = names) {
   if (names) input.suggest(names, 'formula')
-  return compileInspected(readFormulaText(input, label), names)
+  return compileInspected(readFormulaText(input, label, completionNames), names)
 }
 
 export function readInlineFormula(input: CommandInput, start: number, end: number, label: string, names: ReadonlySet<string>) {
@@ -165,7 +179,7 @@ export function readInlineFormula(input: CommandInput, start: number, end: numbe
     input.suggest([...Object.keys(functions), ...(names.has('rand01') ? ['rand01'] : []), ...members, ...Object.keys(constants), ...names],
       'formula', undefined, fragment ? from + fragment.index : to)
   }
-  return compileInspected(inspectFormula(input, label, { value, rawValue: value, from, to, offsets }, true), names)
+  return compileInspected(inspectFormula(input, label, { value, rawValue: value, from, to, offsets }, names, true, []), names)
 }
 
 function compileInspected({ value, offsets, from, tokens, inspection }: ReturnType<typeof inspectFormula>, names?: ReadonlySet<string>) {
@@ -224,7 +238,7 @@ export function readAssignmentBlock(input: CommandInput, label: string, targets:
     const value = substitute(rawValue, input.substitutions)
     const offsets = Array.from({ length: rawValue.length + 1 }, (_, i) => start + i)
     const argument = { value, rawValue, offsets, from: start, to: start + rawValue.length }
-    assign(target, compileInspected(inspectFormula(input, target, argument, true)))
+    assign(target, compileInspected(inspectFormula(input, target, argument, names, true)))
     if (symbol('}')) return true
     const separator = input.cursor
     if (!symbol(';')) input.want('; or }')
@@ -388,7 +402,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         }
         expect(')')
         const name = ({ len: 'length' } as Record<string, string>)[member.text] ?? member.text
-        if (!['length', 'normalize', 'dot', 'cross', 'rotateY', 'rotateZ'].includes(name)) fail(member)
+        if (!formulaMethods.includes(member.text)) fail(member)
         if ((name === 'rotateY' || name === 'rotateZ') && args.length !== 1) fail(member)
         left = vars => functions[name](...[base(vars), ...args.map(arg => arg(vars))] as never[])
         continue

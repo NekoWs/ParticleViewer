@@ -108,7 +108,8 @@ const fields = new Set([...flags, ...curves, ...Object.keys(numeric), ...Object.
 const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 'through_blocks', ...curves, 'light_curve'])
 export const drawingVariables = new Set(['i', 'n', 'u'])
 
-export function readLook(input: CommandInput, warnings: Set<string>, context: 'draw' | 'beam' | 'emitter' = 'draw', names?: ReadonlySet<string>): Look {
+export function readLook(input: CommandInput, warnings: Set<string>, context: 'draw' | 'beam' | 'emitter' = 'draw',
+  names?: ReadonlySet<string>, completionNames?: ReadonlySet<string>): Look {
   const look: Look = {}
   const seen = new Set<string>()
   const available = () => [...(context === 'beam' ? beamFields : fields)].filter(raw => {
@@ -143,7 +144,8 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
     } else {
       switch (key) {
         case 'color':
-          if (input.take('expr')) look.colorFormula = readFormula(input, 'arg.formula', names ?? (context === 'emitter' ? undefined : drawingVariables))
+          if (input.take('expr')) look.colorFormula = readFormula(input, 'arg.formula',
+            names ?? (context === 'emitter' ? undefined : drawingVariables), completionNames)
           else look.color = color(input)
           break
         case 'gradient': look.gradient = [color(input), color(input)]; break

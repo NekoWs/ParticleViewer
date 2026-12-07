@@ -1,10 +1,15 @@
 import { hoverTooltip, type EditorView } from '@codemirror/view'
-import { currentCompletions, selectedCompletionIndex, setSelectedCompletion, type Completion } from '@codemirror/autocomplete'
-import { commandHintAt, hintText } from '../command/hints.ts'
+import { autocompletion, currentCompletions, selectedCompletionIndex, setSelectedCompletion, type Completion } from '@codemirror/autocomplete'
+import type { Candidate, CommandCompletion } from '../command/completion.ts'
+import { commandHintAt, completionHint, hintText } from '../command/hints.ts'
+import { icon } from './layout.ts'
 
-export function animatedTooltipHost() {
+type CommandOption = Completion & { candidate: Candidate }
+const completionIcons = { keyword: 'terminal', formula: 'chart', number: 'hash', texture: 'texture', value: 'code' } as const
+
+export function animatedTooltipHost(parent = document.body) {
   const host = document.createElement('div')
-  document.body.append(host)
+  parent.append(host)
   const kinds = '.cm-tooltip-autocomplete, .cm-tooltip-hover, .cm-completionInfo'
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   new MutationObserver(records => {
@@ -31,7 +36,47 @@ export function animatedTooltipHost() {
   return host
 }
 
-export function hintContent(label: string, message: string, owner: Document = document) {
+export function tooltipViewport(view: EditorView) {
+  const doc = view.dom.ownerDocument
+  const viewport = doc.defaultView?.visualViewport
+  const left = viewport?.offsetLeft ?? 0
+  const top = viewport?.offsetTop ?? 0
+  return { left, top, right: left + (viewport?.width ?? doc.documentElement.clientWidth),
+    bottom: top + (viewport?.height ?? doc.documentElement.clientHeight) }
+}
+
+export function editorAutocomplete(lookup: (source: string, caret: number, explicit: boolean) => CommandCompletion | undefined,
+  options?: {
+    describeFrames(frames: number): string
+    apply(view: EditorView, from: number, to: number, item: Candidate, completion: Completion): void
+  }) {
+  return autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, icons: false,
+    addToOptions: [
+      { position: 10, render(option, _, view) {
+        const item = (option as Partial<CommandOption>).candidate
+        if (!item) return null
+        const glyph = view.dom.ownerDocument.createElement('span')
+        glyph.className = 'command-completion-icon'
+        glyph.append(icon(completionIcons[item.kind]))
+        selectCompletionOnHover(glyph, option, view)
+        return glyph
+      } },
+    ], override: [context => {
+      const result = lookup(context.state.doc.toString(), context.pos, context.explicit)
+      if (!result) return null
+      const completions: CommandOption[] = result.options.map(item => {
+        const hint = completionHint(item)
+        return {
+          label: item.label, detail: item.frames === undefined ? undefined : options?.describeFrames(item.frames),
+          candidate: item, info: hint ? () => hintContent(hint.label, hintText(hint)) : undefined,
+          apply: options ? (view, completion, from, to) => options.apply(view, from, to, item, completion) : item.insert,
+        }
+      })
+      return { ...result, options: completions, filter: false }
+    }] })
+}
+
+function hintContent(label: string, message: string, owner: Document = document) {
   const body = owner.createElement('div')
   body.className = 'command-hint'
   body.setAttribute('role', 'tooltip')
@@ -52,7 +97,7 @@ export const keywordHover = hoverTooltip((view, position, side) => {
   }
 }, { hoverTime: 600, hideOnChange: true })
 
-export function selectCompletionOnHover(icon: HTMLElement, completion: Completion, view: EditorView) {
+function selectCompletionOnHover(icon: HTMLElement, completion: Completion, view: EditorView) {
   queueMicrotask(() => {
     icon.parentElement?.addEventListener('pointermove', () => {
       const index = currentCompletions(view.state).indexOf(completion)
