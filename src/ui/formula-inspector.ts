@@ -1,4 +1,4 @@
-import { formulaParameters, sampleFormula, type CurveSamples, type CurveSeries, type FormulaParameter } from '../command/formula-curves.ts'
+import { formulaParameters, sampleFormula, type CurveSamples, type CurveSeries, type CurveSweep, type FormulaParameter } from '../command/formula-curves.ts'
 import type { CommandCompletion } from '../command/completion.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import type { FormulaDraft } from '../command/parse.ts'
@@ -37,10 +37,13 @@ export function formulaInspector(dialog: HTMLDialogElement) {
   let context: Context
   let axes: string[] = []
   let parameters: FormulaParameter[] = []
+  let derived = new Map<string, string>()
+  let unavailable: string[] = []
   let fixed: Record<string, number> = {}
   let axis = 't'
   let start = 0
   let end = 1
+  let automaticRange = true
   let samples: CurveSamples | undefined
   let plots: Plot[] = []
   let backdropPressed = false
@@ -58,15 +61,31 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     recalculate()
   }, (text, caret, explicit) => edits.complete(text, caret, explicit))
 
-  function range(name: string): [number, number] {
-    if (name === 't') return [0, Math.max(50, Math.min(context.duration, 60_000_000))]
+  function inputRange(name: string): [number, number] {
+    const life = formula.curveContext?.life
+    const duration = life !== undefined && life > 0 ? Math.min(context.duration, life * 50) : context.duration
+    if (name === 't') return [0, Math.max(50, Math.min(duration, 60_000_000))]
     const parameter = parameters.find(param => param.name === name)
-    if (parameter?.min === 0 && parameter.max === 1) return [0, 1]
+    if (parameter?.min !== undefined && parameter.max !== undefined) return [parameter.min, parameter.max]
     if (Object.hasOwn(indexCounts, name)) return [0, Math.max(1, fixed[indexCounts[name]] - 1)]
-    if (name === 'age') return [0, Math.max(1, context.duration / 50)]
+    if (name === 'age') return [0, Math.max(1, duration / 50)]
     if (name === 'n' || name === 'sample.count') return [1, Math.max(2, fixed[name])]
     const anchor = fixed[name] ?? 0
     return [anchor - 1, anchor + 1]
+  }
+
+  function sweep(name: string): CurveSweep | undefined {
+    const driver = derived.get(name)
+    if (!driver) return
+    const [from, to] = inputRange(driver)
+    return { axis: driver, from, to }
+  }
+
+  function range(name: string): [number, number] {
+    const driver = sweep(name)
+    if (!driver) return inputRange(name)
+    const points = sampleFormula(formula, name, -Infinity, Infinity, fixed, 161, driver).x.filter(Number.isFinite)
+    return points.length ? [Math.min(...points), Math.max(...points)] : [0, 0]
   }
 
   function renderControls() {
@@ -74,9 +93,12 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.textContent = axisName(name)
+      const driver = derived.get(name)
+      if (driver) btn.title = t('formula.driven', { driver })
       btn.setAttribute('aria-pressed', String(name === axis))
       btn.addEventListener('click', () => {
         axis = name
+        automaticRange = true
         const [from, to] = range(axis)
         start = from
         end = to
@@ -87,16 +109,23 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       return btn
     }))
     const boundaries = [
-      input(t('formula.from'), start, {}, value => { start = value; recalculate() }),
-      input(t('formula.to'), end, {}, value => { end = value; recalculate() }),
+      input(t('formula.from'), start, {}, value => { automaticRange = false; start = value; recalculate() }),
+      input(t('formula.to'), end, {}, value => { automaticRange = false; end = value; recalculate() }),
     ]
-    const constants = parameters.filter(param => param.name !== axis)
+    const constants = parameters.filter(param => param.name !== axis && param.name !== derived.get(axis))
     inputs.replaceChildren(...boundaries, ...constants.map(param => input(axisName(param.name), fixed[param.name], param, value => {
       if (Object.hasOwn(indexCounts, axis) && param.name === indexCounts[axis] && end === Math.max(1, fixed[param.name] - 1)) {
         end = Math.max(1, value - 1)
         boundaries[1].querySelector('input')!.value = String(end)
       }
       fixed[param.name] = value
+      if (automaticRange && derived.has(axis)) {
+        const [from, to] = range(axis)
+        start = from
+        end = to
+        boundaries[0].querySelector('input')!.value = String(start)
+        boundaries[1].querySelector('input')!.value = String(end)
+      }
       recalculate()
     })))
   }
@@ -113,25 +142,33 @@ export function formulaInspector(dialog: HTMLDialogElement) {
       if (draft?.issue) status.textContent = diagnosticText(draft.issue)
       return
     }
-    if (end <= start || !Number.isFinite(end - start)) {
+    if (end < start || end === start && !derived.has(axis) || !Number.isFinite(end - start)) {
       clearPlots()
       displayStatus('formula.range')
       return
     }
-    const visibility = new Map(plots.flatMap(plot => plot.lines.map((line, i) => [line.name, plot.visible[i]] as const)))
-    samples = sampleFormula(formula, axis, start, end, fixed)
+    const visibility = new Map(plots.flatMap(plot => plot.lines.map((line, i) => [seriesKey(line), plot.visible[i]] as const)))
+    samples = sampleFormula(formula, axis, start, end, fixed, 161, sweep(axis))
     const groups = new Map<string, CurveSeries[]>()
-    for (const series of samples.series) {
+    for (const series of [...samples.series, ...samples.dependencies]) {
       const list = groups.get(series.group) ?? []
       list.push(series)
       groups.set(series.group, list)
     }
     plots = []
     plotsNode.replaceChildren(...[...groups].map(([group, lines]) => makePlot(group, lines, visibility)))
-    cursor.hidden = !samples.series.length
+    const hasValues = samples.series.some(line => line.values.some(value => value !== null))
+    cursor.hidden = !hasValues && !samples.dependencies.some(line => line.values.some(value => value !== null))
     progress.max = String(samples.x.length - 1)
-    progress.value = String(Math.round((cursorAt - start) / (end - start) * (samples.x.length - 1)))
-    displayStatus(!samples.series.length ? 'formula.empty' : samples.failures ? 'formula.gaps' : '', samples.failures)
+    progress.value = String(nearestSample(samples.x, Number.isFinite(cursorAt) ? cursorAt : start))
+    const messages = []
+    if (unavailable.length) messages.push(t('formula.variables', { names: unavailable.join(', ') }))
+    if (derived.has(axis)) messages.push(t('formula.driven', { driver: derived.get(axis)! }))
+    if (!hasValues) messages.push(t('formula.empty'))
+    else if (samples.failures) messages.push(t('formula.gaps', { count: samples.failures }))
+    if (samples.invalid.length) messages.push(t('formula.invalidComponents', { names: samples.invalid.join(', ') }))
+    status.hidden = !messages.length
+    status.textContent = messages.join(' ')
     redraw()
   }
 
@@ -147,9 +184,16 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     const model = formulaParameters(formula, context.time, context.members)
     axes = model.axes
     parameters = model.parameters
+    derived = model.derived
+    unavailable = model.unavailable
     fixed = Object.fromEntries(parameters.map(param => [param.name, reset ? param.value : fixed[param.name] ?? param.value]))
     if (reset || !axes.includes(axis)) {
       axis = axes[0]
+      automaticRange = true
+      const [from, to] = range(axis)
+      start = from
+      end = to
+    } else if (automaticRange && derived.has(axis)) {
       const [from, to] = range(axis)
       start = from
       end = to
@@ -173,7 +217,7 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     legend.className = 'formula-legend'
     const canvas = document.createElement('canvas')
     canvas.setAttribute('aria-hidden', 'true')
-    const plot: Plot = { canvas, lines, values: [], visible: lines.map(line => previous.get(line.name) ?? true) }
+    const plot: Plot = { canvas, lines, values: [], visible: lines.map(line => previous.get(seriesKey(line)) ?? true) }
     lines.forEach((line, i) => {
       const label = document.createElement('label')
       label.style.setProperty('--series', colors[i % colors.length])
@@ -193,7 +237,9 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     })
     function inspectSample(event: PointerEvent) {
       const rect = canvas.getBoundingClientRect()
-      progress.value = String(Math.round((event.clientX - rect.left - left) / Math.max(1, rect.width - left - right) * Number(progress.max)))
+      if (!samples) return
+      const position = (event.clientX - rect.left - left) / Math.max(1, rect.width - left - right)
+      progress.value = String(nearestSample(samples.x, start + (end - start) * position))
       redraw()
     }
     canvas.addEventListener('pointerdown', inspectSample)
@@ -209,8 +255,8 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     const index = Number(progress.value)
     const selected = samples.x[index]
     const unit = axis === 't' ? ' ms' : ''
-    xLabel.textContent = axis + ' = ' + number(selected) + unit
-    xLabel.title = axis + ' = ' + selected + unit
+    xLabel.textContent = axis + ' = ' + (Number.isFinite(selected) ? number(selected) + unit : '—')
+    xLabel.title = Number.isFinite(selected) ? axis + ' = ' + selected + unit : ''
     progress.setAttribute('aria-valuetext', xLabel.textContent)
     for (const plot of plots) {
       for (const [i, value] of plot.values.entries()) {
@@ -218,7 +264,7 @@ export function formulaInspector(dialog: HTMLDialogElement) {
         value.textContent = at === null ? '—' : number(at)
         value.title = at === null ? '' : String(at)
       }
-      paintPlot(plot, index, samples.x.length, start, end, number)
+      paintPlot(plot, index, samples.x, start, end, number)
     }
   }
 
@@ -266,6 +312,16 @@ export function formulaInspector(dialog: HTMLDialogElement) {
 }
 
 function axisName(name: string) { return name === 't' ? 't (ms)' : name }
+function seriesKey(line: CurveSeries) { return line.group + '/' + line.name }
+
+function nearestSample(samples: number[], target: number) {
+  let nearest = 0, distance = Infinity
+  for (const [index, value] of samples.entries()) {
+    const delta = Math.abs(value - target)
+    if (delta < distance) { nearest = index; distance = delta }
+  }
+  return nearest
+}
 
 function input(title: string, value: number, options: Pick<FormulaParameter, 'min' | 'max' | 'integer'>, change: (value: number) => void) {
   const label = document.createElement('label')
@@ -293,7 +349,7 @@ function input(title: string, value: number, options: Pick<FormulaParameter, 'mi
   return label
 }
 
-function paintPlot(plot: Plot, cursor: number, count: number, start: number, end: number, format: (value: number) => string) {
+function paintPlot(plot: Plot, cursor: number, samples: number[], start: number, end: number, format: (value: number) => string) {
   const ctx = plot.canvas.getContext('2d')
   if (!ctx) return
   const { width, height } = plot.canvas.getBoundingClientRect()
@@ -307,7 +363,7 @@ function paintPlot(plot: Plot, cursor: number, count: number, start: number, end
   const values = plot.lines.flatMap((line, i) => plot.visible[i] ? line.values.filter((value): value is number => value !== null) : [])
   let low = values.length ? Math.min(...values) : 0, high = values.length ? Math.max(...values) : 1
   if (high === low) { const pad = Math.max(.005, Math.abs(high) * .05); high += pad; low -= pad }
-  const x = (i: number) => left + i / Math.max(1, count - 1) * columns
+  const x = (i: number) => left + (end === start ? .5 : (samples[i] - start) / (end - start)) * columns
   const y = (value: number) => top + (high - value) / (high - low) * rows
   ctx.lineWidth = 1
   ctx.font = '11px monospace'
@@ -326,12 +382,15 @@ function paintPlot(plot: Plot, cursor: number, count: number, start: number, end
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
   for (let i = 0; i <= 4; i++) {
+    if (end === start && i !== 2) continue
     const xx = left + i * columns / 4
     ctx.textAlign = i === 4 ? 'right' : i === 0 ? 'left' : 'center'
     ctx.fillText(format(start + (end - start) * i / 4), xx, height - bottom + 5, columns / 4)
   }
-  ctx.strokeStyle = '#748097'
-  ctx.beginPath(); ctx.moveTo(x(cursor), top); ctx.lineTo(x(cursor), top + rows); ctx.stroke()
+  if (samples[cursor] >= start && samples[cursor] <= end) {
+    ctx.strokeStyle = '#748097'
+    ctx.beginPath(); ctx.moveTo(x(cursor), top); ctx.lineTo(x(cursor), top + rows); ctx.stroke()
+  }
   plot.lines.forEach((line, i) => {
     if (!plot.visible[i]) return
     ctx.strokeStyle = colors[i % colors.length]

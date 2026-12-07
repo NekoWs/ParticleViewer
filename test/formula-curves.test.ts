@@ -52,13 +52,14 @@ test('structured time tracks the time axis and draw sample coordinates are separ
   const model = formulaParameters(formula, 500, 81)
   assert.deepEqual(model.axes, ['t', 'sample.u', 'i', 'sample.index', 'n', 'sample.count'])
   const defaults = Object.fromEntries(model.parameters.map(parameter => [parameter.name, parameter.value]))
-  const curves = sampleFormula(formula, 'sample.index', 0, 4, { ...defaults, i: 40 }, 3)
+  assert.equal(defaults.n, 5)
+  const curves = sampleFormula(formula, 'sample.index', 0, 4, { ...defaults, i: 40, n: 81 }, 3)
   assert.deepEqual(curves.series.map(series => series.values), [[1500, 1500.5, 1501], [40, 42, 44], [86, 86, 86]])
   const time = sampleFormula(formula, 't', 0, 1000, { ...defaults, 'sample.u': .5 }, 3)
   assert.deepEqual(time.series[0].values, [.5, 1500.5, 3000.5])
 })
 
-test('path turns and repeat group members are available as editable parameters', () => {
+test('path turns use the draw interval and repeat members use the declared count', () => {
   const source = `/pdraw particle compose wave at ~ ~ ~ {
     path circle radius (2)
     repeat 2 as ring {
@@ -68,10 +69,75 @@ test('path turns and repeat group members are available as editable parameters',
   }`
   const formula = formulaAt(source, source.indexOf('path /* turns */'))!
   const model = formulaParameters(formula, 0, 10)
-  assert.deepEqual(model.axes, ['path.u', 'ring.index', 'ring.count'])
+  assert.deepEqual(model.axes, ['sample.u', 'ring.index', 'path.u'])
+  assert.equal(model.derived.get('path.u'), 'sample.u')
+  assert.equal(model.parameters.find(parameter => parameter.name === 'ring.index')?.max, 1)
   const fixed = Object.fromEntries(model.parameters.map(parameter => [parameter.name, parameter.value]))
-  const curves = sampleFormula(formula, 'path.u', -.5, .5, { ...fixed, 'ring.index': 1, 'ring.count': 2 }, 3)
-  assert.deepEqual(curves.series[0].values, [0, .5, 1])
+  const curves = sampleFormula(formula, 'path.u', 0, 1, { ...fixed, 'ring.index': 1 }, 3, { axis: 'sample.u', from: 0, to: 1 })
+  assert.deepEqual(curves.x, [0, .5, 1])
+  assert.deepEqual(curves.series[0].values, [.5, 1, 1.5])
+})
+
+test('a command variable resolves transitive bindings and uses actual group positions for its axis', () => {
+  const source = `/pdraw particle compose wave at ~ ~ ~ {
+    let width = 32
+    let original = width
+    repeat 5 as lane {
+      let width = width / 2
+      let across = (lane.u - .5) * (original + width)
+      draw curve (vec3(across,0,32*sample.u-16)) render points samples 2
+    }
+  }`
+  const formula = formulaAt(source, source.indexOf('vec3'))!
+  const model = formulaParameters(formula, 0, 10)
+  assert.deepEqual(model.axes, ['sample.u', 'lane.u', 'across'])
+  assert.equal(model.derived.get('across'), 'lane.u')
+  const curves = sampleFormula(formula, 'across', -24, 24, { 'sample.u': .25 }, 5, { axis: 'lane.u', from: 0, to: 1 })
+  assert.deepEqual(curves.x, [-24, -12, 0, 12, 24])
+  assert.deepEqual(curves.series.map(series => series.values), [curves.x, [0, 0, 0, 0, 0], [-8, -8, -8, -8, -8]])
+  assert.deepEqual(curves.dependencies.find(series => series.name === 'across')?.values, curves.x)
+  assert.deepEqual(curves.dependencies.find(series => series.name === 'original')?.values, [32, 32, 32, 32, 32])
+  assert.deepEqual(curves.dependencies.find(series => series.name === 'width')?.values, [16, 16, 16, 16, 16])
+  const draft = compileFormulaDraft(source, formula, 'vec3(2*across,0,0)').formula!
+  assert.deepEqual(sampleFormula(draft, 'lane.u', 0, 1, {}, 3).series[0].values, [-48, 0, 48])
+})
+
+test('derived axes preserve non-monotonic samples and report partial component failures', () => {
+  const source = `/pdraw particle compose wave at ~ ~ ~ {
+    repeat 5 as lane {
+      let across = 16*(lane.u - .5)^2
+      draw curve (vec3(across,lane.index,1/(lane.u-.5))) render points samples 2
+    }
+  }`
+  const formula = formulaAt(source, source.indexOf('vec3'))!
+  const curves = sampleFormula(formula, 'across', 0, 4, {}, 5, { axis: 'lane.u', from: 0, to: 1 })
+  assert.deepEqual(curves.x, [4, 1, 0, 1, 4])
+  assert.deepEqual(curves.series[1].values, [0, 1, 2, 3, 4])
+  assert.deepEqual(curves.series[2].values, [-2, -4, null, 4, 2])
+  assert.equal(curves.failures, 1)
+  assert.deepEqual(curves.invalid, ['value.z'])
+})
+
+test('defined constants keep their values and misspelled variables do not become zero controls', () => {
+  const source = `/pdraw particle emitter wave sample count 3 let half "16" let across "2*half"
+    spawn "vec3(across,acros,u)" burst`
+  const formula = formulaAt(source, source.indexOf('vec3'))!
+  const model = formulaParameters(formula, 0, 3)
+  assert.deepEqual(model.axes, ['u'])
+  assert.deepEqual(model.unavailable, ['acros'])
+  const curves = sampleFormula(formula, 'u', 0, 1, { n: 3 }, 3)
+  assert.deepEqual(curves.series.map(series => series.values), [[32, 32, 32], [null, null, null], [0, .5, 1]])
+  assert.equal(curves.failures, 3)
+  assert.deepEqual(curves.invalid, ['value.y'])
+})
+
+test('drawing expression curves inherit declared static action variables', () => {
+  const source = '/pdraw draw circle then variable set across 12 then expression local 4 "pos=vec3(across,i,0)"'
+  const formula = formulaAt(source, source.indexOf('vec3'))!
+  const model = formulaParameters(formula, 0, 3)
+  assert.deepEqual(model.axes, ['i'])
+  assert.deepEqual(model.unavailable, [])
+  assert.deepEqual(sampleFormula(formula, 'i', 0, 2, { n: 3 }, 3).series[0].values, [12, 12, 12])
 })
 
 test('nested input components preserve their siblings and unrelated vectors', () => {

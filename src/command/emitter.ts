@@ -1,5 +1,5 @@
 import { readLook, type Look } from './appearance.ts'
-import { readAssignmentBlock, readFormula, type Formula } from './formula.ts'
+import { readAssignmentBlock, readFormula, type Formula, type FormulaInspection } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
 import { parsePhasedEmitter, type PhasedEmitter } from './emitter-block.ts'
@@ -91,10 +91,12 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     seen.add(key)
   }
   const repeatable = ['let', 'update', 'spawn', 'move', 'both', 'with', 'without']
+  const curveScopes: { inspection: FormulaInspection; field: typeof sections[number]; earlierLets?: Map<string, Formula> }[] = []
   while (!input.done && input.peek() !== 'dryrun') {
     const field = input.choice(sections)
     if (!repeatable.includes(field)) once(field)
     const offset = input.last
+    const firstFormula = input.formulas.length
     switch (field) {
       case 'at': {
         if (input.peek().startsWith('@')) input.fail('issue.worldCommand', { token: field }, offset, 'unsupported')
@@ -116,6 +118,8 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         const names = formulaNames()
         const add = (key: string, formula: Formula) => {
           once(key)
+          const inspection = input.formulas.at(-1)!
+          curveScopes.push({ inspection, field, earlierLets: new Map(command.lets) })
           command.lets.set(key, formula)
           names.add(key)
         }
@@ -272,6 +276,17 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         break
       }
     }
+    if (field !== 'sample' && field !== 'let') {
+      for (let index = firstFormula; index < input.formulas.length; index++) {
+        curveScopes.push({ inspection: input.formulas[index], field })
+      }
+    }
+  }
+  const particleScope = emitterCurveScope(command, true)
+  const emitterScope = emitterCurveScope(command, false)
+  for (const { inspection, field, earlierLets } of curveScopes) {
+    const scope = field === 'orbit' || field === 'update' ? emitterScope : particleScope
+    inspection.curveContext = { ...scope, bindings: [...scope.bindings, ...(earlierLets ?? command.lets)] }
   }
   if (!command.action) input.suggest(sections.filter(field => (!seen.has(field) || repeatable.includes(field)) && (field !== 'without' || base)))
   for (const key of command.updates.keys()) if (!command.variables.has(key)) input.fail('issue.variable', { token: key })
@@ -311,6 +326,24 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       set.set(field, formula)
     }
   }
+}
+
+function emitterCurveScope(command: EmitterCommand, particle: boolean): NonNullable<FormulaInspection['curveContext']> {
+  const bindings: [string, Formula][] = []
+  const builtin = particle ? particleInputs : ['t', 'dt']
+  const values = new Map([...command.variables, ...(particle ? command.state : [])])
+  const unavailable = particle ? [] : particleInputs.filter(name => !builtin.includes(name) && !values.has(name))
+  for (const [name, value] of values) {
+    if (builtin.includes(name)) continue
+    const state = particle && command.state.has(name)
+    const mutable = state ? command.birth.has(name) || command.motion.has(name) || command.change.has(name) : command.updates.has(name)
+    if (mutable) unavailable.push(name)
+    else bindings.push([name, () => value])
+  }
+  const sample = command.sample
+  const members = particle && (sample.kind === 'count' || sample.kind === 'range' || sample.kind === 'grid')
+    ? sample.count : undefined
+  return { bindings, unavailable, life: command.life, members }
 }
 
 function outputName(raw: string) {

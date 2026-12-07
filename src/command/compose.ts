@@ -1,7 +1,7 @@
 import type { Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
-import { evaluateFormula, type Formula, type Variables } from './formula.ts'
+import { evaluateFormula, type Formula, type FormulaInspection, type Variables } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_PARTICLES, type Vec3 } from './input.ts'
 
 type Plane = 'xz' | 'xy' | 'yz'
@@ -50,6 +50,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
   const once = (seen: Set<string>, key: string, at: number) => setOnce(input, seen, key, at)
   let life = 80, drawings = 0
   const root = block(new Set(rootNames), 0)
+  attachCurveContexts(root, input.formulas, life)
   const dryrun = input.finish()
   const emitters: EmitterCommand[] = []
   let total = 0
@@ -281,6 +282,68 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
       }
     }
   }
+}
+
+function attachCurveContexts(root: Scope, inspections: FormulaInspection[], life: number) {
+  type Context = NonNullable<FormulaInspection['curveContext']>
+  const byFormula = new Map(inspections.map(inspection => [inspection.evaluate, inspection]))
+
+  function attach(formula: Formula | undefined, context: Context) {
+    const inspection = formula && byFormula.get(formula)
+    if (inspection) inspection.curveContext = context
+  }
+
+  function withBindings(context: Context, bindings: Binding[]): Context {
+    let current = context
+    for (const { name, formula } of bindings) {
+      // A shadowing let still sees the previous value while evaluating its initializer.
+      attach(formula, current)
+      current = { ...current, bindings: [...current.bindings, [name, formula]] }
+    }
+    return current
+  }
+
+  function visitPaint(paint: Paint | undefined, context: Context) {
+    if (!paint) return
+    const look = withBindings(context, paint.lets)
+    for (const formula of Object.values(paint.fields)) attach(formula, look)
+  }
+
+  function visitScope(scope: Scope, outer: Context) {
+    const { copy } = scope
+    const entry = copy ? { ...outer, copies: new Map(outer.copies).set(copy.name, {
+      count: copy.count, cyclic: Boolean(copy.guide),
+    }) } : outer
+    attach(copy?.phase, entry)
+    const context = withBindings(entry, scope.lets)
+    attach(scope.guide?.radius, context)
+    for (const { angle } of scope.rotations) attach(angle, context)
+    visitPaint(scope.paint, context)
+    for (const child of scope.children) {
+      if ('shape' in child) visitDraw(child, context)
+      else visitScope(child, context)
+    }
+  }
+
+  function visitDraw(draw: Draw, context: Context) {
+    let members = draw.samples
+    for (const copy of context.copies?.values() ?? []) members *= copy.count
+    context = { ...context, members }
+    const { shape } = draw
+    if (shape.kind === 'circle') attach(shape.radius, context)
+    else if (shape.kind === 'curve') attach(shape.position, context)
+    else {
+      attach(shape.start, context)
+      attach(shape.end, context)
+    }
+    const drawn = shape.kind === 'path' ? { ...context, path: {
+      start: shape.start, end: shape.end, afterBindings: context.bindings.length,
+    } } : context
+    for (const [, formula] of draw.offsets) attach(formula, drawn)
+    visitPaint(draw.paint, drawn)
+  }
+
+  visitScope(root, { bindings: [], life })
 }
 
 function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: number, life: number,

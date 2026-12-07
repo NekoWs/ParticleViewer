@@ -1,6 +1,6 @@
 import { BlockInput, setOnce } from './block.ts'
 import type { EmitterCommand } from './emitter.ts'
-import type { Formula } from './formula.ts'
+import type { Formula, FormulaInspection } from './formula.ts'
 import { MAX_EMISSION_RATE, MAX_PARTICLES, MAX_TICK, type CommandInput, type Vec3 } from './input.ts'
 
 export type Phase = {
@@ -34,6 +34,7 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
   const { init, state } = declaredNames(input.source.slice(input.cursor))
   const stateInputs = new Set([...inputs, ...init])
   const activeInputs = new Set([...stateInputs, ...state])
+  const firstFormula = input.formulas.length
   const seen = new Set<string>()
   for (;;) {
     block.breaks()
@@ -79,6 +80,7 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
     block.endStatement()
   }
   if (!command.action) input.fail('issue.expected', { label: 'emit' })
+  annotateCurves(input.formulas.slice(firstFormula), phased, command.life)
   // A frame assignment wins over the matching look default; RGB does not replace alpha.
   for (const output of phased.frame.writes.keys()) phased.paint.writes.delete(output)
   command.dryrun = input.finish()
@@ -150,6 +152,49 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
       block.endStatement()
     }
   }
+}
+
+function annotateCurves(inspections: FormulaInspection[], phased: PhasedEmitter, life: number) {
+  const byFormula = new Map(inspections.map(inspection => [inspection.evaluate, inspection]))
+  const stable: [string, Formula][] = []
+  const unavailable: string[] = []
+  const birthInputs = new Set(['i', 'n', 'u', 'sample', 'life'])
+
+  function keepBirthValue(name: string, formula: Formula, init: boolean) {
+    if (formula.usesRandom || formula.inputs?.some(input => !birthInputs.has(input.split('.')[0]))) {
+      unavailable.push(name)
+    } else {
+      stable.push([name, formula])
+      if (init) birthInputs.add(name)
+    }
+  }
+
+  function attach(formula: Formula, bindings: readonly (readonly [string, Formula])[], unavailable: readonly string[] = []) {
+    const inspection = byFormula.get(formula)
+    if (inspection) inspection.curveContext = { bindings, unavailable, life }
+  }
+
+  function phaseCurves(phase: Phase, base: readonly (readonly [string, Formula])[], unavailable: readonly string[] = []) {
+    const bindings = [...base]
+    for (const [name, formula] of phase.lets) {
+      attach(formula, bindings.slice(), unavailable)
+      bindings.push([name, formula])
+    }
+    for (const formula of phase.writes.values()) attach(formula, bindings, unavailable)
+  }
+
+  phaseCurves(phased.init, [])
+  for (const [name, formula] of phased.init.lets) keepBirthValue(name, formula, true)
+
+  // Every initializer reads the same zero-filled state before any initials are installed.
+  const stateBindings: [string, Formula][] = [...phased.state.keys()].map(name => [name, () => 0])
+  for (const formula of phased.state.values()) attach(formula, [...stable, ...stateBindings], [...unavailable])
+  for (const [name, formula] of phased.state) {
+    if (phased.tick.writes.has(name)) unavailable.push(name)
+    else keepBirthValue(name, formula, false)
+  }
+
+  for (const phase of [phased.tick, phased.frame, phased.paint]) phaseCurves(phase, stable, unavailable)
 }
 
 // Predeclare only init constants and state names so the phase sections can appear in either order.

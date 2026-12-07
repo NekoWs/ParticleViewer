@@ -3,11 +3,19 @@ import { fbm, mulberry, noise3D } from './noise.ts'
 
 export type Value = number | boolean | string | number[] | { [key: string]: Value }
 export type Variables = Record<string, Value>
-export interface Formula { (variables: Variables): Value; offset?: number; usesRandom?: true }
+export interface Formula { (variables: Variables): Value; offset?: number; usesRandom?: true; inputs?: readonly string[] }
 export type FormulaInspection = {
   from: number; to: number; source: string; label: string
   evaluate?: Formula; assigned?: string[]; expandedSource?: string; sampleCount?: number
   inBlock?: true
+  curveContext?: {
+    bindings: readonly (readonly [name: string, formula: Formula])[]
+    copies?: ReadonlyMap<string, { count: number; cyclic?: boolean }>
+    path?: { start: Formula; end?: Formula; afterBindings: number }
+    unavailable?: readonly string[]
+    life?: number
+    members?: number
+  }
   completion?: {
     names: readonly string[]
     placeholders: readonly string[]
@@ -269,6 +277,10 @@ export function readAssignmentBlock(input: CommandInput, label: string, targets:
 
 export function formulaInputs(source: string, assigned: readonly string[] = []) {
   const tokens = formulaTokens(source).filter(({ text }) => !text.startsWith('//') && !text.startsWith('/*'))
+  return inputNames(tokens, assigned)
+}
+
+function inputNames(tokens: FormulaToken[], assigned: readonly string[] = []) {
   const names = new Set<string>()
   for (let i = 0; i < tokens.length; i++) {
     const root = tokens[i].text
@@ -452,6 +464,10 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
 
   const evaluate = expression()
   if (cursor !== stream.length) fail()
+  evaluate.inputs = inputNames(stream)
+  if (names?.has('rand01') && stream.some((token, i) => token.text === 'rand01' && stream[i + 1]?.text === '(')) {
+    evaluate.inputs = [...new Set([...evaluate.inputs, 'i'])]
+  }
   if (stream.some((token, i) => token.text === 'random' && stream[i + 1]?.text === '(')) evaluate.usesRandom = true
   return evaluate
 }

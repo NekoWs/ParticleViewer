@@ -1,8 +1,9 @@
-import { type FormulaInspection, type Value, type Variables, formulaComponents, formulaInputs } from './formula.ts'
+import { type Formula, type FormulaInspection, type Value, type Variables, formulaComponents, formulaInputs } from './formula.ts'
 
 export type CurveSeries = { name: string; group: string; values: (number | null)[] }
-export type CurveSamples = { x: number[]; series: CurveSeries[]; failures: number }
+export type CurveSamples = { x: number[]; series: CurveSeries[]; dependencies: CurveSeries[]; failures: number; invalid: string[] }
 export type FormulaParameter = { name: string; value: number; min?: number; max?: number; integer?: boolean }
+export type CurveSweep = { axis: string; from: number; to: number }
 
 const vector = [0, 0, 0]
 const baseline: Variables = {
@@ -13,9 +14,46 @@ const baseline: Variables = {
   time: { ms: 0, s: 0 }, path: { u: 0 },
 }
 const order = ['t', 'u', 'sample.u', 'i', 'sample.index', 'age', 'n', 'sample.count']
+const root = (name: string) => name.split('.')[0]
+const axisName = (name: string) => name === 'time.ms' || name === 'time.s' ? 't' : name
+
+function inspectionInputs(formula: FormulaInspection) {
+  const assigned = formula.assigned && [...formula.assigned, 'pos', 'color', 'velocity', 'scale', 'glow', 'light']
+  return formula.evaluate?.inputs ?? formulaInputs(formula.expandedSource ?? formula.source, assigned)
+}
+
+function resolveInputs(formula: FormulaInspection, inputs: readonly string[]) {
+  const context = formula.curveContext
+  const pending = new Set(inputs)
+  const bindings = context?.bindings ?? []
+  const steps: (readonly [string, Formula])[] = []
+  function addPath() {
+    const path = context?.path
+    if (!path || !pending.delete('path.u')) return
+    const { start, end } = path
+    steps.push(['path', scope => {
+      const from = Number(start(scope))
+      const to = end ? Number(end(scope)) : from
+      return { u: from + (to - from) * Number((scope.sample as Variables).u) }
+    }])
+    pending.add('sample.u')
+    for (const input of [...(start.inputs ?? []), ...(end?.inputs ?? [])]) pending.add(input)
+  }
+  for (let i = bindings.length; i >= 0; i--) {
+    if (context?.path?.afterBindings === i) addPath()
+    if (!i) break
+    const binding = bindings[i - 1]
+    const matched = [...pending].filter(name => root(name) === binding[0])
+    if (!matched.length) continue
+    for (const name of matched) pending.delete(name)
+    steps.push(binding)
+    for (const name of binding[1].inputs ?? []) pending.add(name)
+  }
+  return { names: [...pending], steps: steps.reverse() }
+}
 
 export function formulaParameters(formula: FormulaInspection, time: number, members: number) {
-  const count = Math.max(1, Math.round(members))
+  const count = Math.max(1, Math.round(formula.curveContext?.members ?? members))
   const index = { value: 0, min: 0, integer: true }
   const normalized = { value: 0, min: 0, max: 1 }
   const total = { value: count, min: 1, integer: true }
@@ -30,23 +68,43 @@ export function formulaParameters(formula: FormulaInspection, time: number, memb
     'sample.uv.u': { name: 'sample.uv.u', ...normalized },
     'sample.uv.v': { name: 'sample.uv.v', ...normalized },
   }
-  const assigned = formula.assigned && [...formula.assigned, 'pos', 'color', 'velocity', 'scale', 'glow', 'light']
+  const references = inspectionInputs(formula)
+  const context = formula.curveContext
+  const bound = new Set(context?.bindings.map(([name]) => name))
+  const { names } = resolveInputs(formula, references)
+  const unavailable: string[] = []
   const inputs = new Map<string, FormulaParameter>()
-  for (const input of formulaInputs(formula.expandedSource ?? formula.source, assigned)) {
-    const name = input === 'time.ms' || input === 'time.s' ? 't' : input
+  for (const input of names) {
+    const name = axisName(input)
     const path = parameterPath(name)
     if (!path) continue
+    const copy = context?.copies?.get(path[0])
     const value = defaultValue(path)
+    if (context?.unavailable?.includes(path[0]) || (value === undefined && !copy)) {
+      unavailable.push(input)
+      continue
+    }
+    if (copy && path.length === 2) {
+      if (path[1] === 'index' && copy.count > 1) inputs.set(name, { name, ...index, max: copy.count - 1 })
+      else if (path[1] === 'u' && copy.count > 1) inputs.set(name, { name, ...normalized, max: (copy.count - 1) / Math.max(1, copy.count - (copy.cyclic ? 0 : 1)) })
+      else if (!['index', 'u', 'count'].includes(path[1])) unavailable.push(input)
+      continue
+    }
     if (typeof value !== 'number') continue
     let parameter: FormulaParameter = { name, value }
-    if (path.length === 2 && !Object.hasOwn(baseline, path[0])) {
-      if (path[1] === 'index') parameter = { name, ...index }
-      if (path[1] === 'u') parameter = { name, ...normalized }
-      if (path[1] === 'count') parameter = { name, ...total, value: 1 }
-    }
+    if (name === 'life' && context?.life !== undefined) parameter = { name, value: context.life }
     inputs.set(name, Object.hasOwn(defaults, name) ? defaults[name] : parameter)
   }
   const axes = [...order.filter(name => inputs.has(name)), ...[...inputs.keys()].filter(name => !order.includes(name))]
+  const derived = new Map<string, string>()
+  for (const name of references) {
+    if (!(bound.has(root(name)) || name === 'path.u' && context?.path)) continue
+    const resolved = resolveInputs(formula, [name])
+    if (resolved.steps.some(([, evaluate]) => evaluate.usesRandom)) continue
+    const dependencies = resolved.names.map(axisName)
+    const driver = axes.find(axis => dependencies.includes(axis))
+    if (driver) derived.set(name, driver)
+  }
   if (!axes.length) axes.push('u')
   const parameters = axes.map(name => inputs.get(name) ?? defaults[name])
   if (!inputs.has('n') && axes.some(name => name === 'u' || name === 'i' || name === 'sample.localIndex')) {
@@ -55,7 +113,7 @@ export function formulaParameters(formula: FormulaInspection, time: number, memb
   if (!inputs.has('sample.count') && axes.some(name => name === 'sample.u' || name === 'sample.index')) {
     parameters.push(defaults['sample.count'])
   }
-  return { axes, parameters }
+  return { axes: [...axes, ...derived.keys()], parameters, derived, unavailable }
 }
 
 function parameterPath(name: string) {
@@ -64,14 +122,8 @@ function parameterPath(name: string) {
 }
 
 function defaultValue(path: string[]) {
-  if (!Object.hasOwn(baseline, path[0])) return 0
-  let value: Value | undefined = baseline
-  for (const key of path) {
-    if (Array.isArray(value)) value = Object.hasOwn(formulaComponents, key) ? value[formulaComponents[key]] : undefined
-    else if (typeof value === 'object' && Object.hasOwn(value, key)) value = value[key]
-    else return undefined
-  }
-  return value
+  if (path.length === 1 && ['i', 'n', 'u', 't'].includes(path[0])) return 0
+  return scopeValue(baseline, path)
 }
 
 function setParameter(scope: Variables, path: string[], value: number) {
@@ -96,53 +148,99 @@ function setParameter(scope: Variables, path: string[], value: number) {
 }
 
 export function sampleFormula(formula: FormulaInspection, axis: string, start: number, end: number,
-  fixed: Readonly<Record<string, number>>, count = 161): CurveSamples {
-  const x = Array.from({ length: count }, (_, i) => start + (end - start) * i / Math.max(1, count - 1))
+  fixed: Readonly<Record<string, number>>, count = 161, sweep?: CurveSweep): CurveSamples {
+  const driver = sweep?.axis ?? axis
+  const from = sweep?.from ?? start, to = sweep?.to ?? end
+  const x = Array.from({ length: count }, (_, i) => from + (to - from) * i / Math.max(1, count - 1))
   const series = new Map<string, CurveSeries>()
+  const dependencies = new Map<string, CurveSeries>()
+  const invalid = new Set<string>()
+  const context = formula.curveContext
+  const { steps } = resolveInputs(formula, sweep ? [...inspectionInputs(formula), axis] : inspectionInputs(formula))
+  const bindingNames = new Set(steps.map(([name]) => name))
   const output = formula.assigned ? '' : /^\s*color\s*\(/.test(formula.expandedSource ?? formula.source) ? 'color' : 'value'
-  const base = { ...baseline }
+  const base: Variables = { ...baseline, life: context?.life ?? baseline.life }
   for (const [name, value] of Object.entries(fixed)) {
     const path = parameterPath(name)
     if (path) setParameter(base, path, value)
   }
-  const axisPath = parameterPath(axis)
+  const axisPath = parameterPath(driver)
   let failures = 0
   for (const [index, at] of x.entries()) {
-    const n = Math.max(1, Math.round(axis === 'n' ? at : fixed.n ?? 1))
-    const u = axis === 'i' ? Math.round(at) / Math.max(1, n - 1)
-      : axis === 'u' ? at : fixed.u ?? (fixed.i ?? 0) / Math.max(1, n - 1)
-    const i = axis === 'i' ? Math.round(at) : axis === 'u' ? u * Math.max(0, n - 1) : fixed.i ?? u * Math.max(0, n - 1)
-    const t = axis === 't' ? at : fixed.t ?? 0
-    const sampleCount = Math.max(1, Math.round(axis === 'sample.count' ? at : fixed['sample.count'] ?? formula.sampleCount ?? n))
-    const sampleU = axis === 'sample.index' ? Math.round(at) / Math.max(1, sampleCount - 1)
-      : axis === 'sample.u' ? at : fixed['sample.u'] ?? (fixed['sample.index'] === undefined
+    const n = Math.max(1, Math.round(driver === 'n' ? at : fixed.n ?? context?.members ?? 1))
+    const u = driver === 'i' ? Math.round(at) / Math.max(1, n - 1)
+      : driver === 'u' ? at : fixed.u ?? (fixed.i ?? 0) / Math.max(1, n - 1)
+    const i = driver === 'i' ? Math.round(at) : driver === 'u' ? u * Math.max(0, n - 1) : fixed.i ?? u * Math.max(0, n - 1)
+    const t = driver === 't' ? at : fixed.t ?? 0
+    const sampleCount = Math.max(1, Math.round(driver === 'sample.count' ? at : fixed['sample.count'] ?? formula.sampleCount ?? n))
+    const sampleU = driver === 'sample.index' ? Math.round(at) / Math.max(1, sampleCount - 1)
+      : driver === 'sample.u' ? at : fixed['sample.u'] ?? (fixed['sample.index'] === undefined
         ? u : fixed['sample.index'] / Math.max(1, sampleCount - 1))
-    const sampleIndex = axis === 'sample.index' ? Math.round(at) : axis === 'sample.u' ? sampleU * (sampleCount - 1)
+    const sampleIndex = driver === 'sample.index' ? Math.round(at) : driver === 'sample.u' ? sampleU * (sampleCount - 1)
       : fixed['sample.index'] ?? sampleU * (sampleCount - 1)
-    const scope = { ...base }
+    const scope: Variables = { ...base }
     if (axisPath) setParameter(scope, axisPath, at)
     Object.assign(scope, { t, i, n, u, time: { ms: t, s: t / 1000 } })
     scope.sample = {
       ...scope.sample as Variables,
       index: sampleIndex, count: sampleCount, u: sampleU,
-      localIndex: axis === 'sample.localIndex' ? Math.round(at) : fixed['sample.localIndex'] ?? i,
+      localIndex: driver === 'sample.localIndex' ? Math.round(at) : fixed['sample.localIndex'] ?? i,
     }
+    for (const [name, copy] of context?.copies ?? []) {
+      const span = Math.max(1, copy.count - (copy.cyclic ? 0 : 1))
+      const indexName = name + '.index', uName = name + '.u'
+      const position = driver === uName ? at : fixed[uName] ?? 0
+      const ordinal = driver === indexName ? Math.round(at)
+        : driver === uName ? Math.round(position * span) : fixed[indexName] ?? Math.round(position * span)
+      scope[name] = { index: ordinal, u: ordinal / span, count: copy.count }
+    }
+    for (const name of context?.unavailable ?? []) delete scope[name]
+    if (sweep) x[index] = NaN
     try {
+      for (const [name, evaluate] of steps) scope[name] = evaluate(scope)
+      if (sweep) {
+        const value = scopeValue(scope, axis.split('.'))
+        x[index] = typeof value === 'number' ? value : NaN
+      }
+      if (!Number.isFinite(x[index])) { invalid.add(axis); failures++; continue }
+      if (x[index] < start || x[index] > end) { x[index] = NaN; continue }
+      for (const name of bindingNames) {
+        const value = scope[name]
+        // Text and boolean bindings can drive conditions without representing a numeric trace.
+        if (typeof value !== 'number' && typeof value !== 'object') continue
+        flatten(value, name, (component, _, scalar) => {
+          record(dependencies, component, 'dependencies', scalar, index)
+        })
+      }
       const result = formula.evaluate?.(scope)
       if (result === undefined) { failures++; continue }
-      let valid = false
+      let valid = true, components = 0
       const collect = (name: string, group: string, value: number) => {
-        if (!Number.isFinite(value)) return
-        let line = series.get(name)
-        if (!line) { line = { name, group, values: Array(count).fill(null) }; series.set(name, line) }
-        line.values[index] = value
-        valid = true
+        components++
+        record(series, name, group, value, index)
+        if (!Number.isFinite(value)) { invalid.add(name); valid = false }
       }
       flatten(result, output, collect)
-      if (!valid) failures++
+      if (!valid || !components) failures++
     } catch { failures++ }
   }
-  return { x, series: [...series.values()], failures }
+  return { x, series: [...series.values()], dependencies: [...dependencies.values()], failures, invalid: [...invalid] }
+
+  function record(lines: Map<string, CurveSeries>, name: string, group: string, value: number, index: number) {
+    let line = lines.get(name)
+    if (!line) { line = { name, group, values: Array(count).fill(null) }; lines.set(name, line) }
+    if (Number.isFinite(value)) line.values[index] = value
+  }
+}
+
+function scopeValue(scope: Variables, path: string[]) {
+  let value: Value | undefined = scope
+  for (const name of path) {
+    if (Array.isArray(value) && Object.hasOwn(formulaComponents, name)) value = value[formulaComponents[name]]
+    else if (typeof value === 'object' && Object.hasOwn(value, name)) value = (value as Variables)[name]
+    else return undefined
+  }
+  return value
 }
 
 function flatten(value: Value, name: string, send: (name: string, group: string, value: number) => void) {
@@ -151,5 +249,5 @@ function flatten(value: Value, name: string, send: (name: string, group: string,
     value.forEach((component, index) => send(name + '.' + (keys[index] ?? index), name, Number(component)))
   } else if (typeof value === 'object' && value !== null) {
     for (const [key, component] of Object.entries(value)) flatten(component, name ? name + '.' + key : key, send)
-  } else send(name, name === 'value' ? 'value' : 'scalars', Number(value))
+  } else send(name, name === 'value' ? 'value' : 'scalars', typeof value === 'string' ? NaN : Number(value))
 }
