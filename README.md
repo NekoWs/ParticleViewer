@@ -53,7 +53,8 @@ The preview also reads `execute as @p run pdraw camera …` in data pack functio
 | Action | Control |
 | --- | --- |
 | Browse and accept suggestions | Up/Down to browse, Tab to accept |
-| Indent or outdent | Tab when completion is closed, or Shift+Tab |
+| Insert a tab or indent selected lines | Tab when completion is closed |
+| Outdent the current line or selected lines | Shift+Tab |
 | Toggle comments | Ctrl+/ |
 | Format commands | Format code in the editor toolbar or Alt+Shift+F |
 | Inspect and edit a formula | Ctrl+click or Ctrl+Enter inside the formula |
