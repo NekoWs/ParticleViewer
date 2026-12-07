@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { copyCommands, compileFormulaDraft, formulaAt, parseCommand } from '../src/command/parse.ts'
+import { createPreview } from '../src/preview/create-preview.ts'
+import { armillaryRails, armillaryMarks, armillaryRailsAndMarks } from '../src/presets/armillary-compose.ts'
+import type { Point } from '../src/preview/model.ts'
+const legacyRails = readFileSync(new URL('./fixtures/armillary-rails-legacy.mcfunction', import.meta.url), 'utf8')
+const legacyMarks = readFileSync(new URL('./fixtures/armillary-marks-legacy.mcfunction', import.meta.url), 'utf8')
+
+function read(source: string) {
+  const parsed = parseCommand(source)
+  assert.ok(parsed.command, JSON.stringify(parsed.issue))
+  return parsed.command
+}
+
+function near(actual: number, expected: number) {
+  assert.ok(Math.abs(actual - expected) < 1e-9, [actual, expected].join(' vs '))
+}
+
+function compare(a: Point, b: Point) {
+  a.position.forEach((v, i) => near(v, b.position[i]))
+  a.color.forEach((v, i) => near(v, b.color[i]))
+  near(a.scale, b.scale)
+  assert.deepEqual(a.look, b.look)
+}
+
+test('composed Armillary reproduces every legacy rail and tick at multiple times', () => {
+  for (const [modern, legacy, count, edges] of [
+    [armillaryRails, legacyRails, 1458, 1440],
+    [armillaryMarks, legacyMarks, 960, 768],
+  ] as const) {
+    const parsed = read(modern)
+    assert.equal(parsed.kind, 'compose')
+    if (parsed.kind !== 'compose') continue
+    assert.equal(parsed.emitters.length, 1)
+    assert.equal(parsed.emitters[0].sample.count, count)
+    const next = createPreview(parsed)
+    const before = createPreview(read(legacy))
+    assert.equal(next.duration, before.duration)
+    for (const tick of [0, 13, 27.5, 75, 118, 127, 128]) {
+      const a = next.frame(tick)
+      const b = before.frame(tick)
+      assert.equal(a.count, b.count)
+      assert.equal(a.segments.length, b.segments.length)
+      if (tick === 75) assert.equal(a.segments.length, edges)
+      a.segments.forEach(({ from, to }, i) => {
+        compare(from, b.segments[i].from)
+        compare(to, b.segments[i].to)
+      })
+    }
+  }
+})
+
+test('one shared ring pose keeps rails and marks attached when counts or sampling change', () => {
+  const source = armillaryRailsAndMarks.replace('repeat 6 as ring', 'repeat 8 as ring')
+    .replace('repeat 3 as rail', 'repeat 5 as rail').replace('count 32 as mark', 'count 48 as mark')
+    .replace('ribbon samples 81', 'ribbon samples 62')
+  const command = read(source)
+  assert.equal(command.kind, 'compose')
+  if (command.kind !== 'compose') return
+  assert.deepEqual(command.emitters.map(e => [e.name, e.sample.count, e.strand]),
+    [['pd3d_armillary', 2480, 62], ['pd3d_armillary.2', 1920, 5]])
+  const { segments } = createPreview(command).frame(40)
+  assert.equal(segments.length, 8 * 5 * 61 + 8 * 48 * 4)
+  const origin = [0, 7, 0]
+  const radius = (p: Point) => Math.hypot(...p.position.map((v, i) => v - origin[i]))
+  near(radius(segments[2 * 61].from), 2.3) // middle rail
+  const firstMark = segments[8 * 5 * 61].from
+  near(radius(firstMark), 2.3 - .16)
+  near(radius(segments[8 * 5 * 61 + 3].to), 2.3 + .23)
+  const lastOuter = segments[(8 * 5 - 3) * 61].from
+  near(radius(lastOuter), 2.3 + 7 * .62)
+  assert.ok(lastOuter.color.every(v => v >= 0 && v <= 1))
+})
+
+test('curves can override shape with scoped formulas and offsets without changing attachment', () => {
+  const model = createPreview(read(`pdraw particle compose demo at ~ ~ ~ {
+    repeat 2 as ring {
+      path circle radius (radius)
+      transform rotate_y(PI/2)
+      along path count 4 as mark {
+        draw curve (vec3(sample.u * 0.5,0,0)) offset local.tangent (sample.u * bend) render ribbon samples 3
+        look {
+          alpha = opacity
+          let opacity = 0.75
+        }
+      }
+      let radius = ring.count + ring.index
+      let bend = 0.2
+    }
+  }`))
+  const { segments } = model.frame(0)
+  assert.equal(segments.length, 16)
+  const close = (actual: number[], expected: number[]) => actual.forEach((v, i) => near(v, expected[i]))
+  close(segments[0].from.position, [0, 0, -2])
+  close(segments[1].to.position, [.2, 0, -2.5])
+  close(segments[2].from.position, [2, 0, 0])
+  close(segments[8].from.position, [0, 0, -3])
+  near(segments[0].from.color[3], .75)
+})
+
+test('compose stays one logical command in editor and preserves separators when copied', () => {
+  const source = 'pdraw camera look 12 10 16 0 7 0 40 0\n\n' + armillaryRailsAndMarks + '\n\npdraw draw circle'
+  const command = read(source)
+  assert.equal(command.kind, 'sequence')
+  if (command.kind !== 'sequence') return
+  assert.deepEqual(command.commands.map(entry => entry.command.kind), ['camera', 'compose', 'draw'])
+  const lines = copyCommands(source).split('\n')
+  assert.equal(lines.length, 3)
+  assert.ok(lines[1].startsWith('/pdraw particle compose'))
+  assert.match(lines[1], /offset local.y \(0.083 \* side\) render ribbon/)
+  const copied = read(lines[1])
+  assert.equal(copied.kind, 'compose')
+  const at = source.indexOf('0.083 * side')
+  const formula = formulaAt(source, at)
+  assert.ok(formula?.inBlock)
+  const change = compileFormulaDraft(source, formula, '0.21 * side')
+  assert.equal(change.issue, undefined)
+  assert.equal(change.formula?.source, '0.21 * side')
+})
+
+test('compose rejects unsupported combinations and caps the entire expansion before playback', () => {
+  const wrap = (body: string) => 'pdraw particle compose demo at ~ ~ ~ { ' + body + ' }'
+  const range = parseCommand(wrap('repeat 2 as ring { draw circle radius (2) render points samples 4097; }')).issue
+  assert.equal(range?.key, 'issue.range')
+  assert.equal(parseCommand(wrap('draw line radial from 0 to 1 render ribbon samples 5;')).issue?.key, 'issue.expected')
+  assert.equal(parseCommand(wrap('draw curve (vec3(0)) render points samples 1 seam duplicate;')).issue?.key, 'issue.option')
+  assert.equal(parseCommand(wrap('draw circle radius (2) render ribbon samples 3; look { glow none; }')).issue?.key, 'issue.option')
+  const invalid = parseCommand(wrap('draw circle radius (missing) render ribbon samples 3;')).issue
+  assert.equal(invalid?.key, 'issue.formula')
+  const dryrun = createPreview(read(wrap('draw circle radius (2) render ribbon samples 3;') + ' dryrun'))
+  assert.equal(dryrun.frame(0).count, 0)
+})
+
+
+test('phase moves one attachment along a guide without changing its siblings', () => {
+  const command = read(`pdraw particle compose orbit at ~ ~ ~ {
+    path circle plane xy radius (3)
+    along path count 2 as mark {
+      draw line radial from 0 to 1 render ribbon samples 2
+    }
+    along path count 1 as star phase (0.25 * time.s + star.u) {
+      draw curve (vec3(0)) render points samples 1
+      look { glow none; style square; }
+    }
+  }`)
+  const model = createPreview(command)
+  const a = model.frame(0), b = model.frame(20)
+  assert.equal(a.count, 5)
+  assert.deepEqual(a.segments.map(({ from, to }) => [from.position, to.position]),
+    b.segments.map(({ from, to }) => [from.position, to.position]))
+  assert.deepEqual(a.points[0].position, [3, 0, 0])
+  near(b.points[0].position[0], 0)
+  near(b.points[0].position[1], 3)
+  assert.equal(b.points[0].look.style, 'square')
+})

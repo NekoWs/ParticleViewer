@@ -1,10 +1,11 @@
 import { chatCommand, CommandInput, CommandIssue, type CompletionSink, type Span } from './input.ts'
 import { parseDraw, type DrawCommand, type ProgramTemplate } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
+import { parseCompose, type ComposeCommand } from './compose.ts'
 import { assignmentStart, type FormulaInspection } from './formula.ts'
 import { emitterControls, localVerbs, parseCamera, parseEmitterControl, parseLocal, parseRuntime, type LocalOperation, type LocalVerb } from './local.ts'
 
-export type Command = DrawCommand | EmitterCommand | LocalOperation
+export type Command = DrawCommand | EmitterCommand | ComposeCommand | LocalOperation
 export type ParsedCommand = Command | { kind: 'sequence'; commands: CommandEntry[] }
 export type CommandEntry = { command: Command; start: number }
 export interface ParseResult {
@@ -52,6 +53,7 @@ export function splitCommands(source: string, forChat = false) {
   let line = 0
   let continuation = -1
   let blockDepth = 0
+  let compose = false
   let commentEnd = 0
   const comment = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/y
   const input = source.split('')
@@ -72,6 +74,8 @@ export function splitCommands(source: string, forChat = false) {
         if (i > 0 && !joined && /^\s*\/?(?:pdraw|execute)(?:\s|$)/.test(text)) {
           starts.push({ start: i, joinedLines: new Set<number>() })
         }
+        if (/^\s*\/?pdraw\s+particle\s+compose(?:\s|$)/.test(text)) compose = true
+        else if (!joined && /^\s*\/?(?:pdraw|execute)(?:\s|$)/.test(text)) compose = false
       }
     }
     if (blockDepth && !quoted && char === '/' && i >= commentEnd) {
@@ -81,7 +85,7 @@ export function splitCommands(source: string, forChat = false) {
     if (i < commentEnd) {
       if (char === '\n') line = i + 1
       else if (forChat) input[i] = ' '
-    } else if (!quoted && char === '{' && (blockDepth || assignmentStart.test(source.slice(i)))) blockDepth++
+    } else if (!quoted && char === '{' && (blockDepth || compose || assignmentStart.test(source.slice(i)))) blockDepth++
     else if (!quoted && char === '}' && blockDepth) blockDepth--
     else if (char === '\\' && quoted && i + 1 < source.length && source[i + 1] !== '\n') i++
     else if (char === '\\' && !quoted) {
@@ -102,11 +106,20 @@ export function splitCommands(source: string, forChat = false) {
 }
 
 export function copyCommands(source: string) {
-  return splitCommands(source, true).map(chunk => chatCommand(chunk.source)).filter(Boolean).join('\n')
+  return splitCommands(source, true).map(chunk => {
+    let copy = chunk.source
+    if (/^\s*\/?pdraw\s+particle\s+compose(?:\s|$)/.test(copy)) {
+      const { command } = parseSingle(copy)
+      if (command?.kind === 'compose') for (const at of [...command.separators].reverse()) {
+        copy = copy.slice(0, at) + ';' + copy.slice(at + 1)
+      }
+    }
+    return chatCommand(copy)
+  }).filter(Boolean).join('\n')
 }
 
 const roots = ['draw', 'particle', 'camera', 'runtime', 'texture', 'help', 'animation', 'light']
-const particleRoots = ['draw', 'emitter', ...localVerbs, 'help', 'bind', 'unbind']
+const particleRoots = ['draw', 'emitter', 'compose', ...localVerbs, 'help', 'bind', 'unbind']
 
 export function parseSingle(source: string, completions?: CompletionSink,
   templateParameters?: ReadonlyMap<string, ProgramTemplate['parameters']>): Omit<ParseResult, 'command'> & { command?: Command } {
@@ -145,12 +158,13 @@ export function parseSingle(source: string, completions?: CompletionSink,
     else if (input.take('particle')) {
       input.suggest(particleRoots)
       if (input.take('draw')) command = parseDraw(input, false, warnings)
+      else if (input.take('compose')) command = parseCompose(input, warnings)
       else if (input.take('emitter')) {
         input.suggest(emitterControls)
         command = emitterControls.some(control => control === input.peek()) ? parseEmitterControl(input) : parseEmitter(input, warnings)
       } else if (localVerbs.includes(input.peek() as LocalVerb)) {
         command = parseLocal(input, input.choice(localVerbs), warnings, templateParameters)
-      } else if (input.done) return input.expectMore('draw/emitter')
+      } else if (input.done) return input.expectMore('draw/emitter/compose')
       else if (input.take('help')) {
         command = { kind: 'help', offset: input.last, dryrun: input.finish() }
       } else if (particleRoots.includes(input.peek())) return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')

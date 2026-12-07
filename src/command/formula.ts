@@ -19,6 +19,7 @@ const mathFunctions = ['abs', 'acos', 'asin', 'atan', 'atan2', 'ceil', 'cos', 'c
   'log10', 'max', 'min', 'pow', 'round', 'sign', 'sin', 'sinh', 'sqrt', 'tan', 'tanh', 'trunc'] as const
 const functions: Record<string, (...args: never[]) => Value> = Object.fromEntries(mathFunctions.map(name => [name, Math[name]]))
 Object.assign(functions, {
+  rgb: (r: number, g: number, b: number) => [r, g, b],
   vec2: (x: number, y = x) => [x, y],
   vec3: (x: number, y = x, z = x) => [x, y, z],
   vec4: (x: number, y = x, z = x, w = x) => [x, y, z, w],
@@ -147,6 +148,20 @@ function inspectFormula(input: CommandInput, label: string, argument: ReturnType
 export function readFormula(input: CommandInput, label = 'arg.formula', names?: ReadonlySet<string>) {
   if (names) input.suggest(names, 'formula')
   return compileInspected(readFormulaText(input, label), names)
+}
+
+export function readInlineFormula(input: CommandInput, start: number, end: number, label: string, names: ReadonlySet<string>) {
+  const raw = input.source.slice(start, end)
+  const value = raw.trim()
+  const from = start + raw.length - raw.trimStart().length
+  const to = from + value.length
+  const offsets = Array.from({ length: value.length + 1 }, (_, i) => from + i)
+  if (end === input.source.length) {
+    const fragment = /[A-Za-z_]\w*$/.exec(value)
+    input.suggest([...Object.keys(functions), ...Object.keys(constants), ...names], 'formula', undefined,
+      fragment ? from + fragment.index : to)
+  }
+  return compileInspected(inspectFormula(input, label, { value, rawValue: value, from, to, offsets }, true), names)
 }
 
 function compileInspected({ value, offsets, from, tokens, inspection }: ReturnType<typeof inspectFormula>, names?: ReadonlySet<string>) {

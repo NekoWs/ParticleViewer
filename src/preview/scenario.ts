@@ -65,6 +65,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
         else if (command.name) named.set(command.name, { command: { ...command, actions: preview.actions }, preview, offset })
         else anonymous.push(preview)
       } else if (command.kind === 'emitter') installEmitter(command)
+      else if (command.kind === 'compose') command.emitters.forEach(installEmitter)
       else apply(command)
     } catch (error) { rethrowAt(error, offset) }
   }

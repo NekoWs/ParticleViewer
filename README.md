@@ -61,6 +61,12 @@ The preview also reads `execute as @p run pdraw camera …` in data pack functio
 | Seek by one second | Left/Right |
 | Step by one frame | Shift+Left/Right |
 
+## Compose editable effects
+
+The Armillary ring and mark presets use `pdraw particle compose`. Repeat groups expose `index`, `u`, and `count`, and each drawn path has its own `sample.u`. Put shared transforms in the enclosing group. Use `path circle` with `along path` for objects attached to the same moving guide, and use a local `offset` or a `draw curve` formula to customize just one shape. Add an optional `phase (<expression>)` to an attachment to move it along the same guide over time.
+
+Open [the combined Armillary sample](examples/armillary-compose.mcfunction) in the editor. Change `repeat 6 as ring` for the layers, `repeat 3 as rail` for the rails, or `along path count 32` for the marks; the sample totals and ribbon boundaries follow automatically. Copy Commands adds semicolons while flattening the block onto one line; use the sample function file for longer commands. A game build with `compose` support is required to run the same source in Minecraft.
+
 ## Share and embed a scene
 
 Use **Copy preview link** in the scene toolbar. Choose whether to show playback controls, then copy either the link or the iframe snippet. Both include the current editor contents.

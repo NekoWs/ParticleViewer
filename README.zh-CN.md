@@ -61,6 +61,12 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 | 跳转一秒 | 左右方向键 |
 | 逐帧查看 | Shift 加左右方向键 |
 
+## 组合绘制
+
+浑天仪的光环和刻度示例都使用 `pdraw particle compose`。重复组提供 `index`、`u`、`count`，每条路径有自己的 `sample.u`。把共同旋转写在外层，用 `path circle` 和 `along path` 将对象附着在同一个运动圆上；用局部 `offset` 或 `draw curve` 只修改想改的那一处。给附着加上可选的 `phase (<公式>)`，就能让它沿同一条路径移动。
+
+可在编辑器打开[组合版浑天仪示例](examples/armillary-compose.mcfunction)。改 `repeat 6 as ring` 调层数，改 `repeat 3 as rail` 调轨数，改 `along path count 32` 调刻度数量。采样总数和光带分组会自动跟随。「复制命令」会加上分号并把块折成一行；较长的指令直接使用示例函数文件。在游戏内运行需要支持 `compose` 的版本。
+
 ## 分享和嵌入场景
 
 点击场景工具栏的 **复制预览链接**，选择是否显示时间轴，再复制链接或 iframe 代码。两种方式都会带上编辑器当前的内容。
