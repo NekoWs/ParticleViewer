@@ -38,6 +38,8 @@ export function chatCommand(source: string) {
 export class CommandInput {
   spans: Span[] = []
   formulas: FormulaInspection[] = []
+  readonly statementEnds: number[] = []
+  readonly blockBreaks: { from: number; to: number; text: string }[]
   cursor = 0
   last = 0
   readonly source: string
@@ -45,10 +47,12 @@ export class CommandInput {
   hintContext?: HintContext
   private completions?: CompletionSink
 
-  constructor(source: string, substitutions: Readonly<Record<string, string>> = {}, completions?: CompletionSink) {
+  constructor(source: string, substitutions: Readonly<Record<string, string>> = {}, completions?: CompletionSink,
+    blockBreaks: CommandInput['blockBreaks'] = []) {
     this.source = source
     this.substitutions = substitutions
     this.completions = completions
+    this.blockBreaks = blockBreaks
   }
 
   suggest(values: Iterable<string>, kind: CompletionKind = 'keyword', names?: NameCatalog, from?: number) {
@@ -56,7 +60,7 @@ export class CommandInput {
   }
 
   fork(substitutions: Readonly<Record<string, string>>, end = this.source.length) {
-    const input = new CommandInput(this.source.slice(0, end), substitutions, this.completions)
+    const input = new CommandInput(this.source.slice(0, end), substitutions, this.completions, this.blockBreaks)
     input.cursor = this.cursor
     input.hintContext = this.hintContext
     return input

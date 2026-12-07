@@ -226,9 +226,13 @@ export function readAssignmentBlock(input: CommandInput, label: string, targets:
     const argument = { value, rawValue, offsets, from: start, to: start + rawValue.length }
     assign(target, compileInspected(inspectFormula(input, target, argument, true)))
     if (symbol('}')) return true
+    const separator = input.cursor
     if (!symbol(';')) input.want('; or }')
     trivia()
-    if (symbol('}')) return true
+    if (symbol('}')) {
+      input.blockBreaks.push({ from: separator, to: separator + 1, text: '' })
+      return true
+    }
   }
 
   function symbol(char: string) {

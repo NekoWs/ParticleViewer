@@ -44,7 +44,7 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
   then spin 0 1 0 2
 ```
 
-每条命令可以用 `pdraw` 或 `/pdraw` 开头。行尾的 `\` 会把下一行接到当前命令，也可以直接换行书写同一条命令。「复制命令」会把每条命令整理成带前导斜杠的一行，方便粘贴到游戏聊天框。
+每条命令可以用 `pdraw` 或 `/pdraw` 开头。行尾的 `\` 会把下一行接到当前命令，也可以直接换行书写同一条命令。「复制命令」会把每条命令整理成带前导斜杠的一行，只保留粘贴到游戏聊天框所需的分隔符。
 
 预览也识别数据包中的 `execute as @p run pdraw camera …`，镜头与粒子可使用同一命令原点的相对坐标。
 
@@ -53,6 +53,7 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 | 操作 | 快捷方式 |
 | --- | --- |
 | 浏览并确认补全 | 上下方向键切换候选，Tab 确认 |
+| 格式化命令 | 点击编辑器工具栏的「格式化代码」，或按 Alt+Shift+F |
 | 查看和编辑公式 | 在公式中按住 Ctrl 点击，或按 Ctrl+Enter |
 | 打开取色器 | Ctrl 点击命名颜色、HEX 值或使用固定数值的 `color(...)` |
 | 播放或暂停 | 单击场景且不拖动，或按空格 |
@@ -65,7 +66,7 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 浑天仪的光环和刻度示例使用 `pdraw particle compose`。重复组提供 `index`、`u`、`count`，共用变换写在外层。用 `path circle` 声明一条不绘制的引导圆，再用 `along path count ... as ...` 均匀摆放装饰、用 `draw path at (圈数) render points samples 1` 画单点，或用 `draw path from (起点) to (终点) render ribbon samples N` 画一段有方向的丝带。圈数在插值前不取模，可以倒着走，也可以跨过圆的接缝。偏移和外观里的 `path.u` 是当前圈数，`sample.u` 则是这一条丝带自己的 0 到 1。单条绘制可以覆盖自己的 `look` 字段或偏移，不影响同组其他元素。
 
-在编辑器打开[完整浑天仪示例](examples/armillary-full.mcfunction)。改 `repeat 6 as ring` 会让光轨、刻度、星点和星尾一起增减；只改 `tailTurns` 就能调尾迹长度。也可以从[光轨和刻度的短示例](examples/armillary-compose.mcfunction)入门。「复制命令」会加上分号并把块折成一行；长指令建议用示例函数文件。游戏内运行需要支持这些命令的版本。
+在编辑器打开[完整浑天仪示例](examples/armillary-full.mcfunction)。改 `repeat 6 as ring` 会让光轨、刻度、星点和星尾一起增减；只改 `tailTurns` 就能调尾迹长度。也可以从[光轨和刻度的短示例](examples/armillary-compose.mcfunction)入门。长指令建议用示例函数文件。游戏内运行需要支持这些命令的版本。
 
 ## 分阶段编写发射器
 

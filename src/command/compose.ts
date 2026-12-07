@@ -18,7 +18,7 @@ type Paint = { look: Look; lets: Binding[]; fields: Partial<Record<ColorField, F
 type Draw = { shape: Shape; offsets: [OffsetAxis, Formula][]; samples: number; ribbon: boolean; at: number; paint?: Paint }
 type Scope = { lets: Binding[]; copy?: Copy; rotations: Rotation[]; guide?: Circle; paint?: Paint; children: (Scope | Draw)[] }
 type Frame = { radial: Vec3; normal: Vec3; tangent: Vec3 }
-export type ComposeCommand = { kind: 'compose'; name: string; dryrun: boolean; emitters: EmitterCommand[]; separators: number[] }
+export type ComposeCommand = { kind: 'compose'; name: string; dryrun: boolean; emitters: EmitterCommand[] }
 
 const MAX_DEPTH = 12
 const MAX_DRAWS = 32
@@ -36,7 +36,6 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
   input.expect('at')
   const origin = input.position()
   const tokens = new BlockInput(input)
-  const { joins: separators } = tokens
   const matches = tokens.at.bind(tokens)
   const token = tokens.word.bind(tokens)
   const choose = tokens.choice.bind(tokens)
@@ -56,7 +55,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
   let total = 0
   collect(root, [], 1)
   if (!emitters.length) input.fail('issue.expected', { label: 'draw' })
-  return { kind: 'compose', name, dryrun, emitters, separators }
+  return { kind: 'compose', name, dryrun, emitters }
 
   function block(names: Set<string>, depth: number, copy?: Copy, inheritedGuide?: Circle, attached = false): Scope {
     if (depth > MAX_DEPTH) input.fail('issue.range', { label: 'compose depth', min: 0, max: MAX_DEPTH }, input.cursor)

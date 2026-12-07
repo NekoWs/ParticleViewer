@@ -14,6 +14,7 @@ export interface ParseResult {
   spans: Span[]
   formulas: FormulaInspection[]
   warnings: string[]
+  statementEnds?: number[]
 }
 
 export function parseCommand(source: string): ParseResult {
@@ -41,7 +42,7 @@ export function parseCommand(source: string): ParseResult {
   return { spans, formulas, warnings: [...warnings], command: { kind: 'sequence', commands } }
 }
 
-function rememberTemplate(command: Command, parameters: Map<string, ProgramTemplate['parameters']>) {
+export function rememberTemplate(command: Command, parameters: Map<string, ProgramTemplate['parameters']>) {
   if (command.kind === 'template' && command.op === 'define' && !command.dryrun) {
     parameters.set(command.name, command.template.parameters)
   }
@@ -107,14 +108,21 @@ export function splitCommands(source: string, forChat = false) {
 }
 
 export function copyCommands(source: string) {
-  return splitCommands(source, true).map(chunk => {
-    let copy = chunk.source
-    const { command } = parseSingle(copy)
-    const separators = command?.kind === 'compose' ? command.separators : command?.kind === 'emitter' ? command.phased?.separators : undefined
-    if (separators) for (const at of [...separators].reverse()) {
-      copy = copy.slice(0, at) + ';' + copy.slice(at + 1)
+  const templateParameters = new Map<string, ProgramTemplate['parameters']>()
+  const chunks = splitCommands(source)
+  return splitCommands(source, true).map((chunk, index) => {
+    const blocks: CommandInput['blockBreaks'] = []
+    const { command } = parseSingle(chunks[index].source, undefined, templateParameters, blocks)
+    if (!command) return chatCommand(chunk.source)
+    rememberTemplate(command, templateParameters)
+    const parts: string[] = []
+    let cursor = 0
+    for (const { from, to, text } of blocks) {
+      parts.push(chunk.source.slice(cursor, from), text)
+      cursor = to
     }
-    return chatCommand(copy)
+    parts.push(chunk.source.slice(cursor))
+    return chatCommand(parts.join(''))
   }).filter(Boolean).join('\n')
 }
 
@@ -122,8 +130,9 @@ const roots = ['draw', 'particle', 'camera', 'runtime', 'texture', 'help', 'anim
 const particleRoots = ['draw', 'emitter', 'compose', ...localVerbs, 'help', 'bind', 'unbind']
 
 export function parseSingle(source: string, completions?: CompletionSink,
-  templateParameters?: ReadonlyMap<string, ProgramTemplate['parameters']>): Omit<ParseResult, 'command'> & { command?: Command } {
-  const input = new CommandInput(source, {}, completions)
+  templateParameters?: ReadonlyMap<string, ProgramTemplate['parameters']>,
+  blockBreaks?: CommandInput['blockBreaks']): Omit<ParseResult, 'command'> & { command?: Command } {
+  const input = new CommandInput(source, {}, completions, blockBreaks)
   const warnings = new Set<string>()
   try {
     input.suggest(['/pdraw', 'pdraw'])
@@ -172,10 +181,10 @@ export function parseSingle(source: string, completions?: CompletionSink,
     } else if (input.done) return { spans: input.spans, formulas: input.formulas, warnings: [], issue: new CommandIssue('issue.empty', source.length, {}, 'incomplete') }
     else if (input.peek() === 'light') return input.fail('issue.worldCommand', { token: input.peek() }, input.cursor, 'unsupported')
     else return input.fail('issue.unknownCommand', {}, input.cursor)
-    return { command, spans: input.spans, formulas: input.formulas, warnings: [...warnings] }
+    return { command, spans: input.spans, formulas: input.formulas, warnings: [...warnings], statementEnds: input.statementEnds }
   } catch (error) {
     if (!(error instanceof CommandIssue)) throw error
-    return { issue: error, spans: input.spans, formulas: input.formulas, warnings: [...warnings] }
+    return { issue: error, spans: input.spans, formulas: input.formulas, warnings: [...warnings], statementEnds: input.statementEnds }
   }
 }
 

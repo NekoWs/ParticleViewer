@@ -4,11 +4,13 @@ import { CommandInput, CommandIssue } from './input.ts'
 
 const separators = /[;\r\n]/
 const formulaDelimiters = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|[()\[\]{};\r\n]/g
+const lookValue = /^(?:"(?:\\[\s\S]|[^"\\])*(?:"|$)|[^\s;}]+)/
 
 // Unlike the legacy token reader, block statements also end at punctuation or a newline.
 export class BlockInput {
-  readonly joins: number[] = []
   readonly input: CommandInput
+  private formulaStatement = false
+  private requiresSeparator = false
   constructor(input: CommandInput) { this.input = input }
 
   private get source() { return this.input.source }
@@ -68,11 +70,12 @@ export class BlockInput {
   }
 
   breaks() {
+    let from = this.input.cursor
+    while (/[ \t]/.test(this.source[from - 1] ?? '')) from--
     for (;;) {
       this.spaces()
       const char = this.source[this.input.cursor] ?? ''
       if (separators.test(char)) {
-        if (char === '\n') this.joins.push(this.input.cursor)
         this.input.cursor++
       } else if (this.source.startsWith('//', this.input.cursor)) {
         const newline = this.source.indexOf('\n', this.input.cursor)
@@ -81,15 +84,29 @@ export class BlockInput {
         const closure = this.source.indexOf('*/', this.input.cursor + 2)
         if (closure < 0) this.input.expectMore('*/')
         this.input.cursor = closure + 2
-      } else return
+      } else {
+        const to = this.input.cursor
+        const previous = this.source[from - 1]
+        if (from < to) {
+          const text = char === '}' ? '' : this.requiresSeparator ? ';' : previous === '{' || previous === '}' ? '' : ' '
+          this.input.blockBreaks.push({ from, to, text })
+        }
+        this.requiresSeparator = false
+        return
+      }
     }
   }
 
   endStatement() {
+    let end = this.input.cursor
+    while (/[ \t]/.test(this.source[end - 1] ?? '')) end--
+    this.input.statementEnds.push(end)
+    this.requiresSeparator = this.formulaStatement
+    this.formulaStatement = false
     this.spaces()
     const char = this.source[this.input.cursor] ?? ''
     if (!char) this.input.expectMore('}')
-    if (char === '}' || separators.test(char) || this.source.startsWith('//', this.input.cursor) ||
+    if (!this.requiresSeparator || char === '}' || separators.test(char) || this.source.startsWith('//', this.input.cursor) ||
         this.source.startsWith('/*', this.input.cursor)) return
     this.input.fail('issue.expected', { label: '; or }' }, this.input.cursor)
   }
@@ -110,6 +127,7 @@ export class BlockInput {
     this.spaces()
     const start = this.input.cursor
     this.input.cursor = this.limit(start)
+    this.formulaStatement = true
     return readInlineFormula(this.input, start, this.input.cursor, label, names)
   }
 
@@ -127,7 +145,8 @@ export class BlockInput {
   lookOption(key: string, warnings: Set<string>): Look {
     const at = this.input.last
     const from = this.input.cursor
-    const to = this.limit(from)
+    this.spaces()
+    const to = this.input.cursor + (lookValue.exec(this.source.slice(this.input.cursor))?.[0].length ?? 0)
     this.input.cursor = to
     const option = new CommandInput(key + ' ' + this.source.slice(from, to), {}, (tokens, kind, names, offset) =>
       this.input.suggest(tokens, kind, names, offset === undefined ? offset : from + offset - key.length - 1))

@@ -118,7 +118,7 @@ const editor = makeEditor(get('editor'), initialCommand, (source, typing) => {
       },
     })
     return true
-  })
+  }, skipped => toast(skipped ? 'editor.formatPartial' : 'editor.formatted'))
 const loadPoints = pointAssets(assets, () => { pendingCommand ??= { source: editor.source } })
 sharePreview(shareButton, get('share-dialog'), () => editor.source)
 const exportScene = () => viewport && preview?.duration && !issue && pendingCommand === undefined ? { preview, viewport } : undefined
@@ -301,6 +301,7 @@ commandFile.addEventListener('change', async () => {
 get('inspect-command').addEventListener('click', () => {
   if (!editor.inspectSelection()) toast('editor.inspectHint')
 })
+get('format-command').addEventListener('click', event => editor.format(!touchActivation(event)))
 get('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(copyCommands(editor.source))

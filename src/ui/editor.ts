@@ -1,10 +1,11 @@
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { acceptCompletion, autocompletion, completionStatus, pickedCompletion, startCompletion, type Completion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
+import { formatCommands } from '../command/format.ts'
 import { completionHint, hintText } from '../command/hints.ts'
 import { animatedTooltipHost, hintContent, keywordHover, selectCompletionOnHover } from './editor-hints.ts'
 import { icon } from './layout.ts'
@@ -100,8 +101,15 @@ const colors = StateField.define({
 })
 
 export function makeEditor(parent: HTMLElement, document: string, changed: (source: string, typing: boolean) => void,
-  catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number, pointer?: boolean) => boolean) {
+  catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number, pointer?: boolean) => boolean,
+  formatFeedback: (skipped: boolean) => void) {
   const copy = new Compartment()
+  const format = (view: EditorView) => {
+    const { changes, skipped } = formatCommands(view.state.doc.toString())
+    if (changes.length) view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input.format' })
+    if (changes.length || skipped) formatFeedback(skipped)
+    return true
+  }
   const insert = (view: EditorView, from: number, to: number, candidate: Candidate, option?: Completion) => {
     const suffix = view.state.sliceDoc(to, to + 1)
     const separated = candidate.kind !== 'formula'
@@ -164,7 +172,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       })
       return { ...result, options, filter: false }
     }] }),
-    Prec.highest(keymap.of([{ key: 'Ctrl-Enter', run: view => inspect(view.state.selection.main.head) },
+    Prec.highest(keymap.of([{ key: 'Alt-Shift-f', run: format }, { key: 'Ctrl-Enter', run: view => inspect(view.state.selection.main.head) },
       { key: 'Meta-Enter', run: view => inspect(view.state.selection.main.head) }, { key: 'Tab', run(view) {
       if (completionStatus(view.state) === 'active' && acceptCompletion(view)) {
         startCompletion(view)
@@ -183,6 +191,10 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })
   return {
     get source() { return editor.state.doc.toString() },
+    format(focus = false) {
+      format(editor)
+      if (focus) editor.focus()
+    },
     inspectSelection() { return inspect(editor.state.selection.main.head) },
     replaceArgument(from: number, to: number, insert: string) {
       editor.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' })
@@ -200,7 +212,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
     },
     setLanguage(label: string, hint: string) {
       editor.dispatch({ effects: copy.reconfigure([
-        EditorView.contentAttributes.of({ 'aria-label': label, 'aria-keyshortcuts': 'Control+Enter', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off' }),
+        EditorView.contentAttributes.of({ 'aria-label': label, 'aria-keyshortcuts': 'Control+Enter Alt+Shift+F', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off' }),
         placeholder(hint),
       ]) })
     },

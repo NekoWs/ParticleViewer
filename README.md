@@ -44,7 +44,7 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
   then spin 0 1 0 2
 ```
 
-Start each command with `pdraw` or `/pdraw`. A trailing `\` explicitly continues the command on the next line. You can also wrap a command across lines without the marker. **Copy command** formats each command on a single line with a leading slash for Minecraft chat.
+Start each command with `pdraw` or `/pdraw`. A trailing `\` explicitly continues the command on the next line. You can also wrap a command across lines without the marker. **Copy command** puts each command on one line with a leading slash and keeps the separators required by Minecraft chat.
 
 The preview also reads `execute as @p run pdraw camera …` in data pack functions. The camera and particles can share the same origin through relative coordinates.
 
@@ -53,6 +53,7 @@ The preview also reads `execute as @p run pdraw camera …` in data pack functio
 | Action | Control |
 | --- | --- |
 | Browse and accept suggestions | Up/Down to browse, Tab to accept |
+| Format commands | Format code in the editor toolbar or Alt+Shift+F |
 | Inspect and edit a formula | Ctrl+click or Ctrl+Enter inside the formula |
 | Open the color picker | Ctrl+click a named color, HEX value, or a `color(...)` call with numeric constants |
 | Play or pause | Click the scene without dragging, or press Space |
@@ -65,7 +66,7 @@ The preview also reads `execute as @p run pdraw camera …` in data pack functio
 
 The Armillary ring and mark presets use `pdraw particle compose`. Repeat groups expose `index`, `u`, and `count`. Put shared transforms in the enclosing group. Declare a `path circle` as a non-rendering guide, then use `along path count ... as ...` for evenly spaced decorations, `draw path at (turns) render points samples 1` for one point, or `draw path from (start) to (end) render ribbon samples N` for a directed ribbon. Turns are not wrapped before interpolation, so negative turns and crossings of the seam work in either direction. `path.u` is the current turn in a draw's offsets and look, while `sample.u` always runs from 0 to 1 along that draw. A draw can override just its own `look` fields or offsets without changing the guide or its other users.
 
-Open [the full Armillary sample](examples/armillary-full.mcfunction) in the editor. Change `repeat 6 as ring` to adjust all four ring layers together (rails, marks, stars and tails), or edit `tailTurns` alone to change only the trails. [A shorter rails and marks sample](examples/armillary-compose.mcfunction) is also available. Copy Commands adds semicolons while flattening the block onto one line; use the sample function file for longer commands. Run the same source in a game build that supports these commands.
+Open [the full Armillary sample](examples/armillary-full.mcfunction) in the editor. Change `repeat 6 as ring` to adjust all four ring layers together (rails, marks, stars and tails), or edit `tailTurns` alone to change only the trails. [A shorter rails and marks sample](examples/armillary-compose.mcfunction) is also available. Use the sample function file for longer commands. Run the same source in a game build that supports these commands.
 
 ## Split an emitter into phases
 

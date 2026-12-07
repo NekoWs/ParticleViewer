@@ -9,7 +9,6 @@ export type Phase = {
 }
 
 export type PhasedEmitter = {
-  separators: number[]
   init: Phase
   state: Map<string, Formula>
   tick: Phase
@@ -28,7 +27,6 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
   const block = new BlockInput(input)
   const makePhase = (): Phase => ({ lets: new Map(), writes: new Map() })
   const phased: PhasedEmitter = {
-    separators: block.joins,
     init: makePhase(), state: new Map(), tick: makePhase(), frame: makePhase(), paint: makePhase(),
   }
   Object.assign(command, { phased, origin, mode: 'instanced' })

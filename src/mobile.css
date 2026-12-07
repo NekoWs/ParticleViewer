@@ -203,8 +203,8 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .header-actions { gap: 3px; }
   .top-bar :is(.docs-button, .language-trigger) { min-width: 44px; min-height: 44px; justify-content: center; }
   .top-bar .language-trigger { padding-inline: 6px; }
-  .editor-heading { min-height: 49px; padding: 2px 5px 2px 10px; }
-  .editor-heading .button-row { gap: 0; }
+  .editor-heading { min-height: 49px; padding: 2px 5px 2px 10px; flex-wrap: wrap; }
+  .editor-heading .button-row { max-width: 100%; margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; gap: 0; }
   .editor-heading .icon-button, dialog .panel-heading .icon-button { width: 44px; height: 44px; }
   .editor-heading .touch-inspect { display: inline-flex; }
   .workspace { --split-gap: 16px; }

@@ -2,7 +2,7 @@ import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
   Crosshair, Download, Film, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
-  SkipForward, Sparkles, Square, Terminal, Trash2, X, Image, FolderOpen, Ellipsis, createElement,
+  SkipForward, Sparkles, Square, Terminal, Trash2, X, Image, FolderOpen, Ellipsis, ListIndentIncrease, createElement,
 } from 'lucide'
 import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
@@ -13,7 +13,7 @@ const icons = {
   fit: Crosshair, globe: Globe, grid: Grid2X2, maximize: Maximize, minimize: Minimize, orbit: Orbit,
   play: Play, pause: Pause, reset: RotateCcw, stop: Square, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
   clear: Trash2, previousSecond: ChevronsLeft, nextSecond: ChevronsRight,
-  texture: Image, folder: FolderOpen, close: X,
+  texture: Image, folder: FolderOpen, close: X, format: ListIndentIncrease,
   dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
   chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette, link: Link2, more: Ellipsis, download: Download, film: Film,
@@ -88,6 +88,7 @@ export function mountLayout(root: HTMLElement) {
               ${button('inspect-command', 'chart', 'editor.inspect', 'icon-button touch-inspect', ' aria-haspopup="dialog"')}
               ${button('open-command', 'folder', 'editor.open')}
               <input id="command-file" type="file" accept=".mcfunction,.txt,text/plain" hidden />
+              ${button('format-command', 'format', 'editor.format', 'icon-button', ' aria-keyshortcuts="Alt+Shift+F"')}
               ${button('copy', 'copy', 'editor.copy')}
               ${button('clear', 'clear', 'editor.clear')}
             </div>
