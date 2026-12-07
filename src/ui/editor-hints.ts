@@ -1,11 +1,13 @@
-import { hoverTooltip, type EditorView } from '@codemirror/view'
-import { autocompletion, currentCompletions, selectedCompletionIndex, setSelectedCompletion, type Completion } from '@codemirror/autocomplete'
+import { Prec } from '@codemirror/state'
+import { hoverTooltip, keymap, type EditorView } from '@codemirror/view'
+import { acceptCompletion, autocompletion, completionKeymap, currentCompletions, selectedCompletionIndex, setSelectedCompletion, type Completion } from '@codemirror/autocomplete'
 import type { Candidate, CommandCompletion } from '../command/completion.ts'
 import { commandHintAt, completionHint, hintText } from '../command/hints.ts'
 import { icon } from './layout.ts'
 
 type CommandOption = Completion & { candidate: Candidate }
 const completionIcons = { keyword: 'terminal', formula: 'chart', number: 'hash', texture: 'texture', value: 'code' } as const
+const completionNavigation = Prec.highest(keymap.of(completionKeymap.filter(binding => binding.run !== acceptCompletion)))
 
 export function animatedTooltipHost(parent = document.body) {
   const host = document.createElement('div')
@@ -50,7 +52,7 @@ export function editorAutocomplete(lookup: (source: string, caret: number, expli
     describeFrames(frames: number): string
     apply(view: EditorView, from: number, to: number, item: Candidate, completion: Completion): void
   }) {
-  return autocompletion({ activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, icons: false,
+  return [completionNavigation, autocompletion({ defaultKeymap: false, activateOnTyping: true, interactionDelay: 0, maxRenderedOptions: 12, icons: false,
     addToOptions: [
       { position: 10, render(option, _, view) {
         const item = (option as Partial<CommandOption>).candidate
@@ -73,7 +75,7 @@ export function editorAutocomplete(lookup: (source: string, caret: number, expli
         }
       })
       return { ...result, options: completions, filter: false }
-    }] })
+    }] })]
 }
 
 function hintContent(label: string, message: string, owner: Document = document) {
