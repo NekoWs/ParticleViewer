@@ -48,7 +48,8 @@ export function rememberTemplate(command: Command, parameters: Map<string, Progr
   }
 }
 
-export function splitCommands(source: string, forChat = false) {
+type BlockRange = { from: number; to: number }
+export function splitCommands(source: string, forChat = false, structure?: { blocks: BlockRange[]; comments: BlockRange[] }) {
   const starts = [{ start: 0, joinedLines: new Set<number>() }]
   let quoted = false
   let line = 0
@@ -58,6 +59,7 @@ export function splitCommands(source: string, forChat = false) {
   let commentEnd = 0
   const comment = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/y
   const input = source.split('')
+  const openBlocks: BlockRange[] = []
   for (let i = 0; i < source.length; i++) {
     const char = source[i]
     if (i === line) {
@@ -82,13 +84,26 @@ export function splitCommands(source: string, forChat = false) {
     }
     if (blockDepth && !quoted && char === '/' && i >= commentEnd) {
       comment.lastIndex = i
-      if (comment.test(source)) commentEnd = comment.lastIndex
+      if (comment.test(source)) {
+        commentEnd = comment.lastIndex
+        if (source[i + 1] === '*') structure?.comments.push({ from: i, to: commentEnd })
+      }
     }
     if (i < commentEnd) {
       if (char === '\n') line = i + 1
       else if (forChat) input[i] = ' '
-    } else if (!quoted && char === '{' && (blockDepth || structured || assignmentStart.test(source.slice(i)))) blockDepth++
-    else if (!quoted && char === '}' && blockDepth) blockDepth--
+    } else if (!quoted && char === '{' && (blockDepth || structured || assignmentStart.test(source.slice(i)))) {
+      blockDepth++
+      if (structure) {
+        const block = { from: i + 1, to: source.length }
+        structure.blocks.push(block)
+        openBlocks.push(block)
+      }
+    } else if (!quoted && char === '}' && blockDepth) {
+      const block = openBlocks.pop()
+      if (block) block.to = i
+      blockDepth--
+    }
     else if (char === '\\' && quoted && i + 1 < source.length && source[i + 1] !== '\n') i++
     else if (char === '\\' && !quoted) {
       const newline = /^[\t ]*\r?\n/.exec(source.slice(i + 1))?.[0]

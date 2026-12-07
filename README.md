@@ -53,6 +53,8 @@ The preview also reads `execute as @p run pdraw camera …` in data pack functio
 | Action | Control |
 | --- | --- |
 | Browse and accept suggestions | Up/Down to browse, Tab to accept |
+| Indent or outdent | Tab when completion is closed, or Shift+Tab |
+| Toggle comments | Ctrl+/ |
 | Format commands | Format code in the editor toolbar or Alt+Shift+F |
 | Inspect and edit a formula | Ctrl+click or Ctrl+Enter inside the formula |
 | Open the color picker | Ctrl+click a named color, HEX value, or a `color(...)` call with numeric constants |

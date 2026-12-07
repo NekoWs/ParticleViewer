@@ -1,11 +1,11 @@
-import { acceptCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { EditorState, Prec, StateField } from '@codemirror/state'
+import { EditorState, StateField } from '@codemirror/state'
 import { Decoration, EditorView, keymap, tooltips } from '@codemirror/view'
 import type { CommandCompletion } from '../command/completion.ts'
 import { colorFormula, formulaTokens } from '../command/formula.ts'
 import { CommandInput } from '../command/input.ts'
 import { animatedTooltipHost, editorAutocomplete, tooltipViewport } from './editor-hints.ts'
+import { editingKeys } from './editor-keys.ts'
 
 function highlightFormula(value: string) {
   const input = new CommandInput(value)
@@ -31,7 +31,7 @@ export function makeFormulaEditor(parent: HTMLElement, dialog: HTMLDialogElement
     EditorView.updateListener.of(update => { if (update.docChanged) changed(update.state.doc.toString()) }),
     tooltips({ parent: animatedTooltipHost(dialog), position: 'absolute', tooltipSpace: tooltipViewport }),
     editorAutocomplete(complete),
-    Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
+    editingKeys(true),
     keymap.of([...defaultKeymap, ...historyKeymap]),
   ]
   const editor = new EditorView({ parent, state: EditorState.create({ extensions }) })

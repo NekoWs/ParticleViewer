@@ -53,6 +53,8 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 | 操作 | 快捷方式 |
 | --- | --- |
 | 浏览并确认补全 | 上下方向键切换候选，Tab 确认 |
+| 缩进或减少缩进 | 补全列表关闭时按 Tab，或按 Shift+Tab 减少缩进 |
+| 切换注释 | Ctrl+/ |
 | 格式化命令 | 点击编辑器工具栏的「格式化代码」，或按 Alt+Shift+F |
 | 查看和编辑公式 | 在公式中按住 Ctrl 点击，或按 Ctrl+Enter |
 | 打开取色器 | Ctrl 点击命名颜色、HEX 值或使用固定数值的 `color(...)` |

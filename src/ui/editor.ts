@@ -1,12 +1,13 @@
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, keymap, lineNumbers, placeholder, tooltips, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
-import { acceptCompletion, completionStatus, pickedCompletion, startCompletion, type Completion } from '@codemirror/autocomplete'
+import { pickedCompletion, type Completion } from '@codemirror/autocomplete'
 import type { CommandIssue, Span } from '../command/input.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
 import { formatCommands } from '../command/format.ts'
 import { animatedTooltipHost, editorAutocomplete, keywordHover, tooltipViewport } from './editor-hints.ts'
+import { editingKeys } from './editor-keys.ts'
 
 const followTouchCaret = ViewPlugin.fromClass(class {
   private observer: ResizeObserver
@@ -134,20 +135,9 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
     } }),
     tooltips({ parent: animatedTooltipHost(), tooltipSpace: tooltipViewport }),
     editorAutocomplete((source, caret) => commandCompletion(source, caret, catalog()), { describeFrames: describe, apply: insert }),
+    editingKeys(),
     Prec.highest(keymap.of([{ key: 'Alt-Shift-f', run: format }, { key: 'Ctrl-Enter', run: view => inspect(view.state.selection.main.head) },
-      { key: 'Meta-Enter', run: view => inspect(view.state.selection.main.head) }, { key: 'Tab', run(view) {
-      if (completionStatus(view.state) === 'active' && acceptCompletion(view)) {
-        startCompletion(view)
-        return true
-      }
-      const { main } = view.state.selection
-      if (!main.empty) return false
-      const result = commandCompletion(view.state.doc.toString(), main.head, catalog())
-      if (!result) return false
-      insert(view, result.from, result.to, result.options[0])
-      startCompletion(view)
-      return true
-    } }])),
+      { key: 'Meta-Enter', run: view => inspect(view.state.selection.main.head) }])),
     keymap.of([...defaultKeymap, ...historyKeymap]),
   ]
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })
