@@ -131,6 +131,7 @@ export class BlockInput {
     this.input.cursor = to
     const option = new CommandInput(key + ' ' + this.source.slice(from, to), {}, (tokens, kind, names, offset) =>
       this.input.suggest(tokens, kind, names, offset === undefined ? offset : from + offset - key.length - 1))
+    option.hintContext = this.input.hintContext
     try {
       const result = readLook(option, warnings, 'emitter')
       if (!option.done) throw new CommandIssue('issue.unexpected', option.cursor, { token: option.peek() })

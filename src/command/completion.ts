@@ -1,8 +1,8 @@
 import { textureCandidates } from '../assets/texture-reference.ts'
-import { type CommandIssue, type CompletionKind, type NameCatalog } from './input.ts'
+import { type CommandIssue, type CompletionKind, type HintContext, type NameCatalog } from './input.ts'
 import { parseSingle, splitCommands } from './parse.ts'
 
-export type Candidate = { label: string; insert: string; kind: CompletionKind; frames?: number }
+export type Candidate = { label: string; insert: string; kind: CompletionKind; frames?: number; hintContext?: HintContext }
 export type CommandCompletion = { from: number; to: number; options: Candidate[] }
 
 export function commandCompletion(source: string, caret: number, textures: ReadonlyMap<string, number> = new Map()): CommandCompletion | undefined {
@@ -19,14 +19,14 @@ export function commandCompletion(source: string, caret: number, textures: Reado
   const assignmentOptions = new Map<string, Candidate>()
   let assignmentFrom = cursor
   let assignmentTo = cursor
-  if (text.slice(0, cursor).includes('{')) parseSingle(text.slice(0, cursor), (values, kind, _, from) => {
+  if (text.slice(0, cursor).includes('{')) parseSingle(text.slice(0, cursor), (values, kind, _, from, hintContext) => {
     if (from === undefined) return
     assignmentFrom = from
     assignmentTo = cursor + (kind === 'formula' ? /^\w*/ : /^[\w.]*/).exec(text.slice(cursor))![0].length
     const prefix = text.slice(from, cursor).toLowerCase()
     for (const value of values) {
       if (value.toLowerCase().startsWith(prefix) && (value !== text.slice(from, cursor) || assignmentTo > cursor)) {
-        assignmentOptions.set(value, { label: value, insert: value, kind })
+        assignmentOptions.set(value, { label: value, insert: value, kind, hintContext })
       }
     }
   })
@@ -40,7 +40,7 @@ export function commandCompletion(source: string, caret: number, textures: Reado
   const prefix = text.slice(from, cursor)
   const options = new Map<string, Candidate>()
   let formula = false
-  parseSingle(text.slice(0, from), (values, kind, names, explicitFrom) => {
+  parseSingle(text.slice(0, from), (values, kind, names, explicitFrom, hintContext) => {
     if (explicitFrom !== undefined) return
     if (kind === 'texture') {
       for (const item of textureCandidates(prefix, textures)) {
@@ -63,7 +63,7 @@ export function commandCompletion(source: string, caret: number, textures: Reado
     for (const value of values) {
       if (!value.toLowerCase().startsWith(fragment.toLowerCase()) || value === fragment && to === cursor || options.has(value)) continue
       if (!prefix && value === 'pdraw' && options.has('/pdraw')) continue
-      options.set(value, { label: value, insert: value, kind })
+      options.set(value, { label: value, insert: value, kind, hintContext })
     }
   })
   if (!options.size) return

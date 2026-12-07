@@ -1,42 +1,62 @@
+import editor from '../i18n/editor-hints.json' with { type: 'json' }
 import game from '../i18n/game-tooltips.json' with { type: 'json' }
 import { language, type Language } from '../i18n/locale.ts'
 import type { Candidate } from './completion.ts'
 import { formulaNameKind } from './formula.ts'
+import type { HintContext } from './input.ts'
 import { parseCommandAt } from './parse.ts'
 
-type Key = keyof typeof game.en
-type Hint = { label: string; key: Key; argument?: string }
+type Messages = Readonly<Record<Language, string>>
+type Hint = { label: string; messages: Messages }
+const descriptions: Readonly<Record<string, Messages>> = editor
 
-function keyword(label: string): Hint {
-  const word = label === '/pdraw' || label === 'pdraw' ? 'particle' : label
-  const key = 'keyword.' + word
-  return Object.hasOwn(game.en, key) ? { label, key: key as Key } : { label, key: 'keyword', argument: label }
+function describe(label: string, kind: string, context?: HintContext): Hint | undefined {
+  const word = kind === 'keyword' ? label.replace(/^\//, '') : label
+  const key = kind + '.' + (word === 'pdraw' && kind === 'keyword' ? 'particle' : word)
+  const messages = (context && descriptions[context + '.' + key]) || descriptions[key]
+  if (messages) return { label, messages }
+  if (Object.hasOwn(game.en, key)) {
+    const gameKey = key as keyof typeof game.en
+    return { label, messages: { en: game.en[gameKey], 'zh-CN': game['zh-CN'][gameKey] } }
+  }
 }
 
 export function completionHint(candidate: Candidate): Hint | undefined {
-  if (candidate.kind === 'keyword') return keyword(candidate.label)
-  if (candidate.kind === 'formula') return {
-    label: candidate.label, key: `formula.${formulaNameKind(candidate.label)}`, argument: candidate.label,
-  }
+  const { label, kind, hintContext } = candidate
+  if (kind === 'keyword') return describe(label, kind, hintContext)
+  if (kind === 'formula') return describe(label, `formula.${formulaNameKind(label)}`, hintContext)
 }
 
 export function commandHintAt(source: string, position: number, side: -1 | 1) {
   const offset = position + (side < 0 ? -1 : 0)
   const chunk = parseCommandAt(source, offset)
   if (!chunk) return
-  const { spans } = chunk.parsed
+  const { spans, formulas } = chunk.parsed
   const local = offset - chunk.start
   const span = spans.find(item => item.from <= local && local < item.to)
   if (!span) return
   const label = chunk.source.slice(span.from, span.to)
-  const range = { from: span.from + chunk.start, to: span.to + chunk.start }
-  if (span.kind === 'keyword') return { ...range, ...keyword(label) }
-  if (span.kind === 'function' || span.kind === 'variable' || span.kind === 'number' && /^[A-Za-z_]\w*$/.test(label)) {
-    const kind = span.kind === 'number' ? 'constant' : span.kind
-    return { ...range, label, key: `formula.${kind}` as const, argument: label }
+  const { from, to } = span
+  let hint: Hint | undefined
+  if (span.kind === 'keyword') hint = describe(label, 'keyword', span.hintContext)
+  else if (span.kind === 'variable' || span.kind === 'function' || span.kind === 'number' && /^[A-Za-z_]\w*$/.test(label)) {
+    const formula = formulas.find(item => item.from <= from && to <= item.to)
+    if (formula && /^[A-Za-z_]\w*$/.test(label) && span.kind !== 'function') {
+      const prefix = /(?:[A-Za-z_]\w*\s*\.\s*)+$/.exec(chunk.source.slice(formula.from, from))?.[0] ?? ''
+      const suffix = /^(?:\s*\.\s*[A-Za-z_]\w*)+/.exec(chunk.source.slice(to, formula.to))?.[0] ?? ''
+      if (prefix || suffix) {
+        const member = (prefix + label + suffix).replace(/\s+/g, '')
+        hint = describe(member, 'formula.variable', span.hintContext)
+        if (hint) return { ...hint, from: from - prefix.length + chunk.start, to: to + suffix.length + chunk.start }
+        return
+      }
+    }
+    const kind = span.kind === 'number' || label === 'true' || label === 'false' ? 'constant' : span.kind
+    hint = describe(label, `formula.${kind}`, span.hintContext)
   }
+  if (hint) return { ...hint, from: from + chunk.start, to: to + chunk.start }
 }
 
 export function hintText(hint: Hint, locale: Language = language()) {
-  return game[locale][hint.key].replace('%1$s', () => hint.argument ?? hint.label)
+  return hint.messages[locale]
 }

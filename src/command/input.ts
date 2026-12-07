@@ -3,11 +3,13 @@ import type { FormulaInspection } from './formula.ts'
 export type MessageArgs = Record<string, string | number>
 export type IssueKind = 'error' | 'incomplete' | 'unsupported'
 export type SyntaxKind = 'keyword' | 'value' | 'color' | 'number' | 'string' | 'function' | 'variable' | 'operator' | 'error'
-export interface Span { from: number; to: number; kind: SyntaxKind }
+export type HintContext = 'compose' | 'phased'
+export interface Span { from: number; to: number; kind: SyntaxKind; hintContext?: HintContext }
 export type Vec3 = [number, number, number]
 export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formula'
 export type NameCatalog = 'pointset' | 'emitter' | 'group' | 'template' | 'program'
-export type CompletionSink = (values: Iterable<string>, kind: CompletionKind, names?: NameCatalog, from?: number) => void
+export type CompletionSink = (values: Iterable<string>, kind: CompletionKind, names?: NameCatalog, from?: number,
+  hintContext?: HintContext) => void
 
 export class CommandIssue extends Error {
   declare key: string
@@ -40,6 +42,7 @@ export class CommandInput {
   last = 0
   readonly source: string
   substitutions: Readonly<Record<string, string>>
+  hintContext?: HintContext
   private completions?: CompletionSink
 
   constructor(source: string, substitutions: Readonly<Record<string, string>> = {}, completions?: CompletionSink) {
@@ -49,12 +52,13 @@ export class CommandInput {
   }
 
   suggest(values: Iterable<string>, kind: CompletionKind = 'keyword', names?: NameCatalog, from?: number) {
-    if (this.completions && this.done) this.completions(values, kind, names, from)
+    if (this.completions && this.done) this.completions(values, kind, names, from, this.hintContext)
   }
 
   fork(substitutions: Readonly<Record<string, string>>, end = this.source.length) {
     const input = new CommandInput(this.source.slice(0, end), substitutions, this.completions)
     input.cursor = this.cursor
+    input.hintContext = this.hintContext
     return input
   }
 
@@ -72,7 +76,10 @@ export class CommandInput {
   }
 
   mark(from: number, to: number, kind: SyntaxKind) {
-    if (to > from) this.spans.push({ from, to, kind })
+    if (to <= from) return
+    const span: Span = { from, to, kind }
+    if (this.hintContext && (kind === 'keyword' || kind === 'variable')) span.hintContext = this.hintContext
+    this.spans.push(span)
   }
 
   fail(key: string, args: MessageArgs = {}, offset = this.last, kind?: IssueKind): never {

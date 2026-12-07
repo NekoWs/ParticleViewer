@@ -1,0 +1,858 @@
+{
+  "keyword.compose": {
+    "en": "Build a particle effect from shapes, repeated groups, transforms, and shared appearance.",
+    "zh-CN": "将形状、重复组、变换和共享外观组合成粒子效果。"
+  },
+  "keyword.render": {
+    "en": "Choose how to draw the samples. Use points for separate particles or ribbon for a connected strip.",
+    "zh-CN": "选择采样点的绘制方式。points 绘制独立粒子，ribbon 将相邻点连接成带。"
+  },
+  "keyword.ribbon": {
+    "en": "Connect adjacent samples of this shape into a continuous ribbon. Requires at least 2 samples and uses additive blending.",
+    "zh-CN": "把当前形状的相邻采样点连成连续光带。至少需要 2 个采样点，使用加法混合。"
+  },
+  "keyword.samples": {
+    "en": "Set the number of sampled points per shape. For a ribbon, more samples give finer segments.",
+    "zh-CN": "设置每个形状的采样点数。光带的采样点越多，分段越细。"
+  },
+  "keyword.points": {
+    "en": "Supply explicit target positions as a point count followed by that many x y z triples.",
+    "zh-CN": "直接给出目标点。先写点数，再为每个点写一组 x y z 坐标。"
+  },
+  "compose.keyword.points": {
+    "en": "Draw each sample as a separate particle. Use samples to set the number of particles per shape.",
+    "zh-CN": "每个采样点各自绘制为一个粒子。用 samples 设置每个形状的粒子数。"
+  },
+  "compose.keyword.curve": {
+    "en": "Draw a curve from a position formula that returns a 3D vector. Use sample.u to move from the start to the end.",
+    "zh-CN": "用返回三维向量的公式绘制曲线。sample.u 从 0 到 1，沿曲线从起点走到终点。"
+  },
+  "compose.keyword.path": {
+    "en": "Declare a circular guide with path circle, or use that guide in draw path and along path.",
+    "zh-CN": "用 path circle 声明圆形导轨，供 draw path 绘制或 along path 排布。"
+  },
+  "keyword.along": {
+    "en": "Place copies evenly around the current circular guide. Each copy gets its own index, count, and u.",
+    "zh-CN": "沿当前圆形导轨均匀摆放副本。每个副本可通过组名读取 index、count 和 u。"
+  },
+  "keyword.phase": {
+    "en": "Shift the positions of the copies around the guide by the given number of turns. 0.25 is a quarter turn.",
+    "zh-CN": "将沿导轨摆放的副本整体偏移指定圈数。0.25 表示四分之一圈。"
+  },
+  "compose.keyword.repeat": {
+    "en": "Create the given number of copies of the shapes inside the block. Use the name after as to read each copy’s index, count, and u.",
+    "zh-CN": "将块里的形状复制指定次数。通过 as 后的组名读取每份副本的 index、count 和 u。"
+  },
+  "compose.keyword.transform": {
+    "en": "Rotate the shapes in this block. Rotations run in the written order and their angles are in radians.",
+    "zh-CN": "旋转当前块内的形状。多次旋转按书写顺序执行，角度用弧度。"
+  },
+  "keyword.rotate_x": {
+    "en": "Rotate around the X axis by the formula’s angle in radians.",
+    "zh-CN": "绕 X 轴旋转。括号内的公式返回弧度。"
+  },
+  "keyword.rotate_y": {
+    "en": "Rotate around the Y axis by the formula’s angle in radians.",
+    "zh-CN": "绕 Y 轴旋转。括号内的公式返回弧度。"
+  },
+  "keyword.rotate_z": {
+    "en": "Rotate around the Z axis by the formula’s angle in radians.",
+    "zh-CN": "绕 Z 轴旋转。括号内的公式返回弧度。"
+  },
+  "keyword.plane": {
+    "en": "Choose the two axes that form the plane, such as xz for a horizontal plane.",
+    "zh-CN": "选择构成平面的两条坐标轴。例如 xz 是水平面。"
+  },
+  "keyword.xy": {
+    "en": "Place the shape in the X–Y plane, perpendicular to Z.",
+    "zh-CN": "将形状放在 XY 平面内，垂直于 Z 轴。"
+  },
+  "keyword.xz": {
+    "en": "Place the shape in the horizontal X–Z plane, perpendicular to Y.",
+    "zh-CN": "将形状放在水平的 XZ 平面内，垂直于 Y 轴。"
+  },
+  "keyword.yz": {
+    "en": "Place the shape in the Y–Z plane, perpendicular to X.",
+    "zh-CN": "将形状放在 YZ 平面内，垂直于 X 轴。"
+  },
+  "keyword.seam": {
+    "en": "Use seam duplicate to keep the overlapping first and last samples of a full circle.",
+    "zh-CN": "用 seam duplicate 保留完整圆周上位置重合的首尾采样点。"
+  },
+  "keyword.duplicate": {
+    "en": "Keep both endpoint samples where the circle closes, so a ribbon reaches all the way around.",
+    "zh-CN": "保留圆周闭合处的首尾两个采样点，让光带完整绕一圈。"
+  },
+  "keyword.radial": {
+    "en": "Draw a line along the guide’s radial direction. The from and to values are signed offsets in blocks.",
+    "zh-CN": "沿导轨的径向画线。from 和 to 是以方块为单位、可正可负的起止偏移。"
+  },
+  "keyword.offset": {
+    "en": "Displace the generated sample along the specified local axis before rotating or placing the shape.",
+    "zh-CN": "先沿指定的局部轴移动采样点，再旋转或摆放形状。"
+  },
+  "keyword.local.x": {
+    "en": "Offset along the shape’s local X axis before its rotations.",
+    "zh-CN": "沿形状的局部 X 轴偏移，在旋转前应用。"
+  },
+  "keyword.local.y": {
+    "en": "Offset along the shape’s local Y axis before its rotations.",
+    "zh-CN": "沿形状的局部 Y 轴偏移，在旋转前应用。"
+  },
+  "keyword.local.z": {
+    "en": "Offset along the shape’s local Z axis before its rotations.",
+    "zh-CN": "沿形状的局部 Z 轴偏移，在旋转前应用。"
+  },
+  "keyword.local.radial": {
+    "en": "Offset outward from the center of the circular guide or shape. Negative values move inward.",
+    "zh-CN": "沿圆形导轨或形状的径向偏移，正值向外，负值向内。"
+  },
+  "keyword.local.normal": {
+    "en": "Offset perpendicular to the plane of the circular guide or shape.",
+    "zh-CN": "沿垂直于圆形导轨或形状所在平面的方向偏移。"
+  },
+  "keyword.local.tangent": {
+    "en": "Offset along the direction of travel around the circular guide or shape.",
+    "zh-CN": "沿圆形导轨或形状的前进切线方向偏移。"
+  },
+  "keyword.emit": {
+    "en": "Choose the emission pattern. Use emit burst count N for one batch or emit stream rate N max M for continuous emission.",
+    "zh-CN": "选择发射方式。emit burst count N 一次发射 N 个，emit stream rate N max M 持续发射。"
+  },
+  "phased.keyword.burst": {
+    "en": "Emit all N particles in one batch. Write emit burst count N.",
+    "zh-CN": "一次发射 N 个粒子。写作 emit burst count N。"
+  },
+  "keyword.stream": {
+    "en": "Emit continuously. rate limits new particles per game tick and max caps how many may be alive at once.",
+    "zh-CN": "持续发射。rate 限制每刻新发射的数量，max 限制同时存活的粒子数。"
+  },
+  "keyword.init": {
+    "en": "Run once when each particle is born. Store values with let for later formulas, or set its initial position, color, and scale.",
+    "zh-CN": "每个粒子出生时执行一次。可用 let 保存后续公式用到的值，也可设置初始位置、颜色和缩放。"
+  },
+  "phased.keyword.state": {
+    "en": "Declare the numeric values each particle stores across ticks. Set their initial values here and update them in tick.",
+    "zh-CN": "声明每个粒子跨游戏刻保存的数值。在这里设置初值，在 tick 块里更新。"
+  },
+  "keyword.tick": {
+    "en": "Update the particle’s saved state once per game tick. Every right-hand expression reads the previous state before any writes are applied.",
+    "zh-CN": "每个游戏刻更新一次粒子状态。本刻所有赋值的右侧都读取更新前的状态。"
+  },
+  "keyword.frame": {
+    "en": "Compute position, color, and scale at the current render time. Use tick for changes that must persist.",
+    "zh-CN": "按当前渲染时刻计算位置、颜色和缩放。需要持续保存的状态变化写在 tick 块里。"
+  },
+  "keyword.normal": {
+    "en": "Render at full brightness with ordinary alpha blending.",
+    "zh-CN": "以全亮绘制，使用普通透明度混合。"
+  },
+  "keyword.none": {
+    "en": "Disable the selected effect. With glow none, particle brightness follows the scene lighting.",
+    "zh-CN": "关闭当前效果。glow none 下粒子亮度随环境光变化。"
+  },
+  "keyword.alpha": {
+    "en": "Set opacity from 0 for fully transparent to 1 for fully opaque. For image sampling, this is the minimum opacity a pixel must have.",
+    "zh-CN": "设置不透明度，0 为全透明，1 为完全不透明。用于图片采样时，它是像素参与采样所需的最低不透明度。"
+  },
+  "compose.keyword.alpha": {
+    "en": "Set the opacity formula for the sampled particles. 0 is transparent and 1 is opaque.",
+    "zh-CN": "用公式设置采样粒子的不透明度，0 为全透明，1 为完全不透明。"
+  },
+  "phased.keyword.alpha": {
+    "en": "Set each particle’s opacity with a formula. 0 is transparent and 1 is opaque.",
+    "zh-CN": "用公式设置各粒子的不透明度，0 为全透明，1 为完全不透明。"
+  },
+  "keyword.scale": {
+    "en": "Multiply the size by this factor. 1 keeps the original size and 2 doubles it.",
+    "zh-CN": "按比例缩放尺寸。1 保持原大小，2 放大到两倍。"
+  },
+  "keyword.soft_dot": {
+    "en": "Use a round particle sprite that fades softly toward its edges.",
+    "zh-CN": "使用向边缘逐渐淡出的圆形粒子贴图。"
+  },
+  "keyword.square": {
+    "en": "Use a square particle sprite.",
+    "zh-CN": "使用方形粒子贴图。"
+  },
+  "keyword.size_world": {
+    "en": "Set particle width and height in blocks. Distance from the camera affects its apparent size.",
+    "zh-CN": "以方块为单位设置粒子的宽和高，屏幕上看起来的大小会随观看距离变化。"
+  },
+  "keyword.size_relative": {
+    "en": "Set the particle’s width and height relative to its base size.",
+    "zh-CN": "按相对倍率设置粒子的宽和高。"
+  },
+  "keyword.alpha_curve": {
+    "en": "Animate opacity over the particle’s lifetime. Enter keyframes as tick:value, separated by commas.",
+    "zh-CN": "设置粒子生命周期内的不透明度曲线。关键帧写成 刻数:数值，多帧用逗号分隔。"
+  },
+  "keyword.size_curve": {
+    "en": "Animate the particle size multiplier over its lifetime. A multiplier of 1 keeps the base size.",
+    "zh-CN": "设置粒子生命周期内的尺寸倍率曲线。倍率 1 保持基础尺寸。"
+  },
+  "keyword.red_curve": {
+    "en": "Animate the multiplier for the red color channel over the particle’s lifetime.",
+    "zh-CN": "设置粒子生命周期内的红色通道倍率曲线。"
+  },
+  "keyword.green_curve": {
+    "en": "Animate the multiplier for the green color channel over the particle’s lifetime.",
+    "zh-CN": "设置粒子生命周期内的绿色通道倍率曲线。"
+  },
+  "keyword.blue_curve": {
+    "en": "Animate the multiplier for the blue color channel over the particle’s lifetime.",
+    "zh-CN": "设置粒子生命周期内的蓝色通道倍率曲线。"
+  },
+  "keyword.strand": {
+    "en": "Connect particles in sample order into strips. The number is the sample count per strip, and all uses a single strip.",
+    "zh-CN": "按采样顺序把粒子连成光带。数字指定每条带的点数，all 将全部点连成一条带。"
+  },
+  "keyword.edge_pairs": {
+    "en": "Use pairs of samples as the two edges of a strip. Each strip needs an even number of at least 4 samples.",
+    "zh-CN": "把每两个采样点作为光带两侧的边缘。每条带至少需要 4 个点，点数必须为偶数。"
+  },
+  "keyword.stretch": {
+    "en": "Stretch particles according to their speed. 0 disables the stretch.",
+    "zh-CN": "按运动速度拉长粒子。0 关闭拉伸。"
+  },
+  "keyword.align_velocity": {
+    "en": "Rotate particles to align with their direction of motion.",
+    "zh-CN": "让粒子随运动方向调整朝向。"
+  },
+  "keyword.soft": {
+    "en": "Soften particles where they intersect opaque geometry in the game.",
+    "zh-CN": "在游戏中淡化粒子和不透明物体相交的边缘。"
+  },
+  "keyword.trail": {
+    "en": "Store previous positions for each moving particle and join them into a trail. The number is the history length in ticks.",
+    "zh-CN": "记录每个运动粒子的历史位置并连成拖尾。数字是保留历史的游戏刻数。"
+  },
+  "keyword.trail_width": {
+    "en": "Set the trail width multipliers at its tail and then its head.",
+    "zh-CN": "依次设置拖尾尾端和头部的宽度倍率。"
+  },
+  "keyword.trail_color": {
+    "en": "Set the colors at the tail and then the head. Use inherit to take that end’s color from the particle.",
+    "zh-CN": "依次设置拖尾尾端和头部的颜色。inherit 让对应一端沿用粒子颜色。"
+  },
+  "keyword.trail_linger": {
+    "en": "Keep the trail visible for this many ticks after its particle disappears.",
+    "zh-CN": "粒子消失后，让拖尾继续显示指定的游戏刻数。"
+  },
+  "keyword.trail_sides": {
+    "en": "Set the number of sides of the trail tube. Use 0 for a flat strip.",
+    "zh-CN": "设置管状拖尾的截面边数。0 使用平带。"
+  },
+  "keyword.trail_profile": {
+    "en": "Define a custom cross-section for the trail. Choose open or closed and give the cross-section vertices.",
+    "zh-CN": "自定义拖尾截面。选择 open 或 closed，再给出截面的顶点。"
+  },
+  "keyword.trail_twist": {
+    "en": "Rotate the trail cross-section from head to tail by this many degrees.",
+    "zh-CN": "让拖尾截面沿头部到尾端累计扭转指定度数。"
+  },
+  "keyword.trail_length": {
+    "en": "Limit trail length in blocks, measured along the trail.",
+    "zh-CN": "按拖尾走过的距离限制长度，单位是方块。"
+  },
+  "keyword.trail_head": {
+    "en": "Choose whether to show the particle at the head of its trail.",
+    "zh-CN": "控制拖尾头部的粒子是否可见。"
+  },
+  "keyword.path": {
+    "en": "Choose the motion path from each particle to its morph target. Options are straight, quadratic, and cubic.",
+    "zh-CN": "为变形中的粒子选择到目标点的运动轨迹，可选直线、二次曲线或三次曲线。"
+  },
+  "keyword.straight": {
+    "en": "Move directly from the start to the target along a line.",
+    "zh-CN": "沿直线从起点移动到目标。"
+  },
+  "keyword.quadratic": {
+    "en": "Move along a quadratic Bézier curve using one control point.",
+    "zh-CN": "沿由一个控制点决定的二次贝塞尔曲线移动。"
+  },
+  "keyword.cubic": {
+    "en": "Move along a cubic Bézier curve using two control points.",
+    "zh-CN": "沿由两个控制点决定的三次贝塞尔曲线移动。"
+  },
+  "keyword.control1": {
+    "en": "Set the first Bézier control point of the morph path with a 3D position formula.",
+    "zh-CN": "用三维位置公式设置变形轨迹的第一个贝塞尔控制点。"
+  },
+  "keyword.control2": {
+    "en": "Set the second Bézier control point of the cubic morph path with a 3D position formula.",
+    "zh-CN": "用三维位置公式设置三次变形轨迹的第二个贝塞尔控制点。"
+  },
+  "keyword.allocation": {
+    "en": "Choose how particles are assigned to morph target points. Use nearest for distance, index for order, or angle for polar angle.",
+    "zh-CN": "决定怎样把粒子分配到变形目标点。nearest 按距离，index 按顺序，angle 按极角。"
+  },
+  "keyword.nearest": {
+    "en": "Assign particles to nearby target points.",
+    "zh-CN": "将粒子分配给距离较近的目标点。"
+  },
+  "keyword.index": {
+    "en": "Use the existing order when matching particles to morph target points or sorting points.",
+    "zh-CN": "按已有顺序匹配变形目标点或排列点集。"
+  },
+  "keyword.angle": {
+    "en": "Match particles and morph target points by their polar angle around the group.",
+    "zh-CN": "按围绕粒子组的极角匹配粒子和变形目标点。"
+  },
+  "keyword.wobble": {
+    "en": "Add a secondary sway while particles move toward the morph target. Select the pattern, then set its strength.",
+    "zh-CN": "粒子移向变形目标时叠加摆动。先选摆动方式，再设置强度。"
+  },
+  "keyword.strength": {
+    "en": "Set the intensity of the selected effect, such as morph wobble or a force field.",
+    "zh-CN": "设置当前效果的强度，例如变形摆动或力场。"
+  },
+  "keyword.peaks": {
+    "en": "Adjust the frequency or amount of rotation of the wobble, depending on the selected pattern.",
+    "zh-CN": "根据摆动模式，调整摆动的频率或旋转幅度。"
+  },
+  "keyword.dynamic": {
+    "en": "Re-evaluate the target formula as the morph runs, so the destination can move over time.",
+    "zh-CN": "变形过程中持续计算目标公式，让目标位置随时间移动。"
+  },
+  "keyword.keep_velocity": {
+    "en": "Carry velocity through the morph instead of clearing it when the morph ends.",
+    "zh-CN": "变形结束后保留粒子的速度。"
+  },
+  "keyword.attributes": {
+    "en": "Use the morph’s yaw, pitch, and size formulas to update particle appearance.",
+    "zh-CN": "启用变形中 yaw、pitch 和 size 公式指定的粒子外观变化。"
+  },
+  "keyword.subemit": {
+    "en": "Spawn child particles when a parent particle expires or is removed by its kill rule.",
+    "zh-CN": "父粒子寿命结束或被 kill 规则移除时，在它的位置发射子粒子。"
+  },
+  "keyword.pixel_spacing": {
+    "en": "Set the distance between adjacent image pixels in the generated point set, in blocks.",
+    "zh-CN": "设置图片采样后相邻像素对应点的间距，单位是方块。"
+  },
+  "keyword.stride": {
+    "en": "Sample every Nth pixel along both image axes. Increase it to produce fewer points.",
+    "zh-CN": "沿图片的两个轴每隔指定的像素步长取样。步长越大，点越少。"
+  },
+  "keyword.execute": {
+    "en": "Wrap a command with an execution context. The viewer supports the camera form execute as … run pdraw camera ….",
+    "zh-CN": "为命令指定执行上下文。预览器支持 execute as … run pdraw camera … 这一相机用法。"
+  },
+  "keyword.run": {
+    "en": "Run the command that follows in the selected execution context.",
+    "zh-CN": "在已选定的执行上下文中执行后面的命令。"
+  },
+  "keyword.reload": {
+    "en": "Reload particle textures available to the preview.",
+    "zh-CN": "重新加载预览可用的粒子贴图。"
+  },
+  "compose.keyword.at": {
+    "en": "Set the composition’s origin, or place a point at a given turn on the guide in draw path at.",
+    "zh-CN": "设置组合的原点。用于 draw path at 时，按给定圈数在导轨上放置一个点。"
+  },
+  "compose.keyword.from": {
+    "en": "Set the start of a path segment in turns, or the starting offset of a radial line in blocks.",
+    "zh-CN": "设置导轨区段的起始圈数，或设置径向线的起始偏移，单位为方块。"
+  },
+  "compose.keyword.to": {
+    "en": "Set the end of a path segment in turns, or the ending offset of a radial line in blocks.",
+    "zh-CN": "设置导轨区段的终止圈数，或设置径向线的终止偏移，单位为方块。"
+  },
+  "compose.keyword.count": {
+    "en": "Set how many copies to distribute around the circular guide with along path.",
+    "zh-CN": "设置 along path 沿圆形导轨均匀摆放的副本数量。"
+  },
+  "phased.keyword.rate": {
+    "en": "Limit how many new particles the emitter can create per game tick.",
+    "zh-CN": "限制发射器每个游戏刻最多新建的粒子数。"
+  },
+  "keyword.range": {
+    "en": "Sample evenly spaced numbers from a start and end value using the given step.",
+    "zh-CN": "从起始值到终止值按指定步长均匀取样。"
+  },
+  "keyword.grid": {
+    "en": "Sample positions on a 3D grid defined by two corners and a step in blocks.",
+    "zh-CN": "给出两个对角点和方块步长，在三维网格上采样位置。"
+  },
+  "keyword.collide": {
+    "en": "Choose which surfaces the emitter collides with in the game.",
+    "zh-CN": "选择发射器粒子在游戏中与哪些表面发生碰撞。"
+  },
+  "keyword.through_blocks": {
+    "en": "Draw particles through opaque blocks by ignoring scene depth when rendering.",
+    "zh-CN": "渲染时忽略场景深度，让粒子能够透过不透明方块显示。"
+  },
+  "keyword.depth_fade": {
+    "en": "Fade particles based on their separation from scene geometry. The distance is in blocks.",
+    "zh-CN": "根据粒子与场景几何体的深度差淡出，距离的单位是方块。"
+  },
+  "keyword.emission": {
+    "en": "Set the particle’s bloom intensity. A value of 0 disables bloom.",
+    "zh-CN": "设置粒子的泛光强度。0 关闭泛光。"
+  },
+  "keyword.uv": {
+    "en": "Select a rectangle of the sprite using its U and V origin, width, and height.",
+    "zh-CN": "用贴图矩形的 U、V 起点及宽高选择贴图区域。"
+  },
+  "keyword.spin": {
+    "en": "Rotate the particle using angles in degrees around the X, Y, and Z axes.",
+    "zh-CN": "依次设置粒子绕 X、Y、Z 轴的旋转量，单位为度。"
+  },
+  "keyword.spin_space": {
+    "en": "Choose whether spin rotates around world axes or the particle’s local axes.",
+    "zh-CN": "指定 spin 绕世界坐标轴旋转，或绕粒子自身的局部坐标轴旋转。"
+  },
+  "keyword.loop": {
+    "en": "Set how many times the morph runs back and forth. Use −1 to keep repeating.",
+    "zh-CN": "设置变形往返的次数。−1 表示持续循环。"
+  },
+  "keyword.converge": {
+    "en": "Set how close a particle must get to its morph target to count as arrived, in blocks.",
+    "zh-CN": "设置变形时判定到达目标所需的距离，单位是方块。"
+  },
+  "keyword.max_speed": {
+    "en": "Cap how far a particle can move per tick during a morph. 0 leaves speed unlimited.",
+    "zh-CN": "限制变形中粒子每刻的最大位移。0 表示不限制速度。"
+  },
+  "keyword.file": {
+    "en": "Sample from an image or mesh imported as a file.",
+    "zh-CN": "从导入的图片或网格文件采样。"
+  },
+  "keyword.resource": {
+    "en": "Sample from an image or mesh identified by a game resource ID.",
+    "zh-CN": "通过游戏资源 ID 指定用于采样的图片或网格。"
+  },
+  "keyword.when": {
+    "en": "Match a value against the listed cases and return the selected expression. Use else for the default result.",
+    "zh-CN": "按给定的值选择分支并返回表达式结果。else 指定没有匹配时的结果。"
+  },
+  "formula.constant.PI": {
+    "en": "π, about 3.14159 radians. A half turn.",
+    "zh-CN": "圆周率 π，约 3.14159 弧度，相当于半圈。"
+  },
+  "formula.constant.TAU": {
+    "en": "2π radians, one full turn.",
+    "zh-CN": "2π 弧度，相当于一整圈。"
+  },
+  "formula.constant.HALF_PI": {
+    "en": "π/2 radians, a quarter turn.",
+    "zh-CN": "π/2 弧度，相当于四分之一圈。"
+  },
+  "formula.constant.QUARTER_PI": {
+    "en": "π/4 radians, or 45 degrees.",
+    "zh-CN": "π/4 弧度，相当于 45 度。"
+  },
+  "formula.constant.E": {
+    "en": "Euler’s number, about 2.71828. The base of natural logarithms.",
+    "zh-CN": "自然常数 e，约 2.71828，是自然对数的底。"
+  },
+  "formula.constant.DEG2RAD": {
+    "en": "Multiply an angle in degrees by this constant to get radians.",
+    "zh-CN": "角度乘以此常数即可换算为弧度。"
+  },
+  "formula.constant.RAD2DEG": {
+    "en": "Multiply an angle in radians by this constant to get degrees.",
+    "zh-CN": "弧度乘以此常数即可换算为角度。"
+  },
+  "formula.constant.true": {
+    "en": "The Boolean true value. In numeric expressions it converts to 1.",
+    "zh-CN": "布尔真值。在数值表达式中转换为 1。"
+  },
+  "formula.constant.false": {
+    "en": "The Boolean false value. In numeric expressions it converts to 0.",
+    "zh-CN": "布尔假值。在数值表达式中转换为 0。"
+  },
+  "formula.variable.t": {
+    "en": "Current formula time in milliseconds.",
+    "zh-CN": "公式当前时间，单位为毫秒。"
+  },
+  "formula.variable.dt": {
+    "en": "Elapsed interval for a simulation step, in game ticks.",
+    "zh-CN": "一次模拟步经过的时间，单位为游戏刻。"
+  },
+  "formula.variable.age": {
+    "en": "Number of game ticks since this particle was born.",
+    "zh-CN": "当前粒子从出生到现在经过的游戏刻数。"
+  },
+  "formula.variable.life": {
+    "en": "Lifetime of this particle in game ticks.",
+    "zh-CN": "当前粒子的寿命，单位为游戏刻。"
+  },
+  "formula.variable.progress": {
+    "en": "Elapsed lifetime divided by total lifetime. It starts at 0 and reaches 1 at the end of life.",
+    "zh-CN": "已存活时间除以总寿命。出生时为 0，寿命终点为 1。"
+  },
+  "formula.variable.i": {
+    "en": "Zero-based point or particle index.",
+    "zh-CN": "点或粒子的序号，从 0 开始。"
+  },
+  "formula.variable.n": {
+    "en": "Total number of points or particles in the current sample set.",
+    "zh-CN": "当前采样集合的点数或粒子数。"
+  },
+  "formula.variable.u": {
+    "en": "Normalized position in the current sample set, usually from 0 at the start to 1 at the end.",
+    "zh-CN": "当前点在采样集合里的归一化位置，通常从起点的 0 到终点的 1。"
+  },
+  "formula.variable.time.ms": {
+    "en": "Elapsed emitter time in milliseconds.",
+    "zh-CN": "发射器启动后经过的毫秒数。"
+  },
+  "formula.variable.time.s": {
+    "en": "Elapsed emitter time in seconds.",
+    "zh-CN": "发射器启动后经过的秒数。"
+  },
+  "compose.formula.variable.sample.u": {
+    "en": "Normalized position within this shape. It runs from 0 at the start to 1 at the end.",
+    "zh-CN": "当前点在这条形状内的归一化位置，从起点的 0 到终点的 1。"
+  },
+  "formula.variable.sample.u": {
+    "en": "Normalized position within the emitter’s seed samples.",
+    "zh-CN": "当前点在发射器种子采样内的归一化位置。"
+  },
+  "compose.formula.variable.sample.index": {
+    "en": "Index of this sample within the current shape, starting at 0.",
+    "zh-CN": "当前点在这条形状内的采样序号，从 0 开始。"
+  },
+  "phased.formula.variable.sample.index": {
+    "en": "Zero-based birth number assigned when the particle is emitted. It keeps increasing as the emitter runs.",
+    "zh-CN": "发射粒子时分配的出生序号，从 0 开始，随发射持续递增。"
+  },
+  "compose.formula.variable.sample.count": {
+    "en": "Number of samples in this single shape, set by its samples option.",
+    "zh-CN": "当前这一条形状的采样点总数，由该语句的 samples 设置。"
+  },
+  "formula.variable.sample.count": {
+    "en": "Number of seed points used by this emitter.",
+    "zh-CN": "发射器使用的种子采样点总数。"
+  },
+  "formula.variable.sample.localIndex": {
+    "en": "Index of this point in the emitter’s sample source, starting at 0.",
+    "zh-CN": "当前点在发射器采样源里的序号，从 0 开始。"
+  },
+  "formula.variable.sample.normal": {
+    "en": "Surface normal vector at this mesh or asset sample.",
+    "zh-CN": "当前网格或资源采样点的表面法向量。"
+  },
+  "formula.variable.sample.uv.u": {
+    "en": "Horizontal texture coordinate of the current sample point.",
+    "zh-CN": "当前采样点在贴图上的横向坐标。"
+  },
+  "formula.variable.sample.uv.v": {
+    "en": "Vertical texture coordinate of the current sample point.",
+    "zh-CN": "当前采样点在贴图上的纵向坐标。"
+  },
+  "formula.variable.sample.hasUv": {
+    "en": "Whether the current sample point has texture coordinates.",
+    "zh-CN": "当前采样点是否带有贴图坐标。"
+  },
+  "formula.variable.sample.face": {
+    "en": "Index of the sampled mesh face. A value of −1 indicates no face.",
+    "zh-CN": "当前采样所在的网格面序号。−1 表示没有对应的面。"
+  },
+  "formula.variable.sample.area": {
+    "en": "Area of the source surface element for this sample.",
+    "zh-CN": "当前采样点所在表面单元的面积。"
+  },
+  "formula.variable.path.u": {
+    "en": "Position on the circular guide in turns. 0.25 is a quarter turn, and 1.25 preserves one extra turn.",
+    "zh-CN": "当前点在圆形导轨上的圈数。0.25 是四分之一圈，1.25 会保留多出来的一整圈。"
+  },
+  "formula.variable.pos": {
+    "en": "Current position vector. Use pos.x, pos.y, and pos.z to read its components.",
+    "zh-CN": "当前的位置向量。用 pos.x、pos.y、pos.z 分别读取三个方向的坐标。"
+  },
+  "formula.variable.pos.x": {
+    "en": "X coordinate of the current particle position.",
+    "zh-CN": "粒子当前位置的 X 坐标。"
+  },
+  "formula.variable.pos.y": {
+    "en": "Y coordinate of the current particle position.",
+    "zh-CN": "粒子当前位置的 Y 坐标。"
+  },
+  "formula.variable.pos.z": {
+    "en": "Z coordinate of the current particle position.",
+    "zh-CN": "粒子当前位置的 Z 坐标。"
+  },
+  "formula.variable.initial.pos": {
+    "en": "Position saved for this particle at birth.",
+    "zh-CN": "粒子出生时保存的初始位置向量。"
+  },
+  "formula.variable.seed.pos": {
+    "en": "Original position from the emitter’s sample source.",
+    "zh-CN": "发射器采样源提供的原始位置向量。"
+  },
+  "formula.variable.world.pos": {
+    "en": "Particle position in world coordinates.",
+    "zh-CN": "粒子在世界坐标系中的位置。"
+  },
+  "formula.variable.field.acceleration": {
+    "en": "Acceleration vector supplied by the force field at the particle position.",
+    "zh-CN": "粒子当前位置的力场加速度向量。"
+  },
+  "formula.variable.velocity": {
+    "en": "Current velocity vector of this particle.",
+    "zh-CN": "当前粒子的速度向量。"
+  },
+  "formula.variable.acceleration": {
+    "en": "Current acceleration vector of this particle.",
+    "zh-CN": "当前粒子的加速度向量。"
+  },
+  "formula.variable.color": {
+    "en": "Current particle color as red, green, blue, and alpha channels.",
+    "zh-CN": "当前粒子的颜色向量，分量依次为红、绿、蓝和不透明度。"
+  },
+  "formula.variable.color.a": {
+    "en": "Particle opacity. 0 is transparent and 1 is opaque.",
+    "zh-CN": "粒子的不透明度，0 为全透明，1 为完全不透明。"
+  },
+  "formula.variable.color.r": {
+    "en": "Red channel of the particle color, from 0 to 1.",
+    "zh-CN": "粒子颜色的红色通道，取值 0 到 1。"
+  },
+  "formula.variable.color.g": {
+    "en": "Green channel of the particle color, from 0 to 1.",
+    "zh-CN": "粒子颜色的绿色通道，取值 0 到 1。"
+  },
+  "formula.variable.color.b": {
+    "en": "Blue channel of the particle color, from 0 to 1.",
+    "zh-CN": "粒子颜色的蓝色通道，取值 0 到 1。"
+  },
+  "formula.variable.scale": {
+    "en": "Current size multiplier for this particle. 1 keeps its base size.",
+    "zh-CN": "当前粒子的尺寸倍率。1 保持基础尺寸。"
+  },
+  "formula.function.sin": {
+    "en": "sin(angle) returns the sine of an angle in radians.",
+    "zh-CN": "sin(angle) 计算正弦，angle 使用弧度。"
+  },
+  "formula.function.cos": {
+    "en": "cos(angle) returns the cosine of an angle in radians.",
+    "zh-CN": "cos(angle) 计算余弦，angle 使用弧度。"
+  },
+  "formula.function.tan": {
+    "en": "tan(angle) returns the tangent of an angle in radians.",
+    "zh-CN": "tan(angle) 计算正切，angle 使用弧度。"
+  },
+  "formula.function.asin": {
+    "en": "asin(x) returns the angle in radians whose sine is x, for x from −1 to 1.",
+    "zh-CN": "asin(x) 计算反正弦，返回弧度。x 的取值范围是 −1 到 1。"
+  },
+  "formula.function.acos": {
+    "en": "acos(x) returns the angle in radians whose cosine is x, for x from −1 to 1.",
+    "zh-CN": "acos(x) 计算反余弦，返回弧度。x 的取值范围是 −1 到 1。"
+  },
+  "formula.function.atan": {
+    "en": "atan(x) returns the angle in radians whose tangent is x.",
+    "zh-CN": "atan(x) 计算反正切，返回弧度。"
+  },
+  "formula.function.atan2": {
+    "en": "atan2(y, x) gives the direction of the vector (x, y) in radians, from −π to π.",
+    "zh-CN": "atan2(y, x) 返回向量 (x, y) 的方向角，范围是 −π 到 π 弧度。"
+  },
+  "formula.function.sinh": {
+    "en": "sinh(x) computes the hyperbolic sine of x.",
+    "zh-CN": "sinh(x) 计算 x 的双曲正弦。"
+  },
+  "formula.function.cosh": {
+    "en": "cosh(x) computes the hyperbolic cosine of x.",
+    "zh-CN": "cosh(x) 计算 x 的双曲余弦。"
+  },
+  "formula.function.tanh": {
+    "en": "tanh(x) computes the hyperbolic tangent, which approaches −1 and 1 at the two extremes.",
+    "zh-CN": "tanh(x) 计算双曲正切，输入足够小时趋近 −1，足够大时趋近 1。"
+  },
+  "formula.function.abs": {
+    "en": "abs(x) returns the distance from x to zero.",
+    "zh-CN": "abs(x) 返回 x 到 0 的距离，也就是绝对值。"
+  },
+  "formula.function.ceil": {
+    "en": "ceil(x) rounds up to the smallest integer greater than or equal to x.",
+    "zh-CN": "ceil(x) 向上取整，返回大于或等于 x 的最小整数。"
+  },
+  "formula.function.floor": {
+    "en": "floor(x) rounds down to the largest integer less than or equal to x.",
+    "zh-CN": "floor(x) 向下取整，返回小于或等于 x 的最大整数。"
+  },
+  "formula.function.round": {
+    "en": "round(x) rounds to the nearest integer, with halfway values rounded toward positive infinity.",
+    "zh-CN": "round(x) 取最接近的整数，恰好居中时取较大的那个。"
+  },
+  "formula.function.trunc": {
+    "en": "trunc(x) drops the fractional part by rounding toward zero.",
+    "zh-CN": "trunc(x) 向零取整，去掉小数部分。"
+  },
+  "formula.function.sign": {
+    "en": "sign(x) returns −1, 0, or 1 according to the sign of x.",
+    "zh-CN": "sign(x) 按 x 的正负返回 −1、0 或 1。"
+  },
+  "formula.function.pow": {
+    "en": "pow(base, exponent) raises base to the given exponent.",
+    "zh-CN": "pow(base, exponent) 计算 base 的 exponent 次幂。"
+  },
+  "formula.function.sqrt": {
+    "en": "sqrt(x) computes the square root of a nonnegative number.",
+    "zh-CN": "sqrt(x) 计算非负数 x 的平方根。"
+  },
+  "formula.function.exp": {
+    "en": "exp(x) raises Euler’s number e to the power x.",
+    "zh-CN": "exp(x) 计算自然常数 e 的 x 次幂。"
+  },
+  "formula.function.log": {
+    "en": "log(x) computes the natural logarithm of a positive value.",
+    "zh-CN": "log(x) 计算正数 x 的自然对数，即以 e 为底的对数。"
+  },
+  "formula.function.ln": {
+    "en": "ln(x) computes the natural logarithm of a positive value.",
+    "zh-CN": "ln(x) 计算正数 x 的自然对数，即以 e 为底的对数。"
+  },
+  "formula.function.log10": {
+    "en": "log10(x) computes the base-10 logarithm of a positive value.",
+    "zh-CN": "log10(x) 计算正数 x 以 10 为底的对数。"
+  },
+  "formula.function.max": {
+    "en": "max(a, b, …) returns the largest argument.",
+    "zh-CN": "max(a, b, …) 返回参数中的最大值。"
+  },
+  "formula.function.min": {
+    "en": "min(a, b, …) returns the smallest argument.",
+    "zh-CN": "min(a, b, …) 返回参数中的最小值。"
+  },
+  "formula.function.clamp": {
+    "en": "clamp(x, min, max) keeps x inside the given bounds.",
+    "zh-CN": "clamp(x, min, max) 把 x 限制在最小值和最大值之间。"
+  },
+  "formula.function.mix": {
+    "en": "mix(a, b, t) interpolates numbers or vector components. t = 0 gives a, and t = 1 gives b.",
+    "zh-CN": "mix(a, b, t) 对数字或向量分量做线性插值。t = 0 得到 a，t = 1 得到 b。"
+  },
+  "formula.function.lerp": {
+    "en": "lerp(a, b, t) interpolates numbers or vector components. t = 0 gives a, and t = 1 gives b.",
+    "zh-CN": "lerp(a, b, t) 对数字或向量分量做线性插值。t = 0 得到 a，t = 1 得到 b。"
+  },
+  "formula.function.fract": {
+    "en": "fract(x) returns x − floor(x), a fractional part in [0, 1).",
+    "zh-CN": "fract(x) 返回 x − floor(x)，结果在 [0, 1) 内。"
+  },
+  "formula.function.mod": {
+    "en": "mod(x, period) wraps x into [0, period) for a positive period.",
+    "zh-CN": "当 period 为正数时，mod(x, period) 把 x 折回 [0, period)。"
+  },
+  "formula.function.step": {
+    "en": "step(edge, x) returns 0 below edge and 1 at or above it.",
+    "zh-CN": "step(edge, x) 在 x 小于阈值 edge 时返回 0，其余返回 1。"
+  },
+  "formula.function.smoothstep": {
+    "en": "smoothstep(lo, hi, x) rises smoothly from 0 at lo to 1 at hi and stays within that range.",
+    "zh-CN": "smoothstep(lo, hi, x) 在 lo 处为 0，在 hi 处为 1，中间平滑过渡，范围外取端点值。"
+  },
+  "formula.function.norm": {
+    "en": "norm(index, count) normalizes a zero-based index by dividing by max(count − 1, 1).",
+    "zh-CN": "norm(index, count) 将从零开始的序号除以 max(count − 1, 1)，换算成归一化位置。"
+  },
+  "formula.function.map_range": {
+    "en": "map_range(x, lo, hi, from, to) maps the input range to the output range linearly and extrapolates outside it.",
+    "zh-CN": "map_range(x, lo, hi, from, to) 将输入区间线性映射到输出区间，超出输入区间时继续外推。"
+  },
+  "formula.function.remap": {
+    "en": "remap(x, lo, hi, from, to) maps a range linearly and clamps the result to the output interval.",
+    "zh-CN": "remap(x, lo, hi, from, to) 线性转换数值区间，并把结果限制在输出区间内。"
+  },
+  "formula.function.ease_linear": {
+    "en": "ease_linear(a, b, t) moves from a to b at a constant rate as t goes from 0 to 1.",
+    "zh-CN": "ease_linear(a, b, t) 随 t 从 0 到 1，以恒定速率从 a 过渡到 b。"
+  },
+  "formula.function.ease_in_out": {
+    "en": "ease_in_out(a, b, t) starts slowly, speeds up, and slows down before reaching b.",
+    "zh-CN": "ease_in_out(a, b, t) 在 a 和 b 间插值，起步慢、中段快、到达前再减速。"
+  },
+  "formula.function.ease_out_back": {
+    "en": "ease_out_back(a, b, t) overshoots b and returns to it at t = 1.",
+    "zh-CN": "ease_out_back(a, b, t) 会先越过终值 b，再在 t = 1 时回到 b。"
+  },
+  "formula.function.vec": {
+    "en": "vec(x, y, …) packs the supplied numbers into a vector.",
+    "zh-CN": "vec(x, y, …) 将提供的数值按顺序组成向量。"
+  },
+  "formula.function.vec2": {
+    "en": "vec2(x, y) creates a two-component vector. Omitting y copies x.",
+    "zh-CN": "vec2(x, y) 创建二维向量。省略 y 时使用 x。"
+  },
+  "formula.function.vec3": {
+    "en": "vec3(x, y, z) creates a three-component vector, often used for positions or directions.",
+    "zh-CN": "vec3(x, y, z) 创建三维向量，常用来表示位置或方向。"
+  },
+  "formula.function.vec4": {
+    "en": "vec4(x, y, z, w) creates a four-component vector.",
+    "zh-CN": "vec4(x, y, z, w) 创建四维向量。"
+  },
+  "formula.function.rgb": {
+    "en": "rgb(r, g, b) creates a color from red, green, and blue channels, usually in the range 0 to 1.",
+    "zh-CN": "rgb(r, g, b) 用红、绿、蓝三个通道组成颜色，各通道通常取 0 到 1。"
+  },
+  "formula.function.color": {
+    "en": "color(r, g, b, a) creates a color with opacity. Omit a for full opacity.",
+    "zh-CN": "color(r, g, b, a) 创建带不透明度的颜色。省略 a 时完全不透明。"
+  },
+  "formula.function.length": {
+    "en": "length(v) returns the magnitude of a vector.",
+    "zh-CN": "length(v) 返回向量的长度。"
+  },
+  "formula.function.normalize": {
+    "en": "normalize(v) scales a vector to unit length while keeping its direction.",
+    "zh-CN": "normalize(v) 保持向量的方向，将非零向量的长度缩放为 1。"
+  },
+  "formula.function.dot": {
+    "en": "dot(a, b) multiplies matching vector components and adds the products.",
+    "zh-CN": "dot(a, b) 计算向量点积，将对应分量相乘后求和。"
+  },
+  "formula.function.cross": {
+    "en": "cross(a, b) returns the cross product, a vector perpendicular to both inputs.",
+    "zh-CN": "cross(a, b) 计算向量叉积，结果垂直于两个输入向量。"
+  },
+  "formula.function.rotateY": {
+    "en": "rotateY(v, angle) rotates a 3D vector around the Y axis by an angle in radians.",
+    "zh-CN": "rotateY(v, angle) 将三维向量绕 Y 轴旋转，angle 使用弧度。"
+  },
+  "formula.function.rotateZ": {
+    "en": "rotateZ(v, angle) rotates a 3D vector around the Z axis by an angle in radians.",
+    "zh-CN": "rotateZ(v, angle) 将三维向量绕 Z 轴旋转，angle 使用弧度。"
+  },
+  "formula.function.random": {
+    "en": "random() draws a new random value in [0, 1) each time it is evaluated.",
+    "zh-CN": "random() 每次求值时随机生成一个 [0, 1) 内的数。"
+  },
+  "formula.function.rand": {
+    "en": "rand(seed) returns a repeatable number in [0, 1) for the same seed.",
+    "zh-CN": "rand(seed) 返回 [0, 1) 内的伪随机数。种子相同，结果相同。"
+  },
+  "formula.function.rand01": {
+    "en": "rand01(channel) gives each particle a stable random number in [0, 1) for that channel. Use a nonnegative integer literal.",
+    "zh-CN": "rand01(channel) 为每个粒子和通道生成固定的 [0, 1) 随机数。通道须写为非负整数字面量。"
+  },
+  "formula.function.hash": {
+    "en": "hash(seed, salt) hashes two integers into a repeatable value in [0, 1).",
+    "zh-CN": "hash(seed, salt) 将两个整数散列为 [0, 1) 内的值。输入相同，结果相同。"
+  },
+  "formula.function.noise": {
+    "en": "noise(x, y, z, seed) samples continuous 3D noise in [−1, 1]. Nearby positions give related values.",
+    "zh-CN": "noise(x, y, z, seed) 采样 [−1, 1] 内的连续三维噪声。位置相近时，结果也相关。"
+  },
+  "formula.function.fbm": {
+    "en": "fbm(x, y, z, octaves, seed) combines multiple scales of noise. More octaves add finer detail.",
+    "zh-CN": "fbm(x, y, z, octaves, seed) 叠加不同尺度的噪声。octaves 越大，细节越丰富。"
+  },
+  "formula.function.int": {
+    "en": "int(x) converts a number to an integer by rounding toward zero.",
+    "zh-CN": "int(x) 将数值向零取整。"
+  },
+  "formula.function.float": {
+    "en": "float(x) converts a value to a number.",
+    "zh-CN": "float(x) 将输入转换成数值。"
+  },
+  "formula.function.bool": {
+    "en": "bool(x) converts a value to a Boolean. Numeric zero is false and nonzero numbers are true.",
+    "zh-CN": "bool(x) 将输入转换成布尔值。数值 0 为假，其他有限数为真。"
+  }
+}

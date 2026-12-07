@@ -30,6 +30,7 @@ const numericNames = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i
 const safeIdentifier = /^(?!__proto__$|constructor$|prototype$)[A-Za-z_]\w*$/
 
 export function parseCompose(input: CommandInput, warnings: Set<string>): ComposeCommand {
+  input.hintContext = 'compose'
   const source = input.source
   const name = input.name()
   input.expect('at')

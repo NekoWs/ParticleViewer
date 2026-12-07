@@ -85,6 +85,48 @@ test('command hints follow parsed token ranges and use the same translations for
   const candidates = commandCompletion(partial, partial.length)?.options ?? []
   const suggestion = candidates.find(item => item.label === 'radius')!
   assert.equal(hintText(completionHint(suggestion)!, 'en'), hintText(radius, 'en'))
-  assert.equal(hintText(commandHintAt(source, source.indexOf('sin'), 1)!, 'en'), 'Call the sin function')
-  assert.equal(hintText(commandHintAt(source, source.indexOf('PI'), 1)!, 'zh-CN'), '使用数学常量 PI')
+  assert.match(hintText(commandHintAt(source, source.indexOf('sin'), 1)!, 'en'), /radians/)
+  assert.match(hintText(commandHintAt(source, source.indexOf('PI'), 1)!, 'zh-CN'), /半圈/)
+})
+
+test('compose render modes explain what gets connected in hover and completion', () => {
+  const prefix = '/pdraw particle compose wave at ~ ~ ~ { draw curve (vec3(sample.u,0,0)) render '
+  const source = prefix + 'ribbon samples 5; }'
+  for (const label of ['ribbon', 'points']) {
+    const completed = prefix + label + ' samples 5; }'
+    const partial = prefix + label.slice(0, 2)
+    const suggestion = commandCompletion(partial, partial.length)?.options.find(option => option.label === label)
+    assert.ok(suggestion)
+    const hint = commandHintAt(completed, prefix.length, 1)!
+    for (const locale of ['en', 'zh-CN'] as const) {
+      assert.equal(hintText(hint, locale), hintText(completionHint(suggestion)!, locale))
+    }
+  }
+  assert.match(hintText(commandHintAt(source, prefix.length, 1)!, 'zh-CN'), /相邻采样点.*光带.*至少需要 2/)
+  const target = '/pdraw draw circle then morph target points 1 0 0 0'
+  assert.match(hintText(commandHintAt(target, target.indexOf('points'), 1)!, 'zh-CN'), /x y z 坐标/)
+})
+
+test('qualified formula inputs and overloaded command keywords get context-specific help', () => {
+  const compose = '/pdraw particle compose wave at ~ ~ ~ { draw curve (vec3(sample.index,0,0)) render points samples 5; }'
+  const emitter = '/pdraw particle emitter wave at ~ ~ ~ { emit burst count 5; frame { pos = vec3(sample.index,0,0); } }'
+  for (const [source, description] of [[compose, /形状内的采样序号/], [emitter, /出生序号/]] as const) {
+    const start = source.indexOf('sample.index')
+    const hint = commandHintAt(source, start + 'sample.'.length, 1)!
+    assert.equal(source.slice(hint.from, hint.to), 'sample.index')
+    assert.match(hintText(hint, 'zh-CN'), description)
+    const partial = source.slice(0, start) + 'sample.in'
+    const candidate = commandCompletion(partial, partial.length)?.options.find(option => option.label === 'sample.index')
+    assert.ok(candidate)
+    assert.equal(hintText(completionHint(candidate)!, 'zh-CN'), hintText(hint, 'zh-CN'))
+  }
+  const morph = '/pdraw draw circle then morph slots all vec3(u,0,0) path cubic'
+  assert.match(hintText(commandHintAt(morph, morph.indexOf('path'), 1)!, 'zh-CN'), /变形目标|变形中/)
+})
+
+test('undocumented suggestions and user-defined symbols do not show placeholder tips', () => {
+  assert.equal(completionHint({ kind: 'keyword', label: 'unknown_option', insert: 'unknown_option' }), undefined)
+  assert.equal(completionHint({ kind: 'formula', label: 'amplitude', insert: 'amplitude' }), undefined)
+  const source = '/pdraw particle compose wave at ~ ~ ~ { let amplitude = 2; draw curve (vec3(amplitude,0,0)) render points samples 5; }'
+  assert.equal(commandHintAt(source, source.lastIndexOf('amplitude'), 1), undefined)
 })

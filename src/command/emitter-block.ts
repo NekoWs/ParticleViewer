@@ -24,6 +24,7 @@ const inputs = ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'pos', 'ini
 const identifier = /^(?!__proto__$|constructor$|prototype$)[A-Za-z_]\w*$/
 
 export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, command: EmitterCommand, origin: Vec3): EmitterCommand {
+  input.hintContext = 'phased'
   const block = new BlockInput(input)
   const makePhase = (): Phase => ({ lets: new Map(), writes: new Map() })
   const phased: PhasedEmitter = {
