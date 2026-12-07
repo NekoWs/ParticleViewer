@@ -133,7 +133,7 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     data.count = !local && input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : 1024
     const directions = ['north', 'south', 'east', 'west']
     facing = input.take('facing') ? input.choice(local ? directions : ['source', ...directions]) : quick && !local ? 'source' : 'south'
-    warnings.add('warning.textFont')
+    if (!local) warnings.add('warning.textFont')
   }
   let formula: Formula | undefined
   if (shape === 'expr') formula = readFormula(input, 'arg.formula', drawingVariables)

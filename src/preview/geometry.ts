@@ -72,7 +72,9 @@ export function textPoints(text: string, height: number, count: number): Vec3[] 
   })
 }
 
-export function sampleFigure(f: Figure, pivot: Vec3, resolve: PointResolver | undefined, limit: number): SamplePoint[] {
+export function sampleFigure(
+  f: Figure, pivot: Vec3, resolve: PointResolver | undefined, limit: number, rasterText = textPoints,
+): SamplePoint[] {
   const points: SamplePoint[] = []
   const start = f.atAnchor ? pivot : f.origin
   const p = f.data
@@ -199,10 +201,11 @@ export function sampleFigure(f: Figure, pivot: Vec3, resolve: PointResolver | un
       break
     }
     case 'text': {
-      const positions = textPoints(f.text ?? '', p.height, p.count)
-      let angle = f.facing === 'north' ? Math.PI : f.facing === 'east' ? Math.PI / 2 : f.facing === 'west' ? -Math.PI / 2 : 0
-      if (f.facing === 'source') angle = Math.atan2(-start[0], -start[2])
-      positions.forEach(([x, y], i) => place([x * Math.cos(angle), y, -x * Math.sin(angle)], progress(i, positions.length)))
+      const positions = rasterText(f.text ?? '', p.height, p.count)
+      const angle = Math.atan2(-start[0], -start[2])
+      const right: Vec3 = f.facing === 'north' ? [-1, 0, 0] : f.facing === 'east' ? [0, 0, -1]
+        : f.facing === 'west' ? [0, 0, 1] : f.facing === 'source' ? [Math.cos(angle), 0, -Math.sin(angle)] : [1, 0, 0]
+      positions.forEach(([x, y], i) => place([right[0] * x, y, right[2] * x], progress(i, positions.length)))
       break
     }
     case 'sin':

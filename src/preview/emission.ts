@@ -4,6 +4,7 @@ import { evaluateFormula, type Formula, type Variables } from '../command/formul
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
 import type { PointCloud, PointResolver } from '../command/morph.ts'
+import { composeTextPoints } from './compose-text.ts'
 import { add, multiply, progress, sampleFigure, subtract, textPoints } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
 import type { ForceQuery } from './fields.ts'
@@ -370,7 +371,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
     const { figure, count, samples } = sample
     const geometry = figure.shape === 'beam' ? { ...figure, shape: 'line' as const, data: { count: samples } }
       : 'count' in figure.data ? { ...figure, data: { ...figure.data, count: samples } } : figure
-    const points = sampleFigure(geometry, zero, resolve, MAX_PARTICLES)
+    const points = sampleFigure(geometry, zero, resolve, MAX_PARTICLES, composeTextPoints)
     return {
       count,
       get(i) {
