@@ -22,17 +22,19 @@ if (typeof OffscreenCanvas === 'function') {
 self.onmessage = (event: MessageEvent<ThumbnailRequest>) => {
   const { id, command, poster, elapsed } = event.data
   try {
+    let posterFrame: Frame | undefined
     if (current?.id !== id) {
       const parsed = parseCommand(command).command
       if (!parsed) throw Error('Invalid example')
       const preview = createPreview(parsed)
-      current = { id, preview, shot: thumbnailShot(preview) }
+      posterFrame = preview.frame(poster)
+      current = { id, preview, shot: thumbnailShot(preview, posterFrame) }
     }
     const { preview, shot } = current
     const start = Math.max(0, poster - 15)
     const length = Math.max(1, Math.min(78, preview.duration - start))
     const tick = elapsed === undefined ? poster : start + (poster - start + elapsed) % length
-    const frame = preview.frame(tick)
+    const frame = (tick === poster ? posterFrame : undefined) ?? preview.frame(tick)
     if (surface && preview.textures?.every(name => (builtinTextures as readonly string[]).includes(name)) !== false) {
       try {
         surface.renderer.draw(frame, shot)

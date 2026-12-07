@@ -1,8 +1,7 @@
 import { project } from './project.ts'
 
 // Adapted from the ParticleDrawing Prism Fracture V6 data pack.
-export const prism = project('prism',
-  'execute as @p run pdraw camera look ~1.4 ~3.1 ~8.1 ~ ~2.4 ~ 36 0', [
+export const prism = project('prism', [
   {
     id: 'slash', poster: 7,
     source: `# The opener occupies the same diagonal as the later fracture.

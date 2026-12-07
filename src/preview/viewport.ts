@@ -4,7 +4,7 @@ import { suppressOrbitContextMenu } from './orbit-context-menu.ts'
 import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { SceneRenderer } from './scene-renderer.ts'
-import { trailPath } from './trails.ts'
+import { sceneBounds } from './scene-bounds.ts'
 import { EMPTY_FRAME, type Frame, type Preview } from './model.ts'
 
 const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
@@ -66,7 +66,7 @@ export class Viewport {
     this.dirty = true
   }
 
-  setPreview(preview: Preview | undefined, fit = false) {
+  setPreview(preview: Preview | undefined, fit = false, framing?: Frame) {
     this.preview = preview
     const shot = preview?.camera
     if (shot && (fit || JSON.stringify(shot) !== JSON.stringify(this.shot))) {
@@ -86,7 +86,7 @@ export class Viewport {
       this.dirty = true
     } else if (!shot && (this.shot || preview && (fit || !this.hasFramed))) {
       this.shot = undefined
-      this.fit(false, false)
+      this.fit(false, framing ?? EMPTY_FRAME)
     }
   }
 
@@ -100,26 +100,12 @@ export class Viewport {
     this.dirty = true
   }
 
-  fit(reset: boolean, includeFrame = true) {
+  fit(reset: boolean, frame = this.frame) {
     if (!this.preview) return
-    const { bounds, anchor } = this.preview
     this.camera.fov = 38
     this.camera.updateProjectionMatrix()
     this.smoothing = 13
-    const box = new THREE.Box3()
-    for (const point of bounds) box.expandByPoint(new THREE.Vector3(...point))
-    if (includeFrame) {
-      for (const { position } of this.frame.points) box.expandByPoint(new THREE.Vector3(...position))
-      for (const trail of this.frame.trails ?? []) for (const position of trailPath(trail)) {
-        box.expandByPoint(new THREE.Vector3(...position))
-      }
-      for (const segment of this.frame.segments) {
-        for (const point of [segment.from, segment.to, ...('edge' in segment ? segment.edge : [])]) {
-          box.expandByPoint(new THREE.Vector3(...point.position))
-        }
-      }
-    }
-    if (box.isEmpty()) box.expandByPoint(new THREE.Vector3(...anchor))
+    const box = sceneBounds(this.preview, frame)
     const sphere = box.getBoundingSphere(new THREE.Sphere())
     const direction = reset || !this.hasFramed ? defaultDirection.clone() : this.camera.position.clone().sub(this.controls.target).normalize()
     const halfAngle = THREE.MathUtils.degToRad(this.camera.fov / 2)

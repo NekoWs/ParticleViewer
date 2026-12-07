@@ -1,18 +1,15 @@
-import { Box3, PerspectiveCamera, Sphere, Vector3, WebGLRenderer } from 'three'
+import { PerspectiveCamera, Sphere, Vector3, WebGLRenderer } from 'three'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
 import type { CameraShot } from '../command/local.ts'
 import type { Frame, Preview } from './model.ts'
 import { SceneRenderer } from './scene-renderer.ts'
+import { sceneBounds } from './scene-bounds.ts'
 
 export const thumbnailSize = { width: 300, height: 168 } as const
 
-export function thumbnailShot(model: Preview): CameraShot {
+export function thumbnailShot(model: Preview, frame: Frame): CameraShot {
   if (model.camera) return model.camera
-  const bounds = new Box3()
-  const vector = new Vector3()
-  for (const position of model.bounds) bounds.expandByPoint(vector.fromArray(position))
-  if (bounds.isEmpty()) bounds.expandByPoint(vector.fromArray(model.anchor))
-  const { center, radius } = bounds.getBoundingSphere(new Sphere())
+  const { center, radius } = sceneBounds(model, frame).getBoundingSphere(new Sphere())
   const camera = new Vector3(.66, .70, 1).normalize().multiplyScalar(Math.max(4.8, radius * 3.8)).add(center)
   return { position: camera.toArray(), target: center.toArray(), fov: 38, smooth: 0 }
 }

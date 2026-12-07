@@ -1,5 +1,4 @@
-# Run from the center of the effect. The camera command is optional.
-execute as @p run pdraw camera look ~7 ~12 ~17 ~ ~7 ~ 40 0
+# Run from the center of the effect.
 
 pdraw particle compose pd3d_armillary at ~ ~7 ~ {; \
   let sec = time.ms / 1000; \

@@ -138,6 +138,7 @@ function write(id: string, value: string) {
 }
 
 function refreshCommand(source: string, reset = false, typing = false) {
+  const example = examples.find(example => example.command === source)
   const parsed = parseCommand(source)
   issue = parsed.issue
   quietIssue = Boolean(typing && issue && (issue.kind === 'incomplete' || isPendingCompletion(source, issue)))
@@ -155,7 +156,7 @@ function refreshCommand(source: string, reset = false, typing = false) {
         player.toggle()
         autoStart = false
       }
-      viewport?.setPreview(model, reset)
+      viewport?.setPreview(model, reset, reset && example && !model.camera ? model.frame(example.poster) : undefined)
       previousTick = -1
     } catch (error) {
       issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', source.length)
@@ -172,7 +173,7 @@ function refreshCommand(source: string, reset = false, typing = false) {
       previousTick = -1
     }
   }
-  selected = examples.find(example => example.command === source)?.id
+  selected = example?.id
   editor.highlight(parsed.spans, quietIssue ? undefined : issue, parsed.formulas)
   refreshReadouts()
   updateFrame()

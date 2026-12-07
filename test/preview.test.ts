@@ -31,6 +31,7 @@ test('the showcase components are localized and independently previewable', () =
       assert.ok(locales.every(locale => ['', '.step1', '.step2'].every(suffix => locale[key + suffix]?.trim())), example.id)
       const copied = copyCommands(example.command)
       const model = preview(copied)
+      assert.equal(model.camera, undefined, example.id)
       assert.ok(example.poster >= 0 && example.poster < model.duration, example.id)
       const frame = model.frame(example.poster)
       const visible = (point: typeof frame.points[number]) => point.color[3] > .025 && point.scale > 0 && !point.look.light_only
@@ -52,21 +53,19 @@ test('armillary rails stay separate and the prism rift keeps its original igniti
   assert.ok(seam.frame(ignition.poster).segments.length)
 })
 
-test('the jet example generates seeded directions and copies all 68 strands', () => {
+test('the composed jet example generates seeded directions for all 68 strands', () => {
   const jets = examples.find(example => example.id === 'supernova-jets')!
   const copied = copyCommands(jets.command)
   const { command } = parseCommand(copied)
-  assert.ok(command?.kind === 'sequence')
-  const definitions = command.commands.map(entry => entry.command)
-    .filter(entry => entry.kind === 'pointset' && entry.op === 'define')
-  assert.equal(definitions.length, 1)
-  const { target } = definitions[0]
-  assert.equal(target.kind, 'formula')
-  assert.equal(target.count, 68)
-  assert.match(copied, /sample pointset nova_axes repeat_each 39/)
-  const frame = preview(copied).frame(jets.poster)
+  assert.ok(command?.kind === 'compose')
+  assert.equal(command.emitters.length, 1)
+  assert.equal(command.emitters[0].strand, 39)
+  const frame = createPreview(command).frame(jets.poster)
   assert.equal(frame.count, 68 * 39)
   assert.equal(frame.segments.length, 68 * 38)
+  assert.deepEqual(preview(copied).frame(jets.poster).segments[0], frame.segments[0])
+  const reseeded = preview(copied.replace(/let seed_id = \d+/, '$& + 1')).frame(jets.poster)
+  assert.notDeepEqual(reseeded.segments[0].to.position, frame.segments[0].to.position)
 })
 
 test('repeat_each expands pointset seeds consecutively before resolving rate all and max all', () => {
@@ -79,13 +78,21 @@ test('repeat_each expands pointset seeds consecutively before resolving rate all
   assert.throws(() => preview(setup + emitter + '8192 burst'), { key: 'issue.particleLimit' })
 })
 
-test('closing the jet example fades its strands before removing them', () => {
-  const jets = examples.find(example => example.id === 'supernova-jets')!
-  const closing = preview(jets.command.replace('with variable closing 0', 'with variable closing 0 update { closing = t >= 2000 ? 1 : 0 }'))
-  assert.equal(closing.frame(39).count, 68 * 39)
+test('closing an emitter fades its strand before removing its particles', () => {
+  const closing = preview(`pdraw particle emitter closing_test sample count 3
+    with variable closing 0 update { closing = t >= 2000 ? 1 : 0 }
+    with state leave_ticks 0
+    let { brightness = 1 - smoothstep(0, 9, leave_ticks) }
+    both { pos.x = i; color.r = brightness; color.g = brightness; color.b = brightness }
+    move { leave_ticks = leave_ticks + closing }
+    kill "leave_ticks >= 10"
+    strand 3 life 60 rate all max all burst instanced`)
+  assert.equal(closing.frame(39).count, 3)
   assert.ok(closing.frame(39).segments.some(segment => segment.from.color[0] > 0))
+  const midFade = closing.frame(44).segments[0].from.color[0]
+  assert.ok(midFade > 0 && midFade < 1)
   const faded = closing.frame(49)
-  assert.equal(faded.count, 68 * 39)
+  assert.equal(faded.count, 3)
   assert.ok(faded.segments.every(segment => segment.from.color.slice(0, 3).every(channel => channel === 0)))
   assert.equal(closing.frame(50).count, 0)
 })

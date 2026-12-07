@@ -4,14 +4,14 @@ export type Example = {
   command: string
 }
 
-type Component = { id: string; poster: number; source: string; setup?: string; camera?: string }
+type Component = { id: string; poster: number; source: string }
 
-export function project(id: string, camera: string, components: Component[]) {
+export function project(id: string, components: Component[]) {
   return {
     id,
     entries: components.map((component): Example => ({
       id: id + '-' + component.id, poster: component.poster,
-      command: [component.camera ?? camera, component.setup, component.source].filter(Boolean).join('\n\n'),
+      command: component.source,
     })),
   }
 }
