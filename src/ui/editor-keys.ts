@@ -1,4 +1,4 @@
-import { acceptCompletion } from '@codemirror/autocomplete'
+import { acceptCompletion, startCompletion } from '@codemirror/autocomplete'
 import { insertTab, indentLess, toggleLineComment } from '@codemirror/commands'
 import { EditorState, Prec } from '@codemirror/state'
 import { keymap, type EditorView } from '@codemirror/view'
@@ -11,7 +11,10 @@ export function editingKeys(formula = false) {
     EditorState.languageData.of(() => [{ commentTokens: { line: '#' } }]),
     Prec.highest(keymap.of([
       { key: 'Tab', run: view => {
-        if (view.state.selection.ranges.every(range => range.empty) && acceptCompletion(view)) return true
+        if (view.state.selection.ranges.every(range => range.empty) && acceptCompletion(view)) {
+          startCompletion(view)
+          return true
+        }
         return insertTab(view)
       }, shift: indentLess, preventDefault: true },
       { key: 'Mod-/', run: view => toggleComment(view, formula), preventDefault: true },
