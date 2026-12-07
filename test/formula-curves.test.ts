@@ -26,6 +26,68 @@ test('formula positions resolve in multi-command input and non-finite samples re
   assert.equal(formulaAt(source, source.indexOf('count')), undefined)
 })
 
+test('compose curves plot every vector component driven by the draw sample position', () => {
+  const source = `/pdraw particle compose wave at ~ ~ ~ {
+    repeat 2 as row {
+      draw curve (vec3(12*sample.u, sin(2*PI*sample.u), 0)) render ribbon samples 81
+    }
+  }`
+  const formula = formulaAt(source, source.indexOf('vec3'))!
+  const model = formulaParameters(formula, 0, 162)
+  assert.deepEqual(model.axes, ['sample.u'])
+  assert.equal(model.parameters.find(parameter => parameter.name === 'sample.count')?.value, 81)
+  const curves = sampleFormula(formula, model.axes[0], 0, 1, {}, 5)
+  assert.deepEqual(curves.series.map(series => series.name), ['value.x', 'value.y', 'value.z'])
+  assert.deepEqual(curves.series[0].values, [0, 3, 6, 9, 12])
+  assert.deepEqual(curves.series[1].values, [0, .25, .5, .75, 1].map(u => Math.sin(2 * Math.PI * u)))
+  assert.deepEqual(curves.series[2].values, [0, 0, 0, 0, 0])
+  assert.equal(curves.failures, 0)
+})
+
+test('structured time tracks the time axis and draw sample coordinates are separate from particle coordinates', () => {
+  const source = `/pdraw particle compose wave at ~ ~ ~ {
+    draw curve (vec3(t + time.ms + 1000*time.s + sample.u, i + sample.index, n + sample.count)) render points samples 5
+  }`
+  const formula = formulaAt(source, source.indexOf('vec3'))!
+  const model = formulaParameters(formula, 500, 81)
+  assert.deepEqual(model.axes, ['t', 'sample.u', 'i', 'sample.index', 'n', 'sample.count'])
+  const defaults = Object.fromEntries(model.parameters.map(parameter => [parameter.name, parameter.value]))
+  const curves = sampleFormula(formula, 'sample.index', 0, 4, { ...defaults, i: 40 }, 3)
+  assert.deepEqual(curves.series.map(series => series.values), [[1500, 1500.5, 1501], [40, 42, 44], [86, 86, 86]])
+  const time = sampleFormula(formula, 't', 0, 1000, { ...defaults, 'sample.u': .5 }, 3)
+  assert.deepEqual(time.series[0].values, [.5, 1500.5, 3000.5])
+})
+
+test('path turns and repeat group members are available as editable parameters', () => {
+  const source = `/pdraw particle compose wave at ~ ~ ~ {
+    path circle radius (2)
+    repeat 2 as ring {
+      draw path from (0) to (1) offset local.y (path /* turns */ .u + ring.index / ring.count)
+        render ribbon samples 5
+    }
+  }`
+  const formula = formulaAt(source, source.indexOf('path /* turns */'))!
+  const model = formulaParameters(formula, 0, 10)
+  assert.deepEqual(model.axes, ['path.u', 'ring.index', 'ring.count'])
+  const fixed = Object.fromEntries(model.parameters.map(parameter => [parameter.name, parameter.value]))
+  const curves = sampleFormula(formula, 'path.u', -.5, .5, { ...fixed, 'ring.index': 1, 'ring.count': 2 }, 3)
+  assert.deepEqual(curves.series[0].values, [0, .5, 1])
+})
+
+test('nested input components preserve their siblings and unrelated vectors', () => {
+  const source = `/pdraw particle emitter wave at ~ ~ ~ {
+    emit burst count 1
+    frame { pos = vec3(sample.uv.u + sample.uv.v, initial.pos.x + seed.pos.x, initial.pos.y); }
+  }`
+  const formula = formulaAt(source, source.indexOf('vec3'))!
+  assert.deepEqual(formulaParameters(formula, 0, 1).axes,
+    ['sample.uv.u', 'sample.uv.v', 'initial.pos.x', 'seed.pos.x', 'initial.pos.y'])
+  const curves = sampleFormula(formula, 'initial.pos.x', 0, 4, {
+    'sample.uv.u': .125, 'sample.uv.v': .25, 'seed.pos.x': 1, 'initial.pos.y': -2,
+  }, 3)
+  assert.deepEqual(curves.series.map(series => series.values), [[.375, .375, .375], [1, 3, 5], [-2, -2, -2]])
+})
+
 test('emitter template bodies highlight the source and keep parameter references in formula edits', () => {
   const source = '/pdraw draw dot\n/pdraw particle template wave param angle "t/100"\n' +
     '  let height "sin({angle})+1"\n  spawn set y "height" dryrun'

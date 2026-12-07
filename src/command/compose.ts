@@ -104,6 +104,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           break
         case 'draw': {
           if (++drawings > MAX_DRAWS) input.fail('issue.range', { label: 'draw', min: 1, max: MAX_DRAWS }, at)
+          const firstFormula = input.formulas.length
           const primitive = choose(['circle', 'curve', 'line', 'path'])
           let shape: Shape
           if (primitive === 'circle') shape = circle(allNames)
@@ -149,6 +150,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
             input.fail('issue.option', { label: 'draw path at requires render points samples 1' }, at)
           }
           const drawPaint = matches('{') ? drawBody(drawnNames) : undefined
+          for (const formula of input.formulas.slice(firstFormula)) formula.sampleCount = samples
           item.children.push({ shape, offsets, samples, ribbon, at, paint: drawPaint })
           break
         }

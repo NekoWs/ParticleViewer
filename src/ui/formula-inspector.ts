@@ -10,6 +10,7 @@ type Edits = { compile(source: string): FormulaDraft; apply(draft: FormulaDraft)
 type Plot = { canvas: HTMLCanvasElement; lines: CurveSeries[]; values: HTMLOutputElement[]; visible: boolean[] }
 const colors = ['#ff869e', '#b6ec83', '#82b7ff', '#ffd187', '#c8a1ff', '#7ce7e1']
 const left = 48, right = 12, top = 9, bottom = 22
+const indexCounts: Readonly<Record<string, string>> = { i: 'n', 'sample.localIndex': 'n', 'sample.index': 'sample.count' }
 
 export function formulaInspector(dialog: HTMLDialogElement) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#' + id)!
@@ -47,10 +48,11 @@ export function formulaInspector(dialog: HTMLDialogElement) {
 
   function range(name: string): [number, number] {
     if (name === 't') return [0, Math.max(50, Math.min(context.duration, 60_000_000))]
-    if (name === 'u' || name === 'progress') return [0, 1]
-    if (name === 'i') return [0, Math.max(1, fixed.n - 1)]
+    const parameter = parameters.find(param => param.name === name)
+    if (parameter?.min === 0 && parameter.max === 1) return [0, 1]
+    if (Object.hasOwn(indexCounts, name)) return [0, Math.max(1, fixed[indexCounts[name]] - 1)]
     if (name === 'age') return [0, Math.max(1, context.duration / 50)]
-    if (name === 'n') return [1, Math.max(2, context.members)]
+    if (name === 'n' || name === 'sample.count') return [1, Math.max(2, fixed[name])]
     const anchor = fixed[name] ?? 0
     return [anchor - 1, anchor + 1]
   }
@@ -78,7 +80,7 @@ export function formulaInspector(dialog: HTMLDialogElement) {
     ]
     const constants = parameters.filter(param => param.name !== axis)
     inputs.replaceChildren(...boundaries, ...constants.map(param => input(axisName(param.name), fixed[param.name], param, value => {
-      if (param.name === 'n' && axis === 'i' && end === Math.max(1, fixed.n - 1)) {
+      if (Object.hasOwn(indexCounts, axis) && param.name === indexCounts[axis] && end === Math.max(1, fixed[param.name] - 1)) {
         end = Math.max(1, value - 1)
         boundaries[1].querySelector('input')!.value = String(end)
       }

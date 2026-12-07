@@ -6,7 +6,7 @@ export type Variables = Record<string, Value>
 export interface Formula { (variables: Variables): Value; offset?: number; usesRandom?: true }
 export type FormulaInspection = {
   from: number; to: number; source: string; label: string
-  evaluate?: Formula; assigned?: string[]; expandedSource?: string
+  evaluate?: Formula; assigned?: string[]; expandedSource?: string; sampleCount?: number
   inBlock?: true
 }
 type NumericOperation = (a: number, b: number) => number | boolean
@@ -88,7 +88,7 @@ const operators: Record<string, [number, NumericOperation?]> = {
 }
 const numberToken = /^(?:\d|\.\d)/
 const identifier = /^[A-Za-z_]\w*$/
-const components: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
+export const formulaComponents: Readonly<Record<string, number>> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
 
 export function formulaNameKind(name: string) {
   if (name === 'rand01' || Object.hasOwn(functions, name)) return 'function'
@@ -250,12 +250,19 @@ export function readAssignmentBlock(input: CommandInput, label: string, targets:
 }
 
 export function formulaInputs(source: string, assigned: readonly string[] = []) {
-  const tokens = formulaTokens(source)
+  const tokens = formulaTokens(source).filter(({ text }) => !text.startsWith('//') && !text.startsWith('/*'))
   const names = new Set<string>()
-  for (const [i, token] of tokens.entries()) {
-    const name = token.text
-    if (identifier.test(name) && tokens[i - 1]?.text !== '.' && tokens[i + 1]?.text !== '(' &&
-      !assigned.includes(name) && formulaNameKind(name) === 'variable') names.add(name)
+  for (let i = 0; i < tokens.length; i++) {
+    const root = tokens[i].text
+    const next = tokens[i + 1]?.text
+    if (!identifier.test(root) || tokens[i - 1]?.text === '.' || next === '(' ||
+      (root === 'else' && next === '->') || Object.hasOwn(constants, root)) continue
+    let name = root
+    while (tokens[i + 1]?.text === '.' && identifier.test(tokens[i + 2]?.text ?? '') && tokens[i + 3]?.text !== '(') {
+      name += '.' + tokens[i + 2].text
+      i += 2
+    }
+    if (!assigned.includes(root) && !assigned.includes(name)) names.add(name)
   }
   return [...names]
 }
@@ -384,7 +391,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       }
       left = vars => {
         const value = base(vars)
-        return Array.isArray(value) ? value[components[member.text]]
+        return Array.isArray(value) ? value[formulaComponents[member.text]]
           : typeof value === 'object' && Object.hasOwn(value, member.text) ? value[member.text] : NaN
       }
     }
