@@ -1,11 +1,12 @@
 import { color, drawingVariables, ease, readLook, type Look, type RGBA } from './appearance.ts'
+import { BlockInput } from './block.ts'
 import { colorFormula, compileFormula, formulaTokens, readFormula, type Formula } from './formula.ts'
 import { decimal, CommandInput, CommandIssue, MAX_DRAW_MEMBERS, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
 import { readExpression, type ExpressionProgram } from './expression.ts'
 import { readMorph, type MorphOptions } from './morph.ts'
 
 export const shapes = ['dot', 'field', 'line', 'beam', 'helix', 'circle', 'disc', 'triangle', 'hexagram',
-  'rect', 'sphere', 'cuboid', 'text', 'sin', 'expr', 'pointset'] as const
+  'rect', 'sphere', 'cuboid', 'text', 'sin', 'expr', 'pointset', 'curve', 'path'] as const
 type Shape = typeof shapes[number]
 type Plane = 'xy' | 'xz' | 'yz'
 type Entrance = { mode: 'fade' | 'grow' | 'fade_grow'; ticks: number; ease: string }
@@ -42,7 +43,9 @@ export interface DrawCommand {
   dryrun: boolean
 }
 
-const planeFigures = new Set<Shape>(['circle', 'disc', 'triangle', 'hexagram', 'rect', 'sin'])
+const planeFigures = new Set<Shape>(['circle', 'disc', 'triangle', 'hexagram', 'rect', 'sin', 'path'])
+const curveVariables = new Set([...drawingVariables, 'sample'])
+const curveTerminators = new Set(['look', 'life', 'stagger', 'enter', 'also', 'then', 'dryrun'])
 const MAX_ACTION_TICK = Math.floor(MAX_TICK / 50)
 const geometry: Partial<Record<Shape, [string, number, ('count' | 'signed')?][]>> = {
   field: [['count', 1, 'count']], line: [['count', 24, 'count']],
@@ -56,10 +59,12 @@ const geometry: Partial<Record<Shape, [string, number, ('count' | 'signed')?][]>
   cuboid: [['width', 2], ['height', 2], ['depth', 2], ['density', 5, 'count']],
   sin: [['width', 3], ['height', .75], ['cycles', 1, 'signed'], ['count', 48, 'count']],
   expr: [['count', 48, 'count']],
+  curve: [['count', 48, 'count']],
+  path: [['radius', 1.5], ['from', 0, 'signed'], ['to', 1, 'signed'], ['count', 48, 'count']],
 }
 
 export function parseDraw(input: CommandInput, quick: boolean, warnings: Set<string>): DrawCommand {
-  const shape = input.choice(shapes)
+  const shape = readShape(input)
   const name = input.take('as') ? input.name() : undefined
   const explicitPivot = input.take('group_pivot') ? input.position() : undefined
   const figures = readFigures(input, quick, warnings, shape)
@@ -68,13 +73,27 @@ export function parseDraw(input: CommandInput, quick: boolean, warnings: Set<str
   return { kind: 'draw', figures, pivot, actions, name, dryrun: input.finish() }
 }
 
-export function readFigures(input: CommandInput, quick: boolean, warnings: Set<string>, shape = input.choice(shapes)) {
+export function readFigures(input: CommandInput, quick: boolean, warnings: Set<string>, shape = readShape(input)) {
   const figures = [readFigure(input, shape, quick, warnings)]
-  while (input.take('also')) figures.push(readFigure(input, input.choice(shapes), quick, warnings))
+  while (input.take('also')) figures.push(readFigure(input, readShape(input), quick, warnings))
   return figures
 }
 
-function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings: Set<string>): Figure {
+function readShape(input: CommandInput) {
+  const previous = input.hintContext
+  input.hintContext = 'draw'
+  try {
+    return input.choice(shapes)
+  } finally {
+    input.hintContext = previous
+  }
+}
+
+export function readComposeFigure(input: CommandInput, shape: Shape, warnings: Set<string>): Figure {
+  return readFigure(input, shape, true, warnings, true)
+}
+
+function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings: Set<string>, local = false): Figure {
   const offset = input.last
   const segment = shape === 'line' || shape === 'beam'
   const required = (key: string) => {
@@ -83,15 +102,21 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     return true
   }
   const pointset = shape === 'pointset' ? input.name('pointset') : undefined
-  const hasStart = required(segment ? 'from' : 'at')
-  const atAnchor = hasStart && shape === 'field' && input.take('anchor')
-  const position = hasStart && !atAnchor ? input.position() : undefined
-  const end: Vec3 = segment && required('to') ? input.position() : [-1.5, 1, 4]
+  const placed = (key: string) => {
+    if (!local || !segment) return required(key)
+    input.expect(key)
+    return true
+  }
+  const coordinates = () => local ? input.vector('arg.position') : input.position()
+  const hasStart = placed(segment ? 'from' : 'at')
+  const atAnchor = hasStart && !local && shape === 'field' && input.take('anchor')
+  const position = hasStart && !atAnchor ? coordinates() : undefined
+  const end: Vec3 = segment && placed('to') ? coordinates() : [-1.5, 1, 4]
   const data: Record<string, number> = {}
   const cubeSize = shape === 'cuboid' && input.take('size') ? input.number('size', Number.MIN_VALUE) : undefined
   for (const [key, fallback, type] of geometry[shape] ?? []) {
     if (cubeSize !== undefined && ['width', 'height', 'depth'].includes(key)) data[key] = cubeSize
-    else if (!required(key)) data[key] = fallback
+    else if (local && key === 'count' || !required(key)) data[key] = fallback
     else if (type === 'count') data[key] = input.integer(key, key === 'density' ? 2 : 1, key === 'count' ? MAX_DRAW_MEMBERS : MAX_PARTICLES)
     else data[key] = input.number(key, type === 'signed' ? -Infinity : 0)
   }
@@ -105,32 +130,47 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     else if (!input.take('text') && input.peek()) input.want('text')
     text = input.value('arg.text')
     data.height = input.take('size') ? input.number('size', Number.MIN_VALUE) : 2
-    data.count = input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : 1024
-    facing = input.take('facing') ? input.choice(['source', 'north', 'south', 'east', 'west']) : quick ? 'source' : 'south'
+    data.count = !local && input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : 1024
+    const directions = ['north', 'south', 'east', 'west']
+    facing = input.take('facing') ? input.choice(local ? directions : ['source', ...directions]) : quick && !local ? 'source' : 'south'
     warnings.add('warning.textFont')
   }
-  const formula = shape === 'expr' ? readFormula(input, 'arg.formula', drawingVariables) : undefined
+  let formula: Formula | undefined
+  if (shape === 'expr') formula = readFormula(input, 'arg.formula', drawingVariables)
+  else if (shape === 'curve') {
+    const parentContext = input.hintContext
+    input.hintContext = 'draw'
+    try {
+      formula = input.source[input.skip()] === '"' ? readFormula(input, 'arg.formula', curveVariables) :
+        new BlockInput(input).drawFormula(curveVariables, curveTerminators)
+    } finally {
+      input.hintContext = parentContext
+    }
+    const inspection = input.formulas.at(-1)!
+    inspection.sampleCount = data.count
+    inspection.curveContext = { bindings: [], members: data.count }
+  }
   const plane = planeFigures.has(shape) && input.take('axis') ? input.choice(['xy', 'xz', 'yz']) : shape === 'sin' ? 'xy' : 'xz'
-  const thickness = shape === 'beam' ? input.take('thickness') ? input.number('thickness', Number.MIN_VALUE) : .1 : undefined
-  const taper = ['line', 'beam', 'helix'].includes(shape) && input.take('taper') ? input.flag() : shape === 'beam'
+  const thickness = shape === 'beam' ? !local && input.take('thickness') ? input.number('thickness', Number.MIN_VALUE) : .1 : undefined
+  const taper = !local && ['line', 'beam', 'helix'].includes(shape) && input.take('taper') ? input.flag() : shape === 'beam'
   const edges = shape === 'cuboid' && input.take('edges')
   if (edges && Math.min(data.width, data.height, data.depth) <= 0) input.fail('issue.geometry', { token: shape })
-  const edgeGap = edges && input.take('edge_gap') ? input.integer('edge_gap') : 0
+  const edgeGap = !local && edges && input.take('edge_gap') ? input.integer('edge_gap') : 0
   const hollow = !edges && ['rect', 'cuboid'].includes(shape) && input.take('hollow') ? input.flag() : false
-  const velocity = shape === 'field' && input.take('velocity') ? input.vector('velocity') : undefined
-  const force = shape === 'field' && input.take('force') ? input.vector('force') : undefined
+  const velocity = !local && shape === 'field' && input.take('velocity') ? input.vector('velocity') : undefined
+  const force = !local && shape === 'field' && input.take('force') ? input.vector('force') : undefined
   const forceTicks = force && input.take('force_ticks') ? input.integer('force_ticks', -1) : -1
-  const look = input.take('look') ? readLook(input, warnings, shape === 'beam' ? 'beam' : 'draw') : {}
-  if (quick) look.glow ??= true
-  const life = input.take('life') ? input.integer('life', -1) : quick ? 100 : -1
-  const stagger = input.take('stagger') ? input.integer('stagger', 0, MAX_TICK - 1) : 0
+  const look = !local && input.take('look') ? readLook(input, warnings, shape === 'beam' ? 'beam' : 'draw') : {}
+  if (quick && !local) look.glow ??= true
+  const life = !local && input.take('life') ? input.integer('life', -1) : quick ? 100 : -1
+  const stagger = !local && input.take('stagger') ? input.integer('stagger', 0, MAX_TICK - 1) : 0
   if (stagger && ['field', 'dot'].includes(shape)) input.fail('issue.option', { label: 'stagger' })
   let entrance: Entrance | undefined
-  if (input.take('enter')) {
+  if (!local && input.take('enter')) {
     entrance = { mode: input.choice(['fade', 'grow', 'fade_grow']), ticks: input.integer('arg.ticks', 1), ease: ease(input, 'ease_out_quad', false) }
   }
   const height = planeFigures.has(shape) && plane !== 'xz' || ['sphere', 'cuboid', 'helix', 'text'].includes(shape) ? 1.6 : .3
-  const origin = position ?? (segment ? [1.5, 1, 4] : [0, height, 4])
+  const origin = position ?? (local ? [0, 0, 0] : segment ? [1.5, 1, 4] : [0, height, 4])
   return { shape, origin, end, data, look, life, offset, plane, stagger, entrance, formula, text, facing, pointset,
     hollow, edges, edgeGap, taper, thickness, velocity, force, forceTicks, atAnchor }
 }

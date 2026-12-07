@@ -27,6 +27,14 @@
     "en": "Draw a curve from a position formula that returns a 3D vector. Use sample.u to move from the start to the end.",
     "zh-CN": "用返回三维向量的公式绘制曲线。sample.u 从 0 到 1，沿曲线从起点走到终点。"
   },
+  "draw.keyword.curve": {
+    "en": "After count, enter a position formula such as vec3(sample.u,0,0). sample.u runs from 0 to 1 along the curve.",
+    "zh-CN": "在 count 之后写位置公式，例如 vec3(sample.u,0,0)。sample.u 沿曲线从 0 变化到 1。"
+  },
+  "draw.keyword.path": {
+    "en": "Draw a circular arc. Set its radius, start and end in turns, and sample count.",
+    "zh-CN": "绘制一段圆弧。指定半径、以圈数表示的起止位置，以及采样点数。"
+  },
   "compose.keyword.path": {
     "en": "Declare a circular guide with path circle, or use that guide in draw path and along path.",
     "zh-CN": "用 path circle 声明圆形导轨，供 draw path 绘制或 along path 排布。"

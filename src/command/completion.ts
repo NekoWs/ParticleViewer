@@ -72,7 +72,7 @@ function formulaMemberNames(namespace: string, names: readonly string[], context
     case 'time': return ['ms', 's']
     case 'path': return ['u']
     case 'sample':
-      if (context?.hintContext === 'compose') return indexedMembers
+      if (context?.hintContext === 'compose' || context?.hintContext === 'draw') return indexedMembers
       return context?.hintContext === 'phased' ? [...indexedMembers, ...sampleMembers] : sampleMembers
     case 'pos': case 'color': case 'velocity': case 'acceleration':
     case 'initial.pos': case 'seed.pos': case 'world.pos': case 'field.acceleration': case 'sample.normal':
@@ -98,7 +98,8 @@ export function commandCompletion(source: string, caret: number, textures: Reado
   const assignmentOptions = new Map<string, Candidate>()
   let assignmentFrom = cursor
   let assignmentTo = cursor
-  if (text.slice(0, cursor).includes('{')) parseSingle(text.slice(0, cursor), (values, kind, _, from, hintContext) => {
+  const before = text.slice(0, cursor)
+  if (before.includes('{') || /\bcurve\b/.test(before)) parseSingle(before, (values, kind, _, from, hintContext) => {
     if (from === undefined) return
     assignmentFrom = from
     assignmentTo = cursor + (kind === 'formula' ? /^\w*/ : /^[\w.]*/).exec(text.slice(cursor))![0].length

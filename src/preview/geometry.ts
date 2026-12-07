@@ -1,6 +1,6 @@
 import type { Figure } from '../command/draw.ts'
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
-import { evaluateFormula } from '../command/formula.ts'
+import { evaluateFormula, type Variables } from '../command/formula.ts'
 import { mix } from '../command/appearance.ts'
 import type { PointResolver } from '../command/morph.ts'
 
@@ -121,6 +121,13 @@ export function sampleFigure(f: Figure, pivot: Vec3, resolve: PointResolver | un
       }
       break
     case 'circle': ring(p.radius, p.count); break
+    case 'path':
+      for (let i = 0; i < p.count; i++) {
+        const u = progress(i, p.count)
+        const angle = tau * mix(p.from, p.to, u)
+        place(plane(p.radius * Math.cos(angle), p.radius * Math.sin(angle)), u)
+      }
+      break
     case 'disc':
       for (let i = 0; i <= p.layers; i++) {
         const u = i / p.layers
@@ -200,10 +207,15 @@ export function sampleFigure(f: Figure, pivot: Vec3, resolve: PointResolver | un
     }
     case 'sin':
     case 'expr':
+    case 'curve':
       for (let i = 0; i < p.count; i++) {
         const u = progress(i, p.count)
-        const pos = f.formula ? evaluateFormula(f.formula, { i, n: p.count, u }, 'vector')
-          : plane((u - .5) * p.width, Math.sin(u * tau * p.cycles) * p.height)
+        let pos: Vec3
+        if (f.formula) {
+          const vars: Variables = { i, n: p.count, u }
+          if (f.shape === 'curve') vars.sample = { index: i, count: p.count, u }
+          pos = evaluateFormula(f.formula, vars, 'vector')
+        } else pos = plane((u - .5) * p.width, Math.sin(u * tau * p.cycles) * p.height)
         place(pos, u)
       }
       break

@@ -4,7 +4,7 @@ import { evaluateFormula, type Formula, type Variables } from '../command/formul
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
 import type { PointCloud, PointResolver } from '../command/morph.ts'
-import { add, multiply, progress, subtract, textPoints } from './geometry.ts'
+import { add, multiply, progress, sampleFigure, subtract, textPoints } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
 import type { ForceQuery } from './fields.ts'
 import type { Phase } from '../command/emitter-block.ts'
@@ -366,6 +366,19 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
 }
 
 function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: number; get(i: number): Seed } {
+  if (sample.kind === 'figure') {
+    const { figure, count, samples } = sample
+    const geometry = figure.shape === 'beam' ? { ...figure, shape: 'line' as const, data: { count: samples } }
+      : 'count' in figure.data ? { ...figure, data: { ...figure.data, count: samples } } : figure
+    const points = sampleFigure(geometry, zero, resolve, MAX_PARTICLES)
+    return {
+      count,
+      get(i) {
+        const index = Math.round(progress(i % samples, samples) * (points.length - 1))
+        return { i, n: count, u: progress(i, count), pos: points[index].pos }
+      },
+    }
+  }
   let count = sample.count
   const text = sample.kind === 'text' ? textPoints(sample.text, sample.height, count) : undefined
   if (text) count = text.length

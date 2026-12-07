@@ -1,4 +1,5 @@
 import { readLook, type Look } from './appearance.ts'
+import type { Figure } from './draw.ts'
 import { readAssignmentBlock, readFormula, type Formula, type FormulaInspection } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
@@ -11,6 +12,7 @@ export type Sample =
   | { kind: 'text'; count: number; text: string; height: number }
   | { kind: 'curve'; count: number; formula: Formula; duration: number; live: boolean; gap?: number }
   | { kind: 'asset'; target: PointTarget; count: number; repeatEach?: number }
+  | { kind: 'figure'; figure: Figure; count: number; samples: number }
 
 export interface EmitterCommand {
   kind: 'emitter'; name: string; origin: Vec3; sample: Sample; look: Look; dryrun: boolean

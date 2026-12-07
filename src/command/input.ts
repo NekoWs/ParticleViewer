@@ -3,7 +3,7 @@ import type { FormulaInspection } from './formula.ts'
 export type MessageArgs = Record<string, string | number>
 export type IssueKind = 'error' | 'incomplete' | 'unsupported'
 export type SyntaxKind = 'keyword' | 'value' | 'color' | 'number' | 'string' | 'function' | 'variable' | 'operator' | 'error'
-export type HintContext = 'compose' | 'phased'
+export type HintContext = 'compose' | 'phased' | 'draw'
 export interface Span { from: number; to: number; kind: SyntaxKind; hintContext?: HintContext }
 export type Vec3 = [number, number, number]
 export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formula'

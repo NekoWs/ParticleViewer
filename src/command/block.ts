@@ -1,5 +1,5 @@
 import { readLook, type Look } from './appearance.ts'
-import { readInlineFormula, type Formula } from './formula.ts'
+import { formulaTokens, readInlineFormula, type Formula } from './formula.ts'
 import { CommandInput, CommandIssue } from './input.ts'
 
 const separators = /[;\r\n]/
@@ -139,6 +139,33 @@ export class BlockInput {
     const formula = readInlineFormula(this.input, from, to, 'arg.formula', names)
     this.symbol(')')
     return formula
+  }
+
+  drawFormula(names: ReadonlySet<string>, terminators: ReadonlySet<string>): Formula {
+    const start = this.input.skip()
+    let end = this.limit(start)
+    const tokens = formulaTokens(this.source.slice(start, end))
+      .filter(token => !token.text.startsWith('//') && !token.text.startsWith('/*'))
+    let depth = 0
+    let closing = -1
+    for (const [i, token] of tokens.entries()) {
+      const previous = tokens[i - 1]
+      if (!depth && previous && /[\w"\])]$/.test(previous.text) &&
+        (previous.text === ')' || /\s/.test(this.source[start + token.from - 1]))) {
+        const atEnd = start + token.to === end && end === this.source.length
+        if (terminators.has(token.text) || atEnd && [...terminators].some(word => word.startsWith(token.text))) {
+          end = start + token.from
+          break
+        }
+      }
+      if (token.text === '(' || token.text === '[' || token.text === '{') depth++
+      if (token.text === ')' || token.text === ']' || token.text === '}') {
+        if (--depth === 0 && closing < 0) closing = token.to
+      }
+    }
+    if (this.source[start] === '(' && (closing < 0 || !this.source.slice(start + closing, end).trim())) return this.parens(names)
+    this.input.cursor = end
+    return readInlineFormula(this.input, start, end, 'arg.formula', names)
   }
 
   /** A single static look option through the normal look parser, retaining its source span. */

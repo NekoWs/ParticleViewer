@@ -1,5 +1,6 @@
 import type { Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
+import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
 import { evaluateFormula, type Formula, type FormulaInspection, type Variables } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_PARTICLES, type Vec3 } from './input.ts'
@@ -11,7 +12,7 @@ type ColorField = 'color' | 'alpha' | 'scale'
 type Binding = { name: string; formula: Formula }
 type Circle = { kind: 'circle'; plane: Plane; radius: Formula }
 type Shape = Circle | { kind: 'curve'; position: Formula } | { kind: 'radial'; start: Formula; end: Formula }
-  | { kind: 'path'; guide: Circle; start: Formula; end?: Formula }
+  | { kind: 'path'; guide: Circle; start: Formula; end?: Formula } | { kind: 'figure'; figure: Figure }
 type Copy = { count: number; name: string; guide?: Circle; phase?: Formula }
 type Rotation = { axis: Axis; angle: Formula }
 type Paint = { look: Look; lets: Binding[]; fields: Partial<Record<ColorField, Formula>> }
@@ -25,6 +26,7 @@ const MAX_DRAWS = 32
 const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'world', 'field']
 const scopeWords = ['let', 'repeat', 'transform', 'path', 'along', 'draw', 'look']
+const curveTerminators = new Set(['offset', 'render'])
 const lookWords = ['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow'] as const
 const numericNames = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i
 const safeIdentifier = /^(?!__proto__$|constructor$|prototype$)[A-Za-z_]\w*$/
@@ -113,10 +115,13 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
         case 'draw': {
           if (++drawings > MAX_DRAWS) input.fail('issue.range', { label: 'draw', min: 1, max: MAX_DRAWS }, at)
           const firstFormula = input.formulas.length
-          const primitive = choose(['circle', 'curve', 'line', 'path'])
+          const primitive = choose(shapes)
+          if (primitive === 'line') input.suggest(['radial', 'from'])
           let shape: Shape
           if (primitive === 'circle') shape = circle(allNames)
-          else if (primitive === 'curve') shape = { kind: 'curve', position: parens(allNames) }
+          else if (primitive === 'curve' || primitive === 'expr') {
+            shape = { kind: 'curve', position: tokens.drawFormula(allNames, curveTerminators) }
+          }
           else if (primitive === 'path') {
             const circle = guide ?? input.fail('issue.expected', { label: 'path circle' }, at)
             const kind = choose(['at', 'from'])
@@ -127,16 +132,17 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
               end = parens(allNames)
             }
             shape = { kind: 'path', guide: circle, start, end }
-          } else {
+          } else if (primitive === 'line' && matches('radial')) {
             take('radial')
             if (!attached) input.fail('issue.expected', { label: 'along path' }, at)
             take('from')
             const start = scalar(allNames)
             take('to')
             shape = { kind: 'radial', start, end: scalar(allNames) }
-          }
+          } else shape = { kind: 'figure', figure: readComposeFigure(input, primitive, warnings) }
           const drawnNames = shape.kind === 'path' ? new Set([...allNames, 'path']) : allNames
           const offsets: Draw['offsets'] = []
+          input.suggest(['offset'])
           while (matches('offset')) {
             take('offset')
             const field = choose(['local.x', 'local.y', 'local.z', 'local.radial', 'local.normal', 'local.tangent'])
@@ -145,6 +151,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
               input.fail('issue.expected', { label: 'circle or along path' })
             }
             offsets.push([axis, parens(drawnNames)])
+            input.suggest(['offset'])
           }
           take('render')
           const ribbon = choose(['ribbon', 'points']) === 'ribbon'
@@ -332,7 +339,7 @@ function attachCurveContexts(root: Scope, inspections: FormulaInspection[], life
     const { shape } = draw
     if (shape.kind === 'circle') attach(shape.radius, context)
     else if (shape.kind === 'curve') attach(shape.position, context)
-    else {
+    else if (shape.kind !== 'figure') {
       attach(shape.start, context)
       attach(shape.end, context)
     }
@@ -423,6 +430,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       p = scaled(frame.radial, radius)
     } else if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shape.radius, values, 'scalar'))
     else if (shape.kind === 'curve') p = [...evaluateFormula(shape.position, values, 'vector')]
+    else if (shape.kind === 'figure') p = [...(vars.seed as { pos: Vec3 }).pos]
     else {
       const start = evaluateFormula(shape.start, values, 'scalar')
       const end = evaluateFormula(shape.end, values, 'scalar')
@@ -467,11 +475,14 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     ...[...paintFields.values()].map(x => x.formula),
     ...draw.offsets.map(x => x[1]),
     ...(draw.shape.kind === 'circle' ? [draw.shape.radius] : draw.shape.kind === 'curve'
-      ? [draw.shape.position] : [draw.shape.start, draw.shape.end]),
+      ? [draw.shape.position] : draw.shape.kind === 'figure' ? [] : [draw.shape.start, draw.shape.end]),
   ]
   if (sourceFormulas.some(formula => formula?.usesRandom)) compute.usesRandom = true
+  const sample = draw.shape.kind === 'figure'
+    ? { kind: 'figure' as const, count, samples: draw.samples, figure: draw.shape.figure }
+    : { kind: 'count' as const, count }
   return { ...base, origin, look: inheritedLook, dryrun, action: 'burst', mode: 'instanced', life,
-    sample: { kind: 'count', count }, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
+    sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
     lets: new Map([[resultKey, compute]]), birth: motion, motion }
 }
 

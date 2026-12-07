@@ -181,7 +181,8 @@ export function readInlineFormula(input: CommandInput, start: number, end: numbe
   if (end === input.source.length) {
     const fragment = /[A-Za-z_]\w*(?:\.\w*)*$/.exec(value)
     const members = [
-      ...(names.has('time') ? ['time.ms', 'time.s', 'sample.index', 'sample.u', 'sample.count'] : []),
+      ...(names.has('time') ? ['time.ms', 'time.s'] : []),
+      ...(names.has('time') || input.hintContext === 'draw' ? ['sample.index', 'sample.u', 'sample.count'] : []),
       ...(names.has('path') ? ['path.u'] : []),
     ]
     input.suggest([...Object.keys(functions), ...(names.has('rand01') ? ['rand01'] : []), ...members, ...Object.keys(constants), ...names],
