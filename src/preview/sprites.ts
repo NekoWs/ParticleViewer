@@ -24,7 +24,7 @@ const vertex = `
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
   }
   void main() {
-    vec3 delta = rotateVertex(vec3(position.xy * dimensions, position.z * dimensions.x), rotation);
+    vec3 delta = rotateVertex(vec3(position.xy * dimensions, position.z * dimensions.y), rotation);
     vec4 view = modelViewMatrix * vec4(center, 1.0);
     if (effects.x > 0.5) view.xyz += delta;
     else view = modelViewMatrix * vec4(center + delta, 1.0);
@@ -119,7 +119,9 @@ const oitFragment = `
 `
 
 const plane = new THREE.PlaneGeometry(1, 1)
-const cube = new THREE.BoxGeometry(1, 1, 1)
+// ParticleDrawing normalizes model vertices to the bounding sphere before applying half dimensions.
+const cubeEdge = 1 / Math.sqrt(3)
+const cube = new THREE.BoxGeometry(cubeEdge, cubeEdge, cubeEdge)
 const octahedron = new THREE.OctahedronGeometry(.5)
 
 type ParticleSample = { point: Point; texture: TextureSample; depth: number }
