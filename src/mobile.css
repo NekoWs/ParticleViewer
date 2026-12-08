@@ -238,7 +238,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
     max-width: calc(100% - max(8px, var(--safe-left)) - max(8px, var(--safe-right)));
     overscroll-behavior: contain;
   }
-  :root[data-keyboard] dialog.panel[open]:not(.phone-sheet) {
+  :root[data-keyboard] dialog.panel:not(.phone-sheet) {
     top: calc(var(--visual-offset, 0px) + max(8px, var(--safe-top)));
     bottom: auto; margin-block: 0;
   }

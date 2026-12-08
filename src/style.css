@@ -113,6 +113,9 @@ dialog.panel {
   pointer-events: none;
   transition: opacity var(--transition), translate var(--transition);
 }
+/* The dialog keeps its layout while display transitions to none after [open] is removed. */
+:is(.color-dialog, .export-dialog, .formula-dialog) { flex-direction: column; }
+:is(.color-dialog, .export-dialog, .formula-dialog)[open] { display: flex; }
 dialog.panel[open]:not([data-closing]) { opacity: 1; translate: none; pointer-events: auto; }
 dialog.panel::backdrop { opacity: 0; transition: opacity var(--transition); }
 dialog.panel[open]:not([data-closing])::backdrop { opacity: 1; }
@@ -130,6 +133,8 @@ dialog.panel[open]:not([data-closing])::backdrop { opacity: 1; }
   dialog.panel[open]:not([data-closing]) { opacity: 0; translate: 0 8px; }
   dialog.panel[open]:not([data-closing])::backdrop { opacity: 0; }
 }
+dialog.panel[data-close-immediately],
+dialog.panel[data-close-immediately]::backdrop { transition: none; }
 .language-options { top: calc(100% + 6px); right: 0; min-width: 146px; padding: 4px; }
 .language-option { width: 100%; min-height: 35px; padding: 0 9px; gap: 10px; justify-content: space-between; cursor: pointer; border: 1px solid transparent; border-radius: 5px; background: transparent; font-size: .82rem; white-space: nowrap; }
 .language-option:hover, .language-option:focus-visible { background: #2a2e39; border-color: #393d4a; outline-offset: -2px; }
@@ -387,7 +392,6 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .formula-fragment:hover { text-decoration: underline dotted #8396b180; }
 
 .color-dialog { width: min(430px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; color: var(--text); }
-.color-dialog[open] { display: flex; flex-direction: column; }
 .color-dialog::backdrop { background: #07080bbc; }
 .color-dialog .panel-heading { flex: none; }
 .color-body { min-height: 0; overflow: auto; display: grid; gap: 12px; padding: 14px; }
@@ -444,7 +448,6 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .export-range label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
 .export-range :is(input, select) { width: 100%; min-width: 0; min-height: 35px; padding: 5px 8px; border: 1px solid var(--edge-light); border-radius: 6px; background: #13151d; color: var(--text); font: inherit; font-family: var(--mono); }
 .export-range select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.export-dialog[open] { display: flex; flex-direction: column; }
 .export-dialog:has(.export-advanced[open]) { width: min(560px, calc(100vw - 24px)); }
 .export-dialog .panel-heading { flex: none; }
 .export-body { min-height: 0; overflow: auto; }
@@ -463,7 +466,6 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .export-actions button:disabled { opacity: .5; cursor: default; }
 
 .formula-dialog { color: var(--text); width: min(760px, calc(100vw - 24px)); max-height: min(880px, calc(100dvh - 28px)); padding: 0; overflow: visible; }
-.formula-dialog[open] { display: flex; flex-direction: column; }
 .formula-dialog::backdrop { background: #07080bbc; }
 .formula-dialog .panel-heading { flex: none; }
 .formula-body { min-height: 0; overflow: auto; padding: 14px; display: grid; gap: 12px; }

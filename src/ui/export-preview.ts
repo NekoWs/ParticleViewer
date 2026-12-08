@@ -194,6 +194,7 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
       try {
         await requireAssets(signal)
         const canvas = await renderFilmstrip(current.preview, current.viewport.captureView(), plan, renderingProgress(signal))
+        signal.throwIfAborted()
         const rows = Math.ceil(plan.times.length / plan.columns)
         const scale = Math.min(1, 240 * plan.columns / canvas.width, 200 * rows / canvas.height)
         canvas.style.width = `${Math.round(canvas.width * scale)}px`
@@ -282,14 +283,18 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
       show(t('export.downloaded'))
     } catch (error) {
-      show(signal.aborted ? t('export.cancelled') : errorText(error))
+      if (dialog.open && dialog.dataset.closing === undefined) {
+        show(signal.aborted ? t('export.cancelled') : errorText(error))
+      }
     } finally {
       disposeView?.()
       active = undefined
-      const restoreFocus = dialog.open && document.activeElement === cancel
-      busy(false)
-      if (restoreFocus) (format === 'mp4' ? mp4 : png).focus()
-      if (filmstripPreview.hidden && dialog.dataset.closing === undefined) refreshFilmstripPreview()
+      if (dialog.open && dialog.dataset.closing === undefined) {
+        const restoreFocus = document.activeElement === cancel
+        busy(false)
+        if (restoreFocus) (format === 'mp4' ? mp4 : png).focus()
+        if (filmstripPreview.hidden) refreshFilmstripPreview()
+      }
     }
   }
 
@@ -298,6 +303,7 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     if (active || !current) return
     start.value = '0'
     start.max = end.max = end.value = String(current.preview.duration / TICKS_PER_SECOND)
+    busy(false)
     show()
     if (!opened) {
       resolution.value = current.viewport.aspect < 1 ? '720x1280' : '1280x720'
@@ -327,11 +333,13 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   get('export-close').addEventListener('click', close)
   dialog.addEventListener('click', event => { if (event.target === dialog) close() })
   dialog.addEventListener('cancel', event => { event.preventDefault(); close() })
-  dialog.addEventListener('close', () => {
+  dialog.addEventListener('close', async () => {
     if (dialog.open) return
     stopFilmstripPreview()
+    active?.abort()
+    await Promise.allSettled(dialog.getAnimations().map(animation => animation.finished))
+    if (dialog.open) return
     filmstripPreview.replaceChildren()
     filmstripPreview.hidden = true
-    active?.abort()
   })
 }

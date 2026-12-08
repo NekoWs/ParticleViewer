@@ -22,10 +22,10 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
     const text = iframe ? previewIframe(url, t('viewport.title')) : url
     try {
       await navigator.clipboard.writeText(text)
-      if (attempt !== copyAttempt) return
+      if (attempt !== copyAttempt || !dialog.open || dialog.dataset.closing !== undefined) return
       status.textContent = t(iframe ? 'share.iframeCopied' : 'share.linkCopied')
     } catch {
-      if (attempt !== copyAttempt) return
+      if (attempt !== copyAttempt || !dialog.open || dialog.dataset.closing !== undefined) return
       status.textContent = t('share.manual')
       value.value = text
       value.hidden = false
@@ -40,6 +40,5 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
   get('share-link').addEventListener('click', () => void copy(false))
   get('share-iframe').addEventListener('click', () => void copy(true))
   timeline.addEventListener('change', clear)
-  dialog.addEventListener('close', clear)
   dialog.addEventListener('click', event => { if (event.target === dialog) void closeDialog(dialog) })
 }

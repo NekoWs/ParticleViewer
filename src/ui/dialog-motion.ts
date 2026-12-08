@@ -4,10 +4,12 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
 export function openDialog(dialog: HTMLDialogElement) {
   closing.get(dialog)?.finish(false)
+  delete dialog.dataset.closeImmediately
   if (!dialog.open) dialog.showModal()
 }
 
 export function closeDialog(dialog: HTMLDialogElement, immediate = false): Promise<void> {
+  if (immediate) dialog.dataset.closeImmediately = ''
   const pending = closing.get(dialog)
   if (pending) {
     if (immediate) pending.finish(true)

@@ -96,7 +96,7 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
       cancelAnimationFrame(frame)
       frame = 0
       restore()
-      if (sheet.open) return closeDialog(sheet, immediate)
+      if (sheet.open || immediate) return closeDialog(sheet, immediate)
     }
   }
 
@@ -212,7 +212,7 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
 
   function adapt() {
     if (open) show(false, true)
-    else if (sheet.open) void closeDialog(sheet, true)
+    else void closeDialog(sheet, true)
     if (compact.matches) {
       trigger.setAttribute('aria-haspopup', 'dialog')
       trigger.setAttribute('aria-controls', sheet.id)
