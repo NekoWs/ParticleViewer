@@ -18,7 +18,9 @@ Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing co
 
 ### Browser downloads
 
-Open **Download playback** in the preview toolbar. The start and end times default to the full timeline. Both formats use the current camera and grid setting. The filmstrip contains eight evenly spaced frames, and MP4 exports run at 30 fps for up to 60 seconds per clip. Browser MP4 export requires a secure context such as HTTPS or localhost and a browser that supports H.264 encoding through WebCodecs.
+Open **Download playback** in the preview toolbar. The start and end times default to the full timeline. Both formats use the current camera and grid setting. The filmstrip defaults to eight evenly spaced frames in one row. Open **Advanced filmstrip settings** to choose a frame count, a fixed interval, or a comma-separated list of timeline timestamps, and set the column count. The preview updates as you change the range or sampling settings. A filmstrip can contain up to 30 frames.
+
+MP4 exports run at 30 fps for up to 60 seconds per clip. Browser MP4 export requires a secure context such as HTTPS or localhost and a browser that supports H.264 encoding through WebCodecs.
 
 For MP4, choose a landscape or portrait resolution from 480p through 1440p. Enter a target bitrate from 0.5 to 50 Mbps, or leave it blank to use the automatic target shown for that resolution. The encoder varies the bitrate with scene complexity.
 
@@ -120,10 +122,14 @@ The CLI uses the same scene renderer as the browser workspace. Install a Chromiu
 ```sh
 npm run --silent render -- --command "/pdraw draw circle radius 3 count 96" --output scene.png
 npm run --silent render -- --command-file demo.mcfunction --output scene.mp4 --filmstrip strip.png --seconds 4 --samples 8
+npm run --silent render -- --command-file demo.mcfunction --filmstrip interval.png --seconds 3 --interval 0.5 --columns 4
+npm run --silent render -- --command-file demo.mcfunction --filmstrip selected.png --times 0,1.25,2.5 --columns 2
 npm run --silent render -- --help
 ```
 
 Use `--stdin` for piped input and `--start` to select the first timestamp. Set video dimensions with `--width` and `--height`, the frame rate with `--fps`, and the MP4 target bitrate in Mbps with `--bitrate`. Repeat `--asset` to load local ZIP, JAR, PNG, or OBJ files. The CLI writes one JSON result with the output paths and timing metadata.
+
+Choose one filmstrip sampling option. `--samples` takes a frame at the start of each of the requested number of equally sized segments. `--interval` starts at `--start` and takes a frame at each step within the range, including the end if it falls on a step. `--times` takes absolute timeline timestamps in the order given and accepts both ends of the range. The range lasts `--seconds` and is capped at the scene end. Use `--columns` to wrap the frames into rows.
 
 ## Compatibility
 

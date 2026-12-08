@@ -1,20 +1,51 @@
 import { diagnosticText } from '../i18n/diagnostics.ts'
 import { t } from '../i18n/locale.ts'
-import { CommandIssue } from '../command/input.ts'
-import { filmstripCanvas, sceneCanvas } from '../preview/export-canvas.ts'
+import { CommandIssue, type MessageArgs } from '../command/input.ts'
+import { filmstripCanvas, filmstripFrameSize, sceneCanvas } from '../preview/export-canvas.ts'
+import { FilmstripIssue, MAX_FILMSTRIP_SAMPLES, filmstripTimes, parseFilmstripTimes, type FilmstripSampling } from '../preview/filmstrip.ts'
 import { TICKS_PER_SECOND, type Preview } from '../preview/model.ts'
 import type { Viewport } from '../preview/viewport.ts'
 import { closeDialog, openDialog } from './dialog-motion.ts'
 
 type Format = 'mp4' | 'png'
+type FilmstripPlan = { times: number[]; columns: number }
+type ReportProgress = (fraction: number) => Promise<void>
 const maxVideoSeconds = 60
 const fps = 30
-const shots = 8
 
-class ExportIssue extends Error {}
+class ExportIssue extends Error {
+  constructor(key: string, readonly args: MessageArgs = {}) { super(key) }
+}
+
+function renderingProgress(signal: AbortSignal, update?: (fraction: number) => void): ReportProgress {
+  let lastYield = 0
+  return async fraction => {
+    signal.throwIfAborted()
+    if (fraction === 1 || performance.now() - lastYield >= 40) {
+      update?.(fraction)
+      await new Promise<void>(resolve => window.setTimeout(resolve, 0))
+      lastYield = performance.now()
+      signal.throwIfAborted()
+    }
+  }
+}
+
+async function renderFilmstrip(preview: Preview, view: ReturnType<Viewport['captureView']>, { times, columns }: FilmstripPlan,
+  report: ReportProgress) {
+  const size = filmstripFrameSize(view.width, view.height)
+  const output = sceneCanvas(size.width, size.height)
+  const strip = filmstripCanvas(output.canvas, times.length, columns)
+  for (const [index, time] of times.entries()) {
+    await report(index / times.length)
+    view.draw(preview.frame(time * TICKS_PER_SECOND), output.draw)
+    strip.add(index, time)
+  }
+  await report(1)
+  return strip.canvas
+}
 
 async function encodeMp4(canvas: HTMLCanvasElement, seconds: number, bitrate: number, draw: (time: number) => void,
-  report: (progress: number) => Promise<void>, signal: AbortSignal) {
+  report: ReportProgress, signal: AbortSignal) {
   if (typeof VideoEncoder === 'undefined') throw new ExportIssue('export.unsupported')
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, canEncodeVideo } = await import('mediabunny')
   const quality = new Quality({ bitrate, bitrateMode: 'variable' })
@@ -51,12 +82,25 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   const end = get<HTMLInputElement>('export-end')
   const resolution = get<HTMLSelectElement>('export-resolution')
   const bitrate = get<HTMLInputElement>('export-bitrate')
+  const advanced = get<HTMLDetailsElement>('export-advanced')
+  const mode = get<HTMLSelectElement>('export-filmstrip-mode')
+  const columns = get<HTMLInputElement>('export-filmstrip-columns')
+  const fields = {
+    count: get<HTMLInputElement>('export-filmstrip-count'),
+    interval: get<HTMLInputElement>('export-filmstrip-interval'),
+    times: get<HTMLInputElement>('export-filmstrip-times'),
+  }
+  const hint = get('export-filmstrip-hint')
+  const filmstripStatus = get('export-filmstrip-status')
+  const filmstripPreview = get('export-filmstrip-preview')
   const mp4 = get<HTMLButtonElement>('export-mp4')
   const png = get<HTMLButtonElement>('export-png')
   const cancel = get<HTMLButtonElement>('export-cancel')
   const progress = get<HTMLProgressElement>('export-progress')
   const status = get('export-status')
   let active: AbortController | undefined
+  let previewJob: AbortController | undefined
+  let previewTimer: number | undefined
   let opened = false
 
   function videoSettings() {
@@ -69,13 +113,105 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     bitrate.placeholder = t('export.autoBitrate', { rate: videoSettings().automatic })
   }
 
-  function show(key?: string, args: Record<string, string | number> = {}) {
-    status.textContent = key ? t(key, args) : ''
-    status.hidden = !key
+  function show(text = '') {
+    status.textContent = text
+    status.hidden = !text
+  }
+
+  function range(preview: Preview) {
+    const duration = preview.duration / TICKS_PER_SECOND
+    const from = start.valueAsNumber, to = end.valueAsNumber
+    if (!(from >= 0 && from < to && to <= duration)) throw new ExportIssue('export.rangeError', { duration })
+    return { from, to }
+  }
+
+  function filmstripPlan(from: number, to: number): FilmstripPlan {
+    let sampling: FilmstripSampling
+    if (mode.value === 'times') sampling = { mode: 'times', times: parseFilmstripTimes(fields.times.value) }
+    else if (mode.value === 'interval') sampling = { mode: 'interval', interval: fields.interval.valueAsNumber }
+    else sampling = { mode: 'count', count: fields.count.valueAsNumber }
+    const times = filmstripTimes(from, to, sampling)
+    const count = columns.value === '' ? times.length : columns.valueAsNumber
+    if (!columns.validity.valid || count > times.length) {
+      throw new ExportIssue('export.filmstripError.columns', { max: times.length })
+    }
+    return { times, columns: count }
+  }
+
+  function errorText(error: unknown) {
+    if (error instanceof ExportIssue) return t(error.message, error.args)
+    if (error instanceof FilmstripIssue) {
+      return t(`export.filmstripError.${error.kind}`, { max: MAX_FILMSTRIP_SAMPLES, start: start.valueAsNumber, end: end.valueAsNumber })
+    }
+    if (error instanceof CommandIssue) return diagnosticText(error)
+    console.error(error)
+    return t('export.failed')
+  }
+
+  async function requireAssets(signal: AbortSignal) {
+    const missing = await new Promise<string[]>((resolve, reject) => {
+      const abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort, { once: true })
+      void prepareAssets().then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+    })
+    signal.throwIfAborted()
+    if (missing.length) throw new ExportIssue('textures.missing', { name: missing.join(', ') })
+  }
+
+  function stopFilmstripPreview() {
+    window.clearTimeout(previewTimer)
+    previewJob?.abort()
+    previewJob = undefined
+  }
+
+  function showFilmstripStatus(text: string, error = false) {
+    filmstripStatus.textContent = text
+    filmstripStatus.toggleAttribute('data-error', error)
+  }
+
+  function refreshFilmstripPreview() {
+    stopFilmstripPreview()
+    for (const [name, field] of Object.entries(fields)) field.closest('label')!.hidden = name !== mode.value
+    hint.textContent = t(`export.filmstripHint.${mode.value}`)
+    if (!dialog.open || !advanced.open || active) return
+    filmstripPreview.replaceChildren()
+    filmstripPreview.hidden = true
+    const current = scene()
+    if (!current) return
+    let plan: FilmstripPlan
+    try {
+      const { from, to } = range(current.preview)
+      plan = filmstripPlan(from, to)
+    } catch (error) {
+      showFilmstripStatus(errorText(error), true)
+      return
+    }
+    const job = new AbortController()
+    previewJob = job
+    showFilmstripStatus(t('export.filmstripLoading'))
+    previewTimer = window.setTimeout(async () => {
+      const { signal } = job
+      try {
+        await requireAssets(signal)
+        const canvas = await renderFilmstrip(current.preview, current.viewport.captureView(), plan, renderingProgress(signal))
+        const rows = Math.ceil(plan.times.length / plan.columns)
+        const scale = Math.min(1, 240 * plan.columns / canvas.width, 200 * rows / canvas.height)
+        canvas.style.width = `${Math.round(canvas.width * scale)}px`
+        canvas.setAttribute('role', 'img')
+        canvas.setAttribute('aria-label', t('export.filmstripPreviewTimes', { times: plan.times.map(time => Number(time.toPrecision(15))).join(', ') }))
+        filmstripPreview.replaceChildren(canvas)
+        filmstripPreview.hidden = false
+        showFilmstripStatus(t('export.filmstripSummary', { frames: plan.times.length, columns: plan.columns }))
+      } catch (error) {
+        if (!signal.aborted) showFilmstripStatus(errorText(error), true)
+      } finally {
+        if (previewJob === job) previewJob = undefined
+      }
+    }, 180)
   }
 
   function busy(value: boolean) {
-    for (const control of [start, end, resolution, bitrate, mp4, png]) control.disabled = value
+    for (const control of [start, end, resolution, bitrate, mode, columns, ...Object.values(fields), mp4, png]) control.disabled = value
     cancel.hidden = progress.hidden = !value
   }
 
@@ -83,75 +219,57 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     const current = scene()
     if (active || !current) return
     const { preview, viewport } = current
-    const from = start.valueAsNumber, to = end.valueAsNumber
-    if (!(from >= 0 && from < to && to <= preview.duration / TICKS_PER_SECOND)) {
-      show('export.rangeError', { duration: preview.duration / TICKS_PER_SECOND })
+    let from: number, to: number, plan: FilmstripPlan | undefined
+    try {
+      ({ from, to } = range(preview))
+      if (format === 'png') plan = filmstripPlan(from, to)
+    } catch (error) {
+      show(errorText(error))
       return
     }
     const seconds = to - from
     if (format === 'mp4' && seconds > maxVideoSeconds + 1e-9) {
-      show('export.videoLimit', { seconds: maxVideoSeconds })
+      show(t('export.videoLimit', { seconds: maxVideoSeconds }))
       return
     }
     const settings = videoSettings()
     const rate = bitrate.value === '' ? settings.automatic : bitrate.valueAsNumber
     if (format === 'mp4' && (!bitrate.validity.valid || !(rate >= .5 && rate <= 50))) {
-      show('export.bitrateError')
+      show(t('export.bitrateError'))
       return
     }
     if (format === 'mp4' && !viewport.supportsCaptureSize(settings)) {
-      show('export.resolutionUnsupported')
+      show(t('export.resolutionUnsupported'))
       return
     }
     const controller = new AbortController()
     active = controller
+    stopFilmstripPreview()
     const { signal } = controller
-    const view = viewport.captureView(format === 'mp4' ? settings : undefined)
+    let disposeView: (() => void) | undefined
     progress.removeAttribute('value')
     busy(true)
     cancel.focus()
-    show('export.preparing')
-    let lastYield = 0
-    const report = async (fraction: number) => {
-      if (fraction === 1 || performance.now() - lastYield >= 40) {
-        progress.value = fraction
-        show(fraction < 1 ? 'export.rendering' : 'export.saving', { percent: Math.floor(fraction * 100) })
-        await new Promise<void>(resolve => window.setTimeout(resolve, 0))
-        lastYield = performance.now()
-      }
-      signal.throwIfAborted()
-    }
+    show(t('export.preparing'))
+    const report = renderingProgress(signal, fraction => {
+      progress.value = fraction
+      show(t(fraction < 1 ? 'export.rendering' : 'export.saving', { percent: Math.floor(fraction * 100) }))
+    })
 
     try {
-      const missing = await new Promise<string[]>((resolve, reject) => {
-        const abort = () => reject(signal.reason)
-        signal.addEventListener('abort', abort, { once: true })
-        void prepareAssets().then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
-      })
-      signal.throwIfAborted()
-      if (missing.length) {
-        show('textures.missing', { name: missing.join(', ') })
-        return
-      }
-      const scale = format === 'mp4' ? 1 : Math.min(1, 320 / view.width, 320 / view.height)
-      const size = (pixels: number) => Math.max(1, Math.floor(pixels * scale))
-      const output = sceneCanvas(size(view.width), size(view.height))
-      const draw = (time: number) => view.draw(preview.frame((from + time) * TICKS_PER_SECOND), output.draw)
+      const view = viewport.captureView(format === 'mp4' ? settings : undefined)
+      if ('dispose' in view) disposeView = view.dispose
+      await requireAssets(signal)
       let blob: Blob
-      if (format === 'mp4') {
-        blob = await encodeMp4(output.canvas, seconds, Math.round(rate * 1_000_000), draw, report, signal)
-      } else {
-        const strip = filmstripCanvas(output.canvas, shots, shots)
-        for (let index = 0; index < shots; index++) {
-          const time = index * seconds / shots
-          await report(index / shots)
-          draw(time)
-          strip.add(index, from + time)
-        }
-        await report(1)
+      if (plan) {
+        const canvas = await renderFilmstrip(preview, view, plan, report)
         blob = await new Promise<Blob>((resolve, reject) => {
-          strip.canvas.toBlob(value => value ? resolve(value) : reject(new Error('PNG encoding failed')), 'image/png')
+          canvas.toBlob(value => value ? resolve(value) : reject(new Error('PNG encoding failed')), 'image/png')
         })
+      } else {
+        const output = sceneCanvas(view.width, view.height)
+        const draw = (time: number) => view.draw(preview.frame((from + time) * TICKS_PER_SECOND), output.draw)
+        blob = await encodeMp4(output.canvas, seconds, Math.round(rate * 1_000_000), draw, report, signal)
       }
       signal.throwIfAborted()
       const link = document.createElement('a')
@@ -162,23 +280,16 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
-      show('export.downloaded')
+      show(t('export.downloaded'))
     } catch (error) {
-      if (signal.aborted) show('export.cancelled')
-      else if (error instanceof ExportIssue) show(error.message)
-      else if (error instanceof CommandIssue) {
-        status.textContent = diagnosticText(error)
-        status.hidden = false
-      } else {
-        console.error(error)
-        show('export.failed')
-      }
+      show(signal.aborted ? t('export.cancelled') : errorText(error))
     } finally {
-      if ('dispose' in view) view.dispose()
+      disposeView?.()
       active = undefined
       const restoreFocus = dialog.open && document.activeElement === cancel
       busy(false)
       if (restoreFocus) (format === 'mp4' ? mp4 : png).focus()
+      if (filmstripPreview.hidden && dialog.dataset.closing === undefined) refreshFilmstripPreview()
     }
   }
 
@@ -193,19 +304,34 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
       opened = true
     }
     updateBitrateHint()
+    columns.placeholder = t('export.filmstripColumnsAuto')
     openDialog(dialog)
+    refreshFilmstripPreview()
   })
-  for (const field of [start, end, bitrate]) field.addEventListener('input', () => show())
+  for (const field of [start, end, columns, ...Object.values(fields)]) {
+    field.addEventListener('input', () => { show(); refreshFilmstripPreview() })
+  }
+  mode.addEventListener('change', () => { show(); refreshFilmstripPreview() })
+  advanced.addEventListener('toggle', refreshFilmstripPreview)
+  window.addEventListener('resize', () => { if (dialog.open && advanced.open && !active) refreshFilmstripPreview() })
+  bitrate.addEventListener('input', () => show())
   resolution.addEventListener('change', () => { updateBitrateHint(); show() })
   mp4.addEventListener('click', () => void download('mp4'))
   png.addEventListener('click', () => void download('png'))
   cancel.addEventListener('click', () => active?.abort())
   function close() {
+    stopFilmstripPreview()
     active?.abort()
     void closeDialog(dialog)
   }
   get('export-close').addEventListener('click', close)
   dialog.addEventListener('click', event => { if (event.target === dialog) close() })
   dialog.addEventListener('cancel', event => { event.preventDefault(); close() })
-  dialog.addEventListener('close', () => { if (!dialog.open) active?.abort() })
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return
+    stopFilmstripPreview()
+    filmstripPreview.replaceChildren()
+    filmstripPreview.hidden = true
+    active?.abort()
+  })
 }

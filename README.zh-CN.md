@@ -18,7 +18,9 @@ Particle Viewer 是面向 Minecraft ParticleDrawing 命令的浏览器 3D 预览
 
 ### 网页端下载
 
-点击预览工具栏的「下载播放效果」。起止时间默认覆盖整段时间轴，两种格式都会沿用当前视角和网格设置。胶片条包含 8 张等距采样的画面，MP4 以 30 fps 导出，单段最长 60 秒。网页端导出 MP4 需要 HTTPS 或 localhost 等安全上下文，以及支持 WebCodecs H.264 编码的浏览器。
+点击预览工具栏的「下载播放效果」。起止时间默认覆盖整段时间轴，两种格式都会沿用当前视角和网格设置。胶片条默认等距取 8 帧，排成一行。展开「胶片条高级设置」即可指定帧数、固定间隔或用逗号分隔的时间点，也可以设置列数。更改时间范围或取帧设置时，预览会自动更新。每张胶片条最多包含 30 帧。
+
+MP4 以 30 fps 导出，单段最长 60 秒。网页端导出 MP4 需要 HTTPS 或 localhost 等安全上下文，以及支持 WebCodecs H.264 编码的浏览器。
 
 MP4 可选 480p 至 1440p，支持横屏和竖屏。可输入 0.5–50 Mbps 的目标码率，也可留空使用界面显示的自动码率。编码器会根据画面复杂度调整实际码率。
 
@@ -120,10 +122,14 @@ pdraw particle emitter sparks at ~ ~ ~ {
 ```sh
 npm run --silent render -- --command "/pdraw draw circle radius 3 count 96" --output scene.png
 npm run --silent render -- --command-file demo.mcfunction --output scene.mp4 --filmstrip strip.png --seconds 4 --samples 8
+npm run --silent render -- --command-file demo.mcfunction --filmstrip interval.png --seconds 3 --interval 0.5 --columns 4
+npm run --silent render -- --command-file demo.mcfunction --filmstrip selected.png --times 0,1.25,2.5 --columns 2
 npm run --silent render -- --help
 ```
 
 用 `--stdin` 从管道读取命令，`--start` 指定起始时间。`--width` 和 `--height` 设置视频尺寸，`--fps` 设置帧率，`--bitrate` 以 Mbps 指定 MP4 的目标码率。可重复使用 `--asset` 载入本地 ZIP、JAR、PNG 或 OBJ。工具通过一行 JSON 返回输出路径和采样时间信息。
+
+胶片条有三种取帧参数，每次选用一种。`--samples` 将范围均分成指定段数，每段取第一帧。`--interval` 从 `--start` 开始按固定间隔取帧，终点恰好落在间隔上时也会取一帧。`--times` 使用时间轴上的绝对秒数，按输入顺序排放，可填写范围的两个端点。范围长度由 `--seconds` 指定，最长到场景结束。用 `--columns` 设置每行列数。
 
 ## 兼容性
 

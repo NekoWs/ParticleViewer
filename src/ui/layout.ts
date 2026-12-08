@@ -6,6 +6,7 @@ import {
 } from 'lucide'
 import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
+import { DEFAULT_FILMSTRIP_SAMPLES, MAX_FILMSTRIP_SAMPLES } from '../preview/filmstrip.ts'
 import { dockEdges, resizeEdges } from './dock-layout.ts'
 
 const icons = {
@@ -181,13 +182,32 @@ export function mountLayout(root: HTMLElement) {
               </select></label>
               <label><span data-i18n="export.bitrate"></span><input id="export-bitrate" type="number" min="0.5" max="50" step="any" inputmode="decimal"></label>
             </div>
+            <details class="export-advanced" id="export-advanced">
+              <summary data-i18n="export.filmstripAdvanced"></summary>
+              <div class="export-filmstrip">
+                <div class="export-range">
+                  <label><span data-i18n="export.filmstripMode"></span><select id="export-filmstrip-mode" aria-describedby="export-filmstrip-hint">
+                    <option value="count" data-i18n="export.filmstripModeCount"></option>
+                    <option value="interval" data-i18n="export.filmstripModeInterval"></option>
+                    <option value="times" data-i18n="export.filmstripModeTimes"></option>
+                  </select></label>
+                  <label><span data-i18n="export.filmstripColumns"></span><input id="export-filmstrip-columns" type="number" min="1" step="1" inputmode="numeric"></label>
+                  <label class="export-wide-field"><span data-i18n="export.filmstripCount"></span><input id="export-filmstrip-count" type="number" min="1" max="${MAX_FILMSTRIP_SAMPLES}" step="1" value="${DEFAULT_FILMSTRIP_SAMPLES}" inputmode="numeric"></label>
+                  <label class="export-wide-field" hidden><span data-i18n="export.filmstripInterval"></span><input id="export-filmstrip-interval" type="number" min="0" step="any" value="1" inputmode="decimal"></label>
+                  <label class="export-wide-field" hidden><span data-i18n="export.filmstripTimes"></span><input id="export-filmstrip-times" type="text" placeholder="0, 0.5, 1.25" spellcheck="false" aria-describedby="export-filmstrip-hint"></label>
+                </div>
+                <p id="export-filmstrip-hint" class="export-status"></p>
+                <p id="export-filmstrip-status" class="export-status" role="status"></p>
+                <div id="export-filmstrip-preview" class="export-filmstrip-preview" role="region" data-label="export.filmstripPreview" tabindex="0" hidden></div>
+              </div>
+            </details>
             <progress id="export-progress" max="1" data-label="export.progress" hidden></progress>
             <p id="export-status" class="export-status" role="status" hidden></p>
-            <div class="export-actions">
-              <button type="button" id="export-cancel" data-i18n="export.cancel" hidden></button>
-              <button type="button" id="export-png"><i data-icon="texture"></i><span data-i18n="export.png"></span></button>
-              <button type="button" id="export-mp4" autofocus><i data-icon="film"></i><span data-i18n="export.mp4"></span></button>
-            </div>
+          </div>
+          <div class="export-actions">
+            <button type="button" id="export-cancel" data-i18n="export.cancel" hidden></button>
+            <button type="button" id="export-png"><i data-icon="texture"></i><span data-i18n="export.png"></span></button>
+            <button type="button" id="export-mp4" autofocus><i data-icon="film"></i><span data-i18n="export.mp4"></span></button>
           </div>
         </dialog>
         ${resizeEdges.map(edge => `<div class="floating-resize" data-resize="${edge}" aria-hidden="true"></div>`).join('')}

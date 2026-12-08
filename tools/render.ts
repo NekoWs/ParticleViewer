@@ -10,13 +10,14 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { DEFAULT_FILMSTRIP_SAMPLES, filmstripTimes, MAX_FILMSTRIP_SAMPLES, parseFilmstripTimes, type FilmstripSampling } from '../src/preview/filmstrip.ts'
 import type {} from './render-page.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const help = `Render a ParticleDrawing command using the same scene renderer as Particle Viewer.
 
   npm run --silent render -- --command "/pdraw draw circle radius 3" --output render.png
-  npm run --silent render -- --command-file demo.mcfunction --output render.mp4 --filmstrip strip.png
+  npm run --silent render -- --command-file demo.mcfunction --output render.mp4 --filmstrip strip.png --times 0,0.5,1
 
 Input (choose one)
   --command TEXT | --command-file PATH | --stdin
@@ -29,12 +30,15 @@ Output (choose one or both)
   --seconds SECONDS   Clip/filmstrip span, capped at scene end (default 5).
   --fps NUMBER        MP4 frame rate (default 24).
   --bitrate NUMBER    MP4 target bitrate in Mbps, from 0.5 to 50 (optional).
-  --samples NUMBER    Number of filmstrip thumbnails (default 8).
-  --columns NUMBER    Filmstrip columns (default: one row).
+  --samples NUMBER    Evenly spaced thumbnails, excluding the end (default ${DEFAULT_FILMSTRIP_SAMPLES}).
+  --interval SECONDS  Take a thumbnail at each step from --start, including an aligned end.
+  --times LIST        Comma-separated timeline seconds within the range, in the given order.
+  --columns NUMBER    Filmstrip columns, up to the number of thumbnails (default: one row).
   --width / --height  Render dimensions (default 640 x 360).
   --grid              Include the scene grid.
   --channel NAME      Playwright channel, e.g. chrome or msedge.
 
+Choose one of --samples, --interval or --times. Filmstrips support up to ${MAX_FILMSTRIP_SAMPLES} thumbnails.
 Install a browser with npx playwright install chromium, or use an installed Chrome/Edge.
 The result is one JSON object on stdout. Existing files are preserved.`
 
@@ -44,7 +48,8 @@ function parseOptions() {
     'command-file': { type: 'string' }, stdin: { type: 'boolean' }, asset: { type: 'string', multiple: true },
     output: { type: 'string' }, filmstrip: { type: 'string' }, start: { type: 'string' },
     seconds: { type: 'string' }, fps: { type: 'string' }, bitrate: { type: 'string' }, samples: { type: 'string' },
-    columns: { type: 'string' }, width: { type: 'string' }, height: { type: 'string' },
+    interval: { type: 'string' }, times: { type: 'string' }, columns: { type: 'string' },
+    width: { type: 'string' }, height: { type: 'string' },
     grid: { type: 'boolean' }, channel: { type: 'string' },
   } })
   if (values.help) return
@@ -62,9 +67,22 @@ function parseOptions() {
   const width = numeric('width', values.width, 640, 64, ext === '.mp4' ? 2560 : 1920)
   const height = numeric('height', values.height, 360, 64, ext === '.mp4' ? 2560 : 1080)
   if (ext === '.mp4' && (width % 2 || height % 2)) throw new Error('MP4 dimensions must be even.')
-  const samples = numeric('samples', values.samples, 8, 1, 24)
+  if ([values.samples, values.interval, values.times].filter(value => value !== undefined).length > 1) {
+    throw new Error('Choose one of --samples, --interval or --times.')
+  }
+  let sampling: FilmstripSampling
+  if (values.interval !== undefined) {
+    const interval = Number(values.interval)
+    if (!Number.isFinite(interval) || interval <= 0) throw new Error('Invalid --interval. Expected a positive number of seconds.')
+    sampling = { mode: 'interval', interval }
+  } else if (values.times !== undefined) {
+    sampling = { mode: 'times', times: parseFilmstripTimes(values.times) }
+  } else {
+    sampling = { mode: 'count', count: numeric('samples', values.samples, DEFAULT_FILMSTRIP_SAMPLES, 1, MAX_FILMSTRIP_SAMPLES) }
+  }
+  const columns = values.columns === undefined ? undefined : numeric('columns', values.columns, 1, 1, MAX_FILMSTRIP_SAMPLES)
   return {
-    values, output, filmstrip, ext, width, height, samples, columns: numeric('columns', values.columns, samples, 1, samples),
+    values, output, filmstrip, ext, width, height, sampling, columns,
     start: numeric('start', values.start, 0, 0, Infinity, false),
     seconds: numeric('seconds', values.seconds, 5, .05, 60, false),
     fps: numeric('fps', values.fps, 24, 1, 60),
@@ -151,6 +169,9 @@ async function main() {
       { command: command.replace(/^\uFEFF/, ''), grid: Boolean(values.grid) })
     if (start > duration || start === duration && (options.ext === '.mp4' || filmstrip)) throw new Error('--start is outside the render interval.')
     const seconds = Math.min(options.seconds, duration - start)
+    const times = filmstrip ? filmstripTimes(start, Math.min(start + options.seconds, duration), options.sampling) : undefined
+    const columns = options.columns ?? times?.length ?? 1
+    if (times && columns > times.length) throw new Error(`Invalid --columns. The filmstrip contains ${times.length} thumbnails.`)
     temporary = await mkdtemp(join(tmpdir(), 'particle-viewer-render-'))
     const artifacts: { path: string; file: string; format: string; times?: number[]; frames?: number; fps?: number; bitrateMbps?: number }[] = []
     const data = (uri: string) => Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')
@@ -161,13 +182,12 @@ async function main() {
       await writeFile(file, await image(start))
       artifacts.push({ path: output, file, format: 'png', times: [start] })
     }
-    if (filmstrip) {
-      const times = Array.from({ length: options.samples }, (_, i) => start + i * seconds / options.samples)
+    if (filmstrip && times) {
       const file = join(temporary, 'filmstrip.png')
       const strip = await page.evaluate(({ times, columns }) => window.particleRender.filmstrip(times, columns),
-        { times, columns: options.columns })
+        { times, columns })
       await writeFile(file, data(strip))
-      artifacts.push({ path: filmstrip, file, format: 'filmstrip', times: times.map(time => Number(time.toFixed(4))) })
+      artifacts.push({ path: filmstrip, file, format: 'filmstrip', times })
     }
     if (output && options.ext === '.mp4') {
       const frames = Math.max(1, Math.ceil(seconds * options.fps - 1e-9))
