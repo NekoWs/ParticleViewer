@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts'
+import type { Vec3 } from '../command/input.ts'
 import type { Point, Segment, Trail } from './model.ts'
 import { trailSegments } from './trails.ts'
 import { particleDimensions, particleMaterials } from './sprites.ts'
@@ -24,7 +25,6 @@ const vertex = `
 
 type Sample = { segment: Segment; texture: TextureSample }
 type StrandBatch = ReturnType<typeof makeBatch>
-const vector = (point: Point) => new THREE.Vector3(...point.position)
 
 export class Strands {
   private batches = new Map<string, StrandBatch>()
@@ -52,19 +52,30 @@ export class Strands {
     this.hasTranslucency = false
     this.hasThroughBlocks = false
 
+    let previousPoint: Point | undefined
+    let previousTexture: TextureSample | undefined
+    let previousGroup: { image: THREE.Texture; additive: boolean; through: boolean; samples: Sample[] } | undefined
     const addSegment = (segment: Segment, trailTexture?: TextureSample) => {
       const { look, age, life } = segment.from
       if (look.light_only) return
       if (segment.from.color[3] <= 0 && segment.to.color[3] <= 0 &&
         (!('edge' in segment) || segment.edge.every(point => point.color[3] <= 0))) return
-      const texture = trailTexture ?? this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
-      const key = `${texture.image.texture.id}/${look.additive ? 1 : 0}${look.through_blocks ? 1 : 0}`
-      let list = groups.get(key)
-      if (!list) {
-        list = []
-        groups.set(key, list)
+      let texture = trailTexture
+      if (!texture) {
+        if (previousPoint?.look !== look || previousPoint.age !== age || previousPoint.life !== life || !previousTexture) {
+          previousTexture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
+          previousPoint = segment.from
+        }
+        texture = previousTexture
       }
-      list.push({ segment, texture })
+      const image = texture.image.texture, additive = Boolean(look.additive), through = Boolean(look.through_blocks)
+      if (!previousGroup || previousGroup.image !== image || previousGroup.additive !== additive || previousGroup.through !== through) {
+        const key = `${image.id}/${Number(additive)}${Number(through)}`
+        let samples = groups.get(key)
+        if (!samples) groups.set(key, samples = [])
+        previousGroup = { image, additive, through, samples }
+      }
+      previousGroup.samples.push({ segment, texture })
       this.hasEmission ||= (look.emission ?? 0) > 0
       this.hasTranslucency ||= !look.through_blocks && !look.additive
       this.hasThroughBlocks ||= Boolean(look.through_blocks)
@@ -90,9 +101,9 @@ export class Strands {
         }
         batch.frame = this.frame
         batch.emission = chunk.some(({ segment }) => (segment.from.look.emission ?? 0) > 0)
-        batch.object.position.copy(vector(chunk[0].segment.from))
+        batch.object.position.fromArray(chunk[0].segment.from.position)
         const vertices = writeVertices(chunk, batch, camera)
-        batch.geometry.setDrawRange(0, vertices)
+        batch.geometry.setDrawRange(0, vertices / 4 * 6)
         for (const attribute of [batch.position, batch.tint, batch.uv, batch.power]) {
           attribute.clearUpdateRanges()
           attribute.addUpdateRange(0, vertices * attribute.itemSize)
@@ -129,7 +140,19 @@ export class Strands {
 
 function makeBatch({ segment, texture }: Sample, capacity: number, transparency: Transparency) {
   const geometry = new THREE.BufferGeometry()
-  const attribute = (size: number) => new THREE.BufferAttribute(new Float32Array(capacity * 6 * size), size).setUsage(THREE.DynamicDrawUsage)
+  const attribute = (size: number) => new THREE.BufferAttribute(new Float32Array(capacity * 4 * size), size).setUsage(THREE.DynamicDrawUsage)
+  const indices = capacity * 4 < 65536 ? new Uint16Array(capacity * 6) : new Uint32Array(capacity * 6)
+  for (let segment = 0; segment < capacity; segment++) {
+    const base = segment * 4
+    const offset = segment * 6
+    indices[offset] = base
+    indices[offset + 1] = base + 1
+    indices[offset + 2] = base + 2
+    indices[offset + 3] = base + 2
+    indices[offset + 4] = base + 1
+    indices[offset + 5] = base + 3
+  }
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
   const position = attribute(3), tint = attribute(4), uv = attribute(2), power = attribute(1)
   geometry.setAttribute('position', position).setAttribute('tint', tint).setAttribute('uv', uv).setAttribute('power', power)
   const { look } = segment.from
@@ -142,50 +165,54 @@ function makeBatch({ segment, texture }: Sample, capacity: number, transparency:
 }
 
 function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vector3) {
+  const tangent = new THREE.Vector3(), across = new THREE.Vector3(), view = new THREE.Vector3()
+  const origin = batch.object.position
   let i = 0
+
+  function corner(point: Point, x: number, y: number, z: number, u: number, v: number) {
+    const color = point.color
+    const light = point.look.glow ? 1 : .92
+    batch.position.setXYZ(i, x - origin.x, y - origin.y, z - origin.z)
+    batch.tint.setXYZW(i, color[0] * light, color[1] * light, color[2] * light, color[3])
+    batch.uv.setXY(i, u, v)
+    batch.power.setX(i++, point.look.emission ?? 0)
+  }
+
+  function ribbonEnd(point: Point, before: Vec3, after: Vec3, density: number, u: number, top: number, bottom: number) {
+    const [x, y, z] = point.position
+    tangent.set(after[0] - before[0], after[1] - before[1], after[2] - before[2])
+    if (tangent.lengthSq() < 1e-8) tangent.set(x - before[0], y - before[1], z - before[2])
+    across.crossVectors(tangent, view.set(camera.x - x, camera.y - y, camera.z - z)).normalize()
+    if (!(across.lengthSq() > 0)) {
+      const axis = Math.abs(tangent.y) < Math.abs(tangent.x) ? view.set(0, 1, 0) : view.set(1, 0, 0)
+      across.crossVectors(tangent, axis).normalize()
+    }
+    across.multiplyScalar(particleDimensions(point, density)[1] * .5)
+    corner(point, x + across.x, y + across.y, z + across.z, u, top)
+    corner(point, x - across.x, y - across.y, z - across.z, u, bottom)
+  }
+
   for (const { segment, texture } of samples) {
     const { from, to } = segment
     const [u0, v0, u1, v1] = texture.uv
-    let bottom = v0, top = v1
-    const a = vector(from), b = vector(to)
-    let left = (u0 + u1) * .5, right = left
-    let corners: THREE.Vector3[]
-    let colors: Point[]
+    const a = from.position, b = to.position
     if ('edge' in segment) {
-      corners = [a, vector(segment.edge[0]), b, vector(segment.edge[1])]
-      colors = [from, segment.edge[0], to, segment.edge[1]]
-      left = THREE.MathUtils.lerp(u0, u1, segment.range[0])
-      right = THREE.MathUtils.lerp(u0, u1, segment.range[1])
-      if (segment.across) {
-        bottom = THREE.MathUtils.lerp(v0, v1, segment.across[0])
-        top = THREE.MathUtils.lerp(v0, v1, segment.across[1])
-      }
+      const left = THREE.MathUtils.lerp(u0, u1, segment.range[0])
+      const right = THREE.MathUtils.lerp(u0, u1, segment.range[1])
+      const bottom = segment.across ? THREE.MathUtils.lerp(v0, v1, segment.across[0]) : v0
+      const top = segment.across ? THREE.MathUtils.lerp(v0, v1, segment.across[1]) : v1
+      const [edgeA, edgeB] = segment.edge
+      corner(from, a[0], a[1], a[2], left, top)
+      corner(edgeA, edgeA.position[0], edgeA.position[1], edgeA.position[2], left, bottom)
+      corner(to, b[0], b[1], b[2], right, top)
+      corner(edgeB, edgeB.position[0], edgeB.position[1], edgeB.position[2], right, bottom)
     } else {
-      if (a.distanceToSquared(b) < 1e-8) continue
-      const axisA = side(segment.before ? new THREE.Vector3(...segment.before) : a, a, b, camera)
-        .multiplyScalar(particleDimensions(from, texture.sizeFactor)[1] * .5)
-      const axisB = side(a, b, segment.after ? new THREE.Vector3(...segment.after) : b, camera)
-        .multiplyScalar(particleDimensions(to, texture.sizeFactor)[1] * .5)
-      corners = [a.clone().add(axisA), a.clone().sub(axisA), b.clone().add(axisB), b.clone().sub(axisB)]
-      colors = [from, from, to, to]
-    }
-    for (const index of [0, 1, 2, 2, 1, 3]) {
-      const { x, y, z } = corners[index]
-      const [r, g, b, alpha] = colors[index].color
-      const light = colors[index].look.glow ? 1 : .92
-      batch.position.setXYZ(i, x - batch.object.position.x, y - batch.object.position.y, z - batch.object.position.z)
-      batch.tint.setXYZW(i, r * light, g * light, b * light, alpha)
-      batch.uv.setXY(i, index < 2 ? left : right, index % 2 === 0 ? top : bottom)
-      batch.power.setX(i++, colors[index].look.emission ?? 0)
+      const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2]
+      if (dx * dx + dy * dy + dz * dz < 1e-8) continue
+      const u = (u0 + u1) * .5
+      ribbonEnd(from, segment.before ?? a, b, texture.sizeFactor, u, v1, v0)
+      ribbonEnd(to, a, segment.after ?? b, texture.sizeFactor, u, v1, v0)
     }
   }
   return i
-}
-
-function side(before: THREE.Vector3, center: THREE.Vector3, after: THREE.Vector3, camera: THREE.Vector3) {
-  const tangent = after.clone().sub(before)
-  if (tangent.lengthSq() < 1e-8) tangent.copy(center).sub(before)
-  const across = tangent.clone().cross(camera.clone().sub(center)).normalize()
-  if (across.lengthSq() > 0) return across
-  return tangent.cross(Math.abs(tangent.y) < Math.abs(tangent.x) ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize()
 }

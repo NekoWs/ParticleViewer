@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
+import { useComposeSampleCache } from '../src/command/compose.ts'
 import { copyCommands, compileFormulaDraft, formulaAt, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
+import { emission } from '../src/preview/emission.ts'
 import { armillaryRails, armillaryMarks, armillaryRailsAndMarks } from '../src/presets/armillary-compose.ts'
 import type { Point } from '../src/preview/model.ts'
 const legacyRails = readFileSync(new URL('./fixtures/armillary-rails-legacy.mcfunction', import.meta.url), 'utf8')
@@ -24,6 +26,28 @@ function compare(a: Point, b: Point) {
   near(a.scale, b.scale)
   assert.deepEqual(a.look, b.look)
 }
+
+test('compose playback interpolates between cached and locally computed samples', () => {
+  const command = read(`pdraw particle compose cached at ~ ~ ~ {
+    draw curve vec3(time.s, sample.u, 0) render points samples 2
+    look { alpha = 0.5; }
+    life 80
+    burst instanced
+  }`)
+  assert.equal(command.kind, 'compose')
+  const preview = emission(command.emitters[0])
+  const expected = [.5, 1, 1.5, 2].map(tick => emission(command.emitters[0]).frame(tick))
+  const ticks: number[] = []
+  useComposeSampleCache(command.emitters[0], tick => {
+    ticks.push(tick)
+    if (tick === 1) return new Float64Array([
+      .05, 0, 0, NaN, NaN, NaN, .5, NaN,
+      .05, 1, 0, NaN, NaN, NaN, .5, NaN,
+    ])
+  })
+  assert.deepEqual([.5, 1, 1.5, 2].map(tick => preview.frame(tick)), expected)
+  assert.deepEqual(ticks, [1, 2])
+})
 
 test('composed Armillary reproduces every legacy rail and tick at multiple times', () => {
   for (const [modern, legacy, count, edges] of [

@@ -2,7 +2,7 @@ import { blockLookWords, type Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
-import { evaluateFormula, type Formula, type FormulaInspection, type Variables } from './formula.ts'
+import { evaluateFormula, type Formula, type FormulaInspection, type Value, type Variables } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_PARTICLES, type Vec3 } from './input.ts'
 
 type Plane = 'xz' | 'xy' | 'yz'
@@ -25,6 +25,23 @@ const MAX_DEPTH = 12
 const MAX_DRAWS = 32
 const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'world', 'field']
+type SampleProgram = (index: number, time: number) => Variables
+const sampleOnlyPrograms = new WeakMap<Map<string, Formula>, SampleProgram>()
+const sampleCaches = new WeakMap<Map<string, Formula>, (tick: number) => Float64Array | undefined>()
+// Each worker sample contains position, RGB, alpha and scale. NaN marks an absent appearance channel.
+export const COMPOSE_SAMPLE_STRIDE = 8
+
+export function composeSampleProgram(command: EmitterCommand) {
+  return sampleOnlyPrograms.get(command.lets)
+}
+
+export function useComposeSampleCache(command: EmitterCommand, cache: (tick: number) => Float64Array | undefined) {
+  sampleCaches.set(command.lets, cache)
+}
+
+export function composeSampleCache(command: EmitterCommand, tick: number) {
+  return sampleCaches.get(command.lets)?.(tick)
+}
 const scopeWords = ['let', 'repeat', 'transform', 'path', 'along', 'draw', 'look']
 const curveTerminators = new Set(['offset', 'render'])
 const numericNames = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i
@@ -380,45 +397,105 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const guides = chain.filter(scope => scope.guide).map(scope => scope.guide!)
   const guideIndexes = new Map(guides.map((guide, index) => [guide, index]))
   const dimensions = chain.map(scope => scope.copy?.count ?? 1)
-  const suffix = draw.samples
-  const strides = dimensions.map((_, i) => dimensions.slice(i + 1).reduce((a, b) => a * b, suffix))
+  const strides = dimensions.map((_, i) => dimensions.slice(i + 1).reduce((a, b) => a * b, draw.samples))
+  const dependence = new Map<string, number>([['sample', 1], ['time', 2], ['t', 2]])
+  const domains = [{ count: draw.samples, stride: 1 }, { count: 1, stride: 1 },
+    ...dimensions.map((count, index) => ({ count, stride: strides[index] }))]
+  let staticCacheBudget = 32_768
+  const bindings = chain.map((scope, index) => {
+    if (scope.copy) dependence.set(scope.copy.name, 1 << (index + 2))
+    return scope.lets.map(({ name, formula }) => {
+      let mask = 0
+      if (formula.inputs && !formula.usesRandom) {
+        for (const input of formula.inputs) mask |= dependence.get(input.split('.')[0]) ?? -1
+      } else mask = -1
+      dependence.set(name, mask)
+      const used = domains.filter((_, i) => i !== 1 && (mask & (1 << i)) !== 0)
+      const size = used.reduce((product, domain) => product * domain.count, 1)
+      const timed = (mask & 2) !== 0
+      const cacheable = mask >= 0 && (timed ? size < count && size <= 1024 : size <= staticCacheBudget)
+      if (cacheable && !timed) staticCacheBudget -= size
+      return { name, evaluate: cacheable
+        ? cacheBinding(formula, used, timed)
+        : (_flat: number, _time: number, values: Variables) => formula(values) }
+    })
+  })
+  const paintFor = (scope: typeof paintScopes[number]) => {
+    const fields = colorsByScope.get(scope)
+    if (!fields) return
+    const paint = scope.paint!
+    const inputs = [...new Set([...paint.lets.map(binding => binding.formula), ...fields.map(([, formula]) => formula)]
+      .flatMap(formula => formula.inputs?.map(input => input.split('.')[0]) ?? []))]
+    return { paint, fields, inputs }
+  }
+  const scopePaints = chain.map(paintFor)
+  const drawPaint = draw.paint ? paintFor(paintScopes.at(-1)!) : undefined
+  const lastScope = chain.length - 1
+  // The terminal paint already has the right lexical scope once the geometry has been evaluated.
+  const directPaint = drawPaint ?? scopePaints[lastScope]
+  if (!drawPaint) scopePaints[lastScope] = undefined
+  const sampleValues = new Map<number, { index: number; count: number; u: number }>()
+  const circleFrames = new Map<number, Frame>()
+  const copies = chain.map(scope => scope.copy ? new Map<number, { index: number; count: number; u: number }>() : undefined)
+  let timeValue = { ms: NaN, s: NaN }
   const resultKey = '$composeResult'
   const motion = new Map<string, Formula>([['pos', vars => (vars[resultKey] as Variables).pos]])
   for (const [field] of paintFields) {
     motion.set(field === 'alpha' ? 'color.a' : field, vars => (vars[resultKey] as Variables)[field])
   }
-  const compute: Formula = vars => {
-    const flat = Number(vars.i)
+  const compute: Formula = vars => evaluate({ ...vars }, Number(vars.i), Number(vars.t))
+  const sampleProgram: SampleProgram = (flat, time) => evaluate({ i: flat, t: time }, flat, time)
+  function evaluate(values: Variables, flat: number, time: number): Variables {
     const index = flat % draw.samples
-    const u = index / Math.max(1, draw.samples - 1)
-    const time = Number(vars.t)
-    const values: Variables = { ...vars, time: { ms: time, s: time / 1000 }, sample: { index, count: draw.samples, u } }
+    let sample = sampleValues.get(index)
+    if (!sample) {
+      sample = { index, count: draw.samples, u: index / Math.max(1, draw.samples - 1) }
+      sampleValues.set(index, sample)
+    }
+    const { u } = sample
+    if (time !== timeValue.ms) timeValue = { ms: time, s: time / 1000 }
+    values.time = timeValue
+    values.sample = sample
     const results: Variables = {}
     const guideRadii: number[] = []
     const paints: { paint: Paint; values: Variables; fields: [ColorField, Formula][] }[] = []
     const placements: ({ frame: Frame; radius: number } | undefined)[] = []
     const rotations: ([Axis, number][])[] = []
-    for (const [scopeIndex, scope] of chain.entries()) {
+    for (let scopeIndex = 0; scopeIndex < chain.length; scopeIndex++) {
+      const scope = chain[scopeIndex]
       const copy = scope.copy
       if (copy) {
         const ordinal = Math.floor(flat / strides[scopeIndex]) % copy.count
-        const u = ordinal / (copy.guide ? copy.count : Math.max(1, copy.count - 1))
-        values[copy.name] = { index: ordinal, count: copy.count, u }
+        const copyValues = copies[scopeIndex]!
+        let copyValue = copyValues.get(ordinal)
+        if (!copyValue) {
+          copyValue = { index: ordinal, count: copy.count, u: ordinal / (copy.guide ? copy.count : Math.max(1, copy.count - 1)) }
+          copyValues.set(ordinal, copyValue)
+        }
+        values[copy.name] = copyValue
         if (copy.guide) {
           const radius = guideRadii[guideIndexes.get(copy.guide)!]
           const phase = copy.phase ? evaluateFormula(copy.phase, values, 'scalar') : 0
-          placements[scopeIndex] = { frame: basis(copy.guide.plane, u + phase), radius }
+          placements[scopeIndex] = { frame: basis(copy.guide.plane, copyValue.u + phase), radius }
         }
       }
-      for (const binding of scope.lets) values[binding.name] = binding.formula(values)
+      for (const binding of bindings[scopeIndex]) values[binding.name] = binding.evaluate(flat, time, values)
       if (scope.guide) guideRadii[guideIndexes.get(scope.guide)!] = evaluateFormula(scope.guide.radius, values, 'scalar')
-      rotations[scopeIndex] = scope.rotations.map(({ axis, angle }) => [axis, evaluateFormula(angle, values, 'scalar')])
-      const winningFields = colorsByScope.get(scope)
-      if (winningFields) paints.push({ paint: scope.paint!, values: { ...values }, fields: winningFields })
+      if (scope.rotations.length) rotations[scopeIndex] = scope.rotations.map(({ axis, angle }) => [axis, evaluateFormula(angle, values, 'scalar')])
+      const paint = scopePaints[scopeIndex]
+      if (paint) {
+        const scoped: Variables = {}
+        for (const name of paint.inputs) if (Object.hasOwn(values, name)) scoped[name] = values[name]
+        paints.push({ paint: paint.paint, values: scoped, fields: paint.fields })
+      }
     }
     let p: Vec3
     const shape = draw.shape
-    let frame = shape.kind === 'circle' ? basis(shape.plane, u) : undefined
+    let frame: Frame | undefined
+    if (shape.kind === 'circle') {
+      frame = circleFrames.get(index)
+      if (!frame) circleFrames.set(index, frame = basis(shape.plane, u))
+    }
     if (shape.kind === 'path') {
       const start = evaluateFormula(shape.start, values, 'scalar')
       const end = shape.end ? evaluateFormula(shape.end, values, 'scalar') : start
@@ -429,7 +506,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       p = scaled(frame.radial, radius)
     } else if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shape.radius, values, 'scalar'))
     else if (shape.kind === 'curve') p = [...evaluateFormula(shape.position, values, 'vector')]
-    else if (shape.kind === 'figure') p = [...(vars.seed as { pos: Vec3 }).pos]
+    else if (shape.kind === 'figure') p = [...(values.seed as { pos: Vec3 }).pos]
     else {
       const start = evaluateFormula(shape.start, values, 'scalar')
       const end = evaluateFormula(shape.end, values, 'scalar')
@@ -442,21 +519,23 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       else p[{ radial: 0, normal: 1, tangent: 2 }[axis]] += delta
     }
     for (let scopeIndex = chain.length - 1; scopeIndex >= 0; scopeIndex--) {
-      for (const [axis, angle] of rotations[scopeIndex]) p = rotate(p, axis, angle)
+      const scopedRotations = rotations[scopeIndex]
+      if (scopedRotations) for (const [axis, angle] of scopedRotations) p = rotate(p, axis, angle)
       const placement = placements[scopeIndex]
       if (placement) {
         const { frame: f, radius } = placement
         p = sum(sum(scaled(f.radial, radius + p[0]), scaled(f.normal, p[1])), scaled(f.tangent, p[2]))
       }
     }
-    if (draw.paint) {
-      const fields = colorsByScope.get(paintScopes.at(-1)!)
-      if (fields) paints.push({ paint: draw.paint, values, fields })
-    }
     for (const { paint, values: paintValues, fields } of paints) {
       for (const binding of paint.lets) paintValues[binding.name] = binding.formula(paintValues)
       for (const [field, formula] of fields) results[field] =
         field === 'color' ? evaluateFormula(formula, paintValues, 'vector') : evaluateFormula(formula, paintValues, 'scalar')
+    }
+    if (directPaint) {
+      for (const binding of directPaint.paint.lets) values[binding.name] = binding.formula(values)
+      for (const [field, formula] of directPaint.fields) results[field] =
+        field === 'color' ? evaluateFormula(formula, values, 'vector') : evaluateFormula(formula, values, 'scalar')
     }
     results.pos = p
     return results
@@ -480,9 +559,27 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const sample = draw.shape.kind === 'figure'
     ? { kind: 'figure' as const, count, samples: draw.samples, figure: draw.shape.figure }
     : { kind: 'count' as const, count }
+  const lets = new Map([[resultKey, compute]])
+  const otherRoots = new Set(rootNames.filter(name => name !== 'i' && name !== 't' && name !== 'time' && name !== 'sample'))
+  if (draw.shape.kind !== 'figure' && sourceFormulas.every(formula =>
+    !formula?.inputs?.some(input => otherRoots.has(input.split('.')[0])))) sampleOnlyPrograms.set(lets, sampleProgram)
   return { ...base, origin, look: inheritedLook, dryrun, action: 'burst', mode: 'instanced', life,
     sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
-    lets: new Map([[resultKey, compute]]), birth: motion, motion }
+    lets, birth: motion, motion }
+}
+
+function cacheBinding(formula: Formula, domains: { count: number; stride: number }[], timed: boolean) {
+  let time = NaN
+  let cache: (Value | undefined)[] = []
+  return (flat: number, tickTime: number, values: Variables) => {
+    if (timed && tickTime !== time) {
+      time = tickTime
+      cache = []
+    }
+    let slot = 0
+    for (const { count, stride } of domains) slot = slot * count + Math.floor(flat / stride) % count
+    return cache[slot] ?? (cache[slot] = formula(values))
+  }
 }
 
 function basis(plane: Plane, u: number): Frame {

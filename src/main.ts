@@ -12,6 +12,7 @@ import { formulaDraftCompletion } from './command/completion.ts'
 import { language, localize, t } from './i18n/locale.ts'
 import { locatedDiagnosticText } from './i18n/diagnostics.ts'
 import { createPreview } from './preview/create-preview.ts'
+import { composePlayback } from './preview/compose-playback.ts'
 import { EMPTY_FRAME, TICKS_PER_SECOND, type Frame, type Preview } from './preview/model.ts'
 import { Viewport } from './preview/viewport.ts'
 import { makeEditor } from './ui/editor.ts'
@@ -73,6 +74,7 @@ try {
   console.error(error)
 }
 let preview: Preview | undefined
+let composeBuffer: ReturnType<typeof composePlayback>
 let frame = EMPTY_FRAME
 let autoStart = locationOptions.autoplay
 let previousTick = -1
@@ -147,6 +149,8 @@ function refreshCommand(source: string, reset = false, typing = false) {
   if (parsed.command) {
     try {
       const model = createPreview(parsed.command, loadPoints)
+      composeBuffer?.dispose()
+      composeBuffer = composePlayback(source, parsed.command, model.duration)
       preview = model
       assets.setActive(model.textures ?? [])
       if (model.reloadTextures && source !== lastReload) {
@@ -168,6 +172,8 @@ function refreshCommand(source: string, reset = false, typing = false) {
   if (issue) {
     const clear = reset || !source.trim() || issue.key === 'issue.animation'
     if (clear) {
+      composeBuffer?.dispose()
+      composeBuffer = undefined
       preview = undefined
       player.replace(0, true)
       viewport?.setPreview(undefined)
@@ -210,6 +216,7 @@ function updateFrame() {
       refreshReadouts()
     }
     viewport?.setFrame(frame)
+    composeBuffer?.prepare(player.frame)
   }
   const tick = Math.round(player.frame)
   const disabled = !player.duration
@@ -410,7 +417,9 @@ function render(time: number) {
     pendingCommand = undefined
     refreshCommand(source, false, typing)
   }
-  if (player.playing) player.advance(dt, locationOptions.only)
+  if (player.playing) {
+    if (composeBuffer?.ready(time) !== false) player.advance(dt, locationOptions.only)
+  } else composeBuffer?.resetStart()
   if (pendingSeek || previousTick !== player.frame) updateFrame()
   viewport?.render(dt)
   requestAnimationFrame(render)

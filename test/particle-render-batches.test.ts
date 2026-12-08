@@ -44,3 +44,17 @@ test('strand batches retain a trail after a full set of strand segments', () => 
   assert.deepEqual(scene.children.map(object => (object as Mesh).geometry.drawRange.count / 6),
     [2048, 2048, 2048, 2048, 1])
 })
+
+test('indexed strand quads preserve corner positions, UVs and triangle winding after a degenerate segment', () => {
+  const scene = new Scene()
+  const strands = new Strands(scene, assets, transparency, batchSize)
+  const at = (x: number, y: number): Point => ({ ...point, position: [x, y, -2] })
+  const from = at(3, 2), to = at(5, 2)
+  strands.write([{ from, to: from }, { from, to, edge: [at(3, 1), at(5, 1)],
+    range: [.25, .75], across: [.125, .875] }], [], new Vector3())
+  const { geometry } = scene.children[0] as Mesh
+  assert.equal(geometry.drawRange.count, 6)
+  assert.deepEqual(Array.from(geometry.index!.array.slice(0, 6)), [0, 1, 2, 2, 1, 3])
+  assert.deepEqual(Array.from(geometry.getAttribute('position').array.slice(0, 12)), [0, 0, 0, 0, -1, 0, 2, 0, 0, 2, -1, 0])
+  assert.deepEqual(Array.from(geometry.getAttribute('uv').array.slice(0, 8)), [.25, .875, .25, .125, .75, .875, .75, .125])
+})
