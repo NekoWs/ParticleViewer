@@ -10,6 +10,7 @@ import { commandCompletion } from '../src/command/completion.ts'
 import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import type { Trail } from '../src/preview/model.ts'
+import { querySegmentIndices } from '../src/preview/pointsets.ts'
 import { trailPath, trailSegments } from '../src/preview/trails.ts'
 
 function preview(...lines: string[]) {
@@ -29,6 +30,70 @@ test('local point sets preserve authored order through transform, filter, draw a
   )
   assert.equal(model.frame(0).count, 3)
   assert.deepEqual(model.frame(6).points.map(point => point.position), [[0, 0, 0], [1, 0, 0], [2, 0, 0]])
+})
+
+test('point set segment queries include caps and boundary points in original index order', () => {
+  const declaration = 'pdraw particle pointset define seeds points 8 0 0 0 2 1 0 2 1 0 -1 0 0 5 0 0 2 1.01 0 5.1 0 0 4 0 0'
+  const query = 'pdraw particle pointset query_segment seeds 0 0 0 4 0 0 radius 1 into storage demo:query hits.indices'
+  const result = parseCommand(declaration + '\n' + query)
+  assert.ok(result.command?.kind === 'sequence')
+  const [define, selection] = result.command.commands.map(entry => entry.command)
+  assert.ok(define.kind === 'pointset' && define.op === 'define' && define.target.kind === 'points')
+  assert.ok(selection.kind === 'pointset' && selection.op === 'query_segment')
+  const { start, end, radius } = selection
+  const { points } = define.target
+  assert.deepEqual(querySegmentIndices(points, start, end, radius), [0, 1, 2, 3, 4, 7])
+  assert.deepEqual(querySegmentIndices(points, start, start, radius), [0, 3])
+  assert.deepEqual(querySegmentIndices(points, start, end, 0), [0, 7])
+  assert.deepEqual(querySegmentIndices(points, [10, 0, 0], [12, 0, 0], radius), [])
+  assert.deepEqual(querySegmentIndices([[1e-200, 0, 0], [1e-200, 1e-201, 0]], [0, 0, 0], [2e-200, 0, 0], 0), [0])
+  assert.deepEqual(querySegmentIndices([[0, 0, 0], [0, 2e307, 0]], [-1e308, 0, 0], [1e308, 0, 0], 1e307), [0])
+  assert.deepEqual(querySegmentIndices([[1e300, 1e-200, 0], [1e300, .5, .5]], [1e300, 0, 0], [1e300, 1, 1], 0), [1])
+  assert.deepEqual(querySegmentIndices([[0, 1, 0], [0, 0, 0]], [-1e16, -1e16, 0], [1, 1, 0], 0), [1])
+  const model = createPreview(result.command)
+  assert.deepEqual(model.notes?.at(-1), {
+    key: 'notice.pointsetQuery', args: { name: 'seeds', count: 6, storage: 'demo:query', path: 'hits.indices' },
+  })
+  assert.equal(model.frame(0).count, points.length)
+  const stored = model.queryStorage?.get('demo:query')?.get('hits')
+  assert.ok(stored instanceof Map)
+  assert.deepEqual(stored.get('indices'), [0, 1, 2, 3, 4, 7].map(index => ({ index })))
+  assert.throws(() => preview(query), { key: 'issue.localName' })
+  for (const invalid of [
+    query.replace('radius 1', 'radius -1'),
+    query.replace('radius 1', 'radius 1e309'),
+    query.replace('seeds 0', 'seeds NaN'),
+    query.replace('demo:query', 'Demo:query'),
+    query.replace('hits.indices', 'hits[0]'),
+    query + ' dryrun',
+  ]) assert.ok(parseCommand(invalid).issue, invalid)
+
+  const source = declaration + '\npdraw particle pointset query_segment '
+  assert.ok(commandCompletion(source, source.length)?.options.some(option => option.label === 'seeds'))
+})
+
+test('point set queries write scoped storage, preserve siblings and replace lists with empty results', () => {
+  const define = 'pdraw particle pointset define seeds points 1 0 0 0'
+  const command = 'pdraw particle pointset query_segment seeds 0 0 0 0 0 0 radius 0 into storage '
+  const first = command + 'query hits.indices'
+  const model = preview(define, first, command + 'minecraft:query hits.__proto__',
+    command.replaceAll('0 0 0', '1 1 1') + ':query hits.indices', command + 'demo:query hits.indices')
+  const hits = model.queryStorage?.get('minecraft:query')?.get('hits')
+  assert.ok(hits instanceof Map)
+  assert.deepEqual(hits.get('indices'), [])
+  assert.deepEqual(hits.get('__proto__'), [{ index: 0 }])
+  assert.throws(() => preview(define, first, command + 'minecraft:query hits.indices.child'), { key: 'issue.queryStoragePath' })
+})
+
+test('query storage respects Minecraft NBT depth for empty and populated hits', () => {
+  const define = 'pdraw particle pointset define seeds points 1 0 0 0'
+  const command = 'pdraw particle pointset query_segment seeds 0 0 0 0 0 0 radius 0 into storage demo:depth '
+  const path = (depth: number) => Array(depth).fill('a').join('.')
+  assert.doesNotThrow(() => preview(define, command + path(509)))
+  assert.throws(() => preview(define, command + path(510)), { key: 'issue.queryStoragePath' })
+  const miss = command.replaceAll('0 0 0', '1 1 1')
+  assert.doesNotThrow(() => preview(define, miss + path(511)))
+  assert.throws(() => preview(define, miss + path(512)), { key: 'issue.queryStoragePath' })
 })
 
 test('if, repeat, and parameterized templates share the delay cursor and member count', () => {

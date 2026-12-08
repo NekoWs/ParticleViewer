@@ -5,10 +5,12 @@ import type { ParsedCommand } from '../src/command/parse.ts'
 import { sampleFigure } from '../src/preview/geometry.ts'
 import { TICKS_PER_SECOND } from '../src/preview/model.ts'
 import { pointSetOperation } from '../src/preview/pointsets.ts'
+import { QueryStorage } from '../src/preview/query-storage.ts'
 
 export function drawStats(parsed: ParsedCommand) {
   const entries = parsed.kind === 'sequence' ? parsed.commands : [{ command: parsed, start: 0 }]
   const pointSets = new Map<string, Vec3[]>()
+  const storage = new QueryStorage()
   const unresolved = new Set<string>()
   const missingResource = Symbol()
   const resolve: PointResolver = target => {
@@ -66,6 +68,13 @@ export function drawStats(parsed: ParsedCommand) {
 
   function updatePointSet(command: Extract<LocalOperation, { kind: 'pointset' }>) {
     if (command.op === 'list' || command.op === 'inspect') return
+    if (command.op === 'query_segment') {
+      if (!pointSets.has(command.source) && !unresolved.has(command.source)) {
+        throw new CommandIssue('issue.localName', command.offset, { name: command.source })
+      }
+      storage.write(command.storage, command.path, [], command.offset)
+      return
+    }
     if (command.op === 'delete') {
       if (!command.dryrun) { pointSets.delete(command.name); unresolved.delete(command.name) }
       return

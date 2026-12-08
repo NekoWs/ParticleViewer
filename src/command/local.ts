@@ -18,6 +18,7 @@ type PointSetOp =
   | { op: 'filter'; source: string; formula: Formula; name: string }
   | { op: 'sort'; source: string; axis: Axis | 'index'; name: string }
   | { op: 'shuffle'; source: string; seed: bigint; name: string }
+  | { op: 'query_segment'; source: string; start: Vec3; end: Vec3; radius: number; storage: string; path: string }
   | { op: 'list' }
   | { op: 'inspect'; name: string }
   | { op: 'delete'; name: string }
@@ -87,7 +88,7 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
       command = { kind: 'control', op: verb, target, name, mode, replacement }
     }
   }
-  return { ...command, offset, dryrun: input.finish() }
+  return { ...command, offset, dryrun: input.finish(command.kind !== 'pointset' || command.op !== 'query_segment') }
 }
 
 export function parseEmitterControl(input: CommandInput): LocalOperation {
@@ -131,7 +132,7 @@ export function parseRuntime(input: CommandInput): LocalOperation {
 }
 
 function readPointSet(input: CommandInput, warnings: Set<string>): PointSetOp {
-  const op = input.choice(['define', 'copy', 'transform', 'combine', 'filter', 'sort', 'shuffle', 'list', 'inspect', 'delete'] as const)
+  const op = input.choice(['define', 'copy', 'transform', 'combine', 'filter', 'sort', 'shuffle', 'query_segment', 'list', 'inspect', 'delete'] as const)
   if (op === 'list') return { op }
   if (op === 'delete') return { op, name: pattern(input) }
   const source = input.name(op === 'define' ? undefined : 'pointset')
@@ -164,6 +165,20 @@ function readPointSet(input: CommandInput, warnings: Set<string>): PointSetOp {
       return { op, source, other: input.name('pointset'), name: into() }
     case 'filter': return { op, source, formula: readFormula(input, 'arg.formula', new Set(['x', 'y', 'z', 'i', 'n', 'u'])), name: into() }
     case 'sort': return { op, source, axis: input.choice([...axes, 'index'] as const), name: into() }
+    case 'query_segment': {
+      const start = input.vector('arg.position')
+      const end = input.vector('arg.position')
+      input.expect('radius')
+      const radius = input.number('radius', 0)
+      input.expect('into')
+      input.expect('storage')
+      const storageId = input.value('arg.storage')
+      if (!/^(?:[a-z0-9_.-]*:)?[a-z0-9/._-]+$/.test(storageId)) input.fail('issue.expected', { label: 'arg.storage' })
+      const storage = storageId.includes(':') ? storageId.replace(/^:/, 'minecraft:') : 'minecraft:' + storageId
+      const path = input.value('arg.path')
+      if (!/^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*$/.test(path)) input.fail('issue.expected', { label: 'arg.path' })
+      return { op, source, start, end, radius, storage, path }
+    }
     case 'shuffle': {
       const raw = input.take('seed') ? input.value('seed', 'number') : '0'
       if (!/^[+-]?\d{1,19}$/.test(raw)) input.fail('issue.number', { label: 'seed' })

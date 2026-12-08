@@ -9,7 +9,8 @@ import { drawing } from './drawing.ts'
 import { emission, REWIND_PARTICLE_BUDGET } from './emission.ts'
 import { subtract } from './geometry.ts'
 import { type Frame, type Preview } from './model.ts'
-import { pointSetOperation } from './pointsets.ts'
+import { pointSetOperation, querySegmentIndices } from './pointsets.ts'
+import { QueryStorage } from './query-storage.ts'
 import { forceFields } from './fields.ts'
 import { coverage } from './coverage.ts'
 import { LocalRuntime } from './runtime.ts'
@@ -26,6 +27,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
   const anonymous: Preview[] = []
   const emitters = new Map<string, EmitterEntry>()
   const pointsets = new Map<string, Vec3[]>()
+  const storage = new QueryStorage()
   const programs = new Map<string, ProgramTemplate>()
   const templates = new Map<string, EmitterTemplate>()
   const fields = new Map<string, Field>()
@@ -100,7 +102,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     bounds: [...previewPoints, ...previews.flatMap(model => model.bounds)],
     warnings: [...new Set([...warnings, ...previews.flatMap(model => model.warnings)])],
     textures: [...new Set(previews.flatMap(model => model.textures ?? []))],
-    notes: notes.slice(-5), camera, reloadTextures,
+    notes: notes.slice(-5), queryStorage: storage.records, camera, reloadTextures,
     frame(tick) {
       if (!previews.length) return fallback
       if (previews.length === 1) return previews[0].frame(tick)
@@ -189,7 +191,12 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
       case 'pointset':
         if (command.op === 'list') list(pointsets)
         else if (command.op === 'delete') remove(pointsets, command.name, command.dryrun)
-        else {
+        else if (command.op === 'query_segment') {
+          const points = requireName(pointsets, command.source)
+          const indices = querySegmentIndices(points, command.start, command.end, command.radius)
+          storage.write(command.storage, command.path, indices, command.offset)
+          notify('notice.pointsetQuery', { name: command.source, count: indices.length, storage: command.storage, path: command.path })
+        } else {
           const localResolve: PointResolver = (target, count) => target.kind === 'group'
             ? resolver(target, count).map(point => subtract(point, requireName(named, target.name).command.pivot))
             : resolver(target, count)

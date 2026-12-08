@@ -2,6 +2,7 @@ import type { Look, RGBA } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
 import type { MessageArgs } from '../command/input.ts'
 import type { CameraShot } from '../command/local.ts'
+import type { QueryStorageCompound } from './query-storage.ts'
 
 export type Point = {
   position: Vec3; color: RGBA; look: Look; scale: number; velocity?: Vec3
@@ -22,6 +23,7 @@ export interface Preview {
   warnings: string[]
   textures?: string[]
   notes?: { key: string; args: MessageArgs }[]
+  queryStorage?: ReadonlyMap<string, QueryStorageCompound>
   camera?: CameraShot
   reloadTextures?: boolean
   frame(tick: number): Frame
