@@ -41,7 +41,8 @@ export function gameError(issue: CommandIssue, locale: Language = language()) {
   return game[locale][key].replace(/%(\d+)\$[sdf]/g, (_, index: string) => String(values[Number(index) - 1] ?? ''))
 }
 
-export const diagnosticText = (issue: CommandIssue) => gameError(issue) ?? t(issue.key, issue.args)
+export const diagnosticText = (issue: CommandIssue, locale = language()) =>
+  gameError(issue, locale) ?? t(issue.key, issue.args, locale)
 
 export function locatedDiagnosticText(issue: CommandIssue, source: string) {
   const lines = source.slice(0, issue.offset).split('\n')

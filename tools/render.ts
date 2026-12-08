@@ -8,9 +8,10 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
+import { CommandIssue } from '../src/command/input.ts'
+import { parseCommand } from '../src/command/parse.ts'
 import { DEFAULT_FILMSTRIP_SAMPLES, filmstripTimes, MAX_FILMSTRIP_SAMPLES, parseFilmstripTimes, type FilmstripSampling } from '../src/preview/filmstrip.ts'
+import { commandDiagnostic, formatDiagnostic } from './command-diagnostic.ts'
 import type {} from './render-page.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -18,9 +19,11 @@ const help = `Render a ParticleDrawing command using the same scene renderer as 
 
   npm run --silent render -- --command "/pdraw draw circle radius 3" --output render.png
   npm run --silent render -- --command-file demo.mcfunction --output render.mp4 --filmstrip strip.png --times 0,0.5,1
+  npm run --silent validate -- --command-file demo.mcfunction
 
 Input (choose one)
   --command TEXT | --command-file PATH | --stdin
+  --validate-only    Check commands and report draw statistics as JSON without opening a browser.
   --asset PATH        Local ZIP, JAR, PNG or OBJ. Repeat to load more.
 
 Output (choose one or both)
@@ -39,13 +42,15 @@ Output (choose one or both)
   --channel NAME      Playwright channel, e.g. chrome or msedge.
 
 Choose one of --samples, --interval or --times. Filmstrips support up to ${MAX_FILMSTRIP_SAMPLES} thumbnails.
-Install a browser with npx playwright install chromium, or use an installed Chrome/Edge.
-The result is one JSON object on stdout. Existing files are preserved.`
+Rendering tries Playwright Chromium, Chrome, then Edge unless --channel is set.
+Install Playwright Chromium with npx playwright install chromium.
+Successful runs and validation errors write one JSON object on stdout. Existing files are preserved.`
 
 function parseOptions() {
   const { values } = parseArgs({ options: {
     help: { type: 'boolean', short: 'h' }, command: { type: 'string' },
     'command-file': { type: 'string' }, stdin: { type: 'boolean' }, asset: { type: 'string', multiple: true },
+    'validate-only': { type: 'boolean' },
     output: { type: 'string' }, filmstrip: { type: 'string' }, start: { type: 'string' },
     seconds: { type: 'string' }, fps: { type: 'string' }, bitrate: { type: 'string' }, samples: { type: 'string' },
     interval: { type: 'string' }, times: { type: 'string' }, columns: { type: 'string' },
@@ -55,6 +60,11 @@ function parseOptions() {
   if (values.help) return
   if ([values.command !== undefined, Boolean(values['command-file']), Boolean(values.stdin)].filter(Boolean).length !== 1) {
     throw new Error('Choose exactly one of --command, --command-file or --stdin.')
+  }
+  if (values['validate-only']) {
+    const renderOption = Object.keys(values).find(key => !['command', 'command-file', 'stdin', 'validate-only'].includes(key))
+    if (renderOption) throw new Error(`--${renderOption} is only available when rendering.`)
+    return { mode: 'validate' as const, values }
   }
   const output = values.output && resolve(values.output), filmstrip = values.filmstrip && resolve(values.filmstrip)
   if (!output && !filmstrip) throw new Error('Choose --output, --filmstrip, or both.')
@@ -82,7 +92,7 @@ function parseOptions() {
   }
   const columns = values.columns === undefined ? undefined : numeric('columns', values.columns, 1, 1, MAX_FILMSTRIP_SAMPLES)
   return {
-    values, output, filmstrip, ext, width, height, sampling, columns,
+    mode: 'render' as const, values, output, filmstrip, ext, width, height, sampling, columns,
     start: numeric('start', values.start, 0, 0, Infinity, false),
     seconds: numeric('seconds', values.seconds, 5, .05, 60, false),
     fps: numeric('fps', values.fps, 24, 1, 60),
@@ -100,12 +110,13 @@ function numeric(name: string, raw: string | undefined, fallback: number, min: n
 }
 
 async function openBrowser(channel?: string) {
-  let lastError: unknown
+  const { chromium } = await import('playwright')
+  const failures: string[] = []
   for (const name of channel ? [channel] : ['chromium', 'chrome', 'msedge']) {
     try { return await chromium.launch({ channel: name, args: ['--enable-unsafe-swiftshader'] }) }
-    catch (error) { lastError = error }
+    catch (error) { failures.push(`${name}: ${errorMessage(error).split('\n')[0]}`) }
   }
-  throw new Error('Unable to launch Chromium. Install it with npx playwright install chromium or pass --channel chrome.', { cause: lastError })
+  throw new Error(['Unable to launch a browser. Install Playwright Chromium with npx playwright install chromium, or select a local browser with --channel.', ...failures].join('\n'))
 }
 
 async function renderVideo(path: string, fps: number, frames: AsyncIterable<Buffer>, bitrateMbps?: number) {
@@ -148,11 +159,32 @@ async function readStdin() {
 async function main() {
   const options = parseOptions()
   if (!options) { console.log(help); return }
-  const { values, width, height, output, filmstrip, start } = options
-  for (const target of [output, filmstrip]) if (target) await checkOutput(target)
-  const command = values.command ?? (values['command-file'] ? await readFile(values['command-file'], 'utf8') : await readStdin())
-  if (!command.trim()) throw new Error('The command input is empty.')
+  const { values } = options
+  if (options.mode === 'render') {
+    for (const target of [options.output, options.filmstrip]) if (target) await checkOutput(target)
+  }
+  const source = (values.command ?? (values['command-file'] ? await readFile(values['command-file'], 'utf8') : await readStdin())).replace(/^\uFEFF/, '')
+  try {
+    const parsed = parseCommand(source)
+    if (parsed.issue) throw parsed.issue
+    if (!parsed.command) throw new CommandIssue('issue.empty', 0, {}, 'incomplete')
+    if (options.mode === 'validate') {
+      const { drawStats } = await import('./validate.ts')
+      console.log(JSON.stringify({ ok: true, ...drawStats(parsed.command), warnings: parsed.warnings }))
+      return
+    }
+  } catch (error) {
+    if (error instanceof CommandIssue) {
+      if (options.mode === 'render') throw new Error(formatDiagnostic(error, source))
+      console.log(JSON.stringify({ ok: false, error: commandDiagnostic(error, source) }))
+      process.exitCode = 1
+      return
+    }
+    throw error
+  }
 
+  const { width, height, output, filmstrip, start } = options
+  const { createServer } = await import('vite')
   const server = await createServer({ root, logLevel: 'silent', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } })
   let browser: Awaited<ReturnType<typeof openBrowser>> | undefined
   let temporary: string | undefined
@@ -166,7 +198,7 @@ async function main() {
     await page.waitForFunction(() => Boolean(window.particleRender))
     if (values.asset?.length) await page.locator('#render-assets').setInputFiles(values.asset)
     const { seconds: duration } = await page.evaluate(({ command, grid }) => window.particleRender.prepare(command, grid),
-      { command: command.replace(/^\uFEFF/, ''), grid: Boolean(values.grid) })
+      { command: source, grid: Boolean(values.grid) })
     if (start > duration || start === duration && (options.ext === '.mp4' || filmstrip)) throw new Error('--start is outside the render interval.')
     const seconds = Math.min(options.seconds, duration - start)
     const times = filmstrip ? filmstripTimes(start, Math.min(start + options.seconds, duration), options.sampling) : undefined
@@ -213,7 +245,11 @@ async function main() {
   }
 }
 
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+
 main().catch(error => {
-  console.error(error instanceof Error ? error.message : String(error))
+  const message = errorMessage(error)
+  if (process.argv.includes('--validate-only', 2)) console.log(JSON.stringify({ ok: false, error: { message } }))
+  else console.error(message)
   process.exitCode = 1
 })

@@ -117,7 +117,7 @@ Replace the local origin with your hosted URL when embedding on a remote page.
 
 ## Render from the command line
 
-The CLI uses the same scene renderer as the browser workspace. Install a Chromium build with `npx playwright install chromium`, or select an installed browser with `--channel chrome` or `--channel msedge`. MP4 export requires FFmpeg with libx264 on your PATH.
+The CLI uses the same scene renderer as the browser workspace. It tries Playwright Chromium, Chrome, then Edge. Use `npx playwright install chromium` to install Playwright Chromium, or pass `--channel chrome` or `--channel msedge` to select one browser explicitly. MP4 export requires FFmpeg with libx264 on your PATH.
 
 ```sh
 npm run --silent render -- --command "/pdraw draw circle radius 3 count 96" --output scene.png
@@ -130,6 +130,17 @@ npm run --silent render -- --help
 Use `--stdin` for piped input and `--start` to select the first timestamp. Set video dimensions with `--width` and `--height`, the frame rate with `--fps`, and the MP4 target bitrate in Mbps with `--bitrate`. Repeat `--asset` to load local ZIP, JAR, PNG, or OBJ files. The CLI writes one JSON result with the output paths and timing metadata.
 
 Choose one filmstrip sampling option. `--samples` takes a frame at the start of each of the requested number of equally sized segments. `--interval` starts at `--start` and takes a frame at each step within the range, including the end if it falls on a step. `--times` takes absolute timeline timestamps in the order given and accepts both ends of the range. The range lasts `--seconds` and is capped at the scene end. Use `--columns` to wrap the frames into rows.
+
+## Validate from the command line
+
+```sh
+npm run --silent validate -- --command-file demo.mcfunction
+npm run --silent render -- --validate-only --command "/pdraw draw circle radius 3 count 96"
+```
+
+Static validation uses the preview parser without opening a browser. It returns one JSON object. On success, `drawCount` counts standalone draw commands and draw statements in compose. `expandedPoints` includes `also` figures and compose repeats. It is `null` if a standalone draw needs a browser font or a point set that depends on a resource or scene state. `maxLifeSeconds` reports the longest declared draw lifetime, including defaults. It is `null` for an empty draw set or an unlimited lifetime, which also sets `unboundedLife`.
+
+On failure, the CLI exits with status 1. A command diagnostic gives the 1-based `line` and `column` plus an `excerpt` with a caret. Rendering prints command diagnostics to stderr. Use rendering to verify assets and frame-time behavior.
 
 ## Compatibility
 

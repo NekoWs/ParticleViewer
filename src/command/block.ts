@@ -36,10 +36,14 @@ export class BlockInput {
     return value
   }
 
-  choice<T extends string>(choices: readonly T[]): T {
+  choice<T extends string>(choices: readonly T[], issueKey?: string): T {
     this.input.suggest(choices)
-    if (!choices.includes(this.peek() as T)) this.input.want(choices.join('/'))
-    return this.word(choices.join('/')) as T
+    const label = choices.join('/')
+    if (!choices.includes(this.peek() as T)) {
+      if (issueKey) this.input.fail(issueKey, { label }, this.input.cursor, this.input.done ? 'incomplete' : 'error')
+      this.input.want(label)
+    }
+    return this.word(label) as T
   }
 
   expect(value: string) { this.choice([value]) }

@@ -289,6 +289,8 @@
   "issue.worldCommand": "“{token}”需要游戏世界、外部资源或已保存的对象。",
   "issue.unsupportedAction": "此预览器尚不支持动作“{token}”。",
   "issue.expected": "需要输入 {label}。",
+  "issue.composeFigureCount": "请省略 compose 图形中的 count，用 render points samples 设置采样数量。若图形支持 count，可在 particle draw 中使用。",
+  "issue.composeGlowMode": "请指定一种 glow 模式（{label}）。",
   "issue.unexpected": "意外的参数“{token}”。",
   "issue.quote": "字符串缺少闭合双引号。",
   "issue.escape": "无效的转义字符。",

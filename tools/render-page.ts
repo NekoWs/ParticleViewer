@@ -6,8 +6,7 @@ import { createPreview } from '../src/preview/create-preview.ts'
 import { filmstripCanvas, sceneCanvas } from '../src/preview/export-canvas.ts'
 import { TICKS_PER_SECOND, type Preview } from '../src/preview/model.ts'
 import { Viewport } from '../src/preview/viewport.ts'
-import { diagnosticText } from '../src/i18n/diagnostics.ts'
-import { setLanguage } from '../src/i18n/locale.ts'
+import { formatDiagnostic } from './command-diagnostic.ts'
 
 declare global {
   interface Window {
@@ -19,7 +18,6 @@ declare global {
   }
 }
 
-setLanguage('en')
 const host = document.querySelector<HTMLElement>('#render-host')!
 const files = document.querySelector<HTMLInputElement>('#render-assets')!
 const assets = new ParticleAssets(() => {})
@@ -29,10 +27,12 @@ let output: ReturnType<typeof sceneCanvas>
 let viewport: Viewport
 let model: Preview
 let sourceCanvas: HTMLCanvasElement
+let sourceText: string
 
-const explain = (error: CommandIssue) => new Error(diagnosticText(error) + ' [' + error.key + ' at ' + error.offset + ']')
+const explain = (error: CommandIssue) => new Error(formatDiagnostic(error, sourceText))
 
 async function prepare(source: string, grid: boolean) {
+  sourceText = source
   const parsed = parseCommand(source)
   if (parsed.issue) throw explain(parsed.issue)
   if (!parsed.command) throw new Error('Enter at least one ParticleDrawing command.')

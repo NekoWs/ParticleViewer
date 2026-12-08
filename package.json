@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "render": "node tools/render.ts",
+    "validate": "node tools/render.ts --validate-only",
     "test": "node --test",
     "typecheck": "tsc --noEmit"
   },

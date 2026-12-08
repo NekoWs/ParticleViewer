@@ -117,7 +117,7 @@ pdraw particle emitter sparks at ~ ~ ~ {
 
 ## 命令行渲染
 
-命令行工具和网页工作区使用同一个场景渲染器。可用 `npx playwright install chromium` 安装 Chromium，或用 `--channel chrome`、`--channel msedge` 指定已安装的浏览器。MP4 导出需要 PATH 上带 libx264 的 FFmpeg。
+命令行工具和网页工作区使用同一个场景渲染器。默认依次尝试 Playwright Chromium、本机 Chrome 和 Edge。可用 `npx playwright install chromium` 安装 Playwright Chromium，或用 `--channel chrome`、`--channel msedge` 显式指定一个浏览器。MP4 导出需要 PATH 上带 libx264 的 FFmpeg。
 
 ```sh
 npm run --silent render -- --command "/pdraw draw circle radius 3 count 96" --output scene.png
@@ -130,6 +130,17 @@ npm run --silent render -- --help
 用 `--stdin` 从管道读取命令，`--start` 指定起始时间。`--width` 和 `--height` 设置视频尺寸，`--fps` 设置帧率，`--bitrate` 以 Mbps 指定 MP4 的目标码率。可重复使用 `--asset` 载入本地 ZIP、JAR、PNG 或 OBJ。工具通过一行 JSON 返回输出路径和采样时间信息。
 
 胶片条有三种取帧参数，每次选用一种。`--samples` 将范围均分成指定段数，每段取第一帧。`--interval` 从 `--start` 开始按固定间隔取帧，终点恰好落在间隔上时也会取一帧。`--times` 使用时间轴上的绝对秒数，按输入顺序排放，可填写范围的两个端点。范围长度由 `--seconds` 指定，最长到场景结束。用 `--columns` 设置每行列数。
+
+## 命令行校验
+
+```sh
+npm run --silent validate -- --command-file demo.mcfunction
+npm run --silent render -- --validate-only --command "/pdraw draw circle radius 3 count 96"
+```
+
+静态校验复用预览的命令解析器，无需启动浏览器。结果为一行 JSON。`drawCount` 统计独立 draw 命令和 compose 内的 draw 语句。`expandedPoints` 计入 `also` 图元和 compose 的重复展开。独立 draw 依赖浏览器字体，或依赖需要资源或场景状态的点集时，点数为 `null`。`maxLifeSeconds` 是包含默认值的最长声明寿命。没有 draw 或寿命无限时为 `null`，后者同时设置 `unboundedLife`。
+
+校验失败时退出码为 1。命令错误包含从 1 开始的 `line` 和 `column`，以及带指针的 `excerpt`。渲染模式把命令错误输出到 stderr。资源和逐帧行为可通过渲染验证。
 
 ## 兼容性
 

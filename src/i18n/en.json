@@ -289,6 +289,8 @@
   "issue.worldCommand": "“{token}” requires a game world, external resource, or saved object.",
   "issue.unsupportedAction": "The browser preview does not yet support “{token}”.",
   "issue.expected": "Expected {label}.",
+  "issue.composeFigureCount": "Omit count in compose and set the sample count with render points samples. To use count on a shape that supports it, use particle draw.",
+  "issue.composeGlowMode": "Specify one of the glow modes ({label}).",
   "issue.unexpected": "Unexpected argument “{token}”.",
   "issue.quote": "Close the string with a double quote.",
   "issue.escape": "Invalid escape sequence.",

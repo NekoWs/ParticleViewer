@@ -169,6 +169,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
             offsets.push([axis, parens(drawnNames)])
             input.suggest(['offset'])
           }
+          if (shape.kind === 'figure' && matches('count')) input.fail('issue.composeFigureCount', {}, input.skip())
           take('render')
           const ribbon = choose(['ribbon', 'points']) === 'ribbon'
           take('samples')
@@ -237,7 +238,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           symbol('=')
           p.fields[key] = untilBreak(allNames, key)
         } else if (key === 'glow') {
-          const mode = choose(['additive', 'normal', 'none'])
+          const mode = choose(['additive', 'normal', 'none'], 'issue.composeGlowMode')
           p.look.glow = mode !== 'none'
           p.look.additive = mode === 'additive'
         } else {

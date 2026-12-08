@@ -22,13 +22,13 @@ export function setLanguage(value: string) {
   try { localStorage.setItem(storageKey, current) } catch { /* The language remains active for this visit. */ }
 }
 
-export function t(key: string, args: MessageArgs = {}): string {
-  const messages = dictionaries[current] as Record<string, string>
+export function t(key: string, args: MessageArgs = {}, locale = current): string {
+  const messages = dictionaries[locale] as Record<string, string>
   const template = Object.hasOwn(messages, key) ? messages[key] : key
   return template.replace(/\{(\w+)\}/g, (raw, name: string) => {
     if (!Object.hasOwn(args, name)) return raw
     const value = args[name]
-    return typeof value === 'string' && value.startsWith('arg.') ? t(value) : String(value)
+    return typeof value === 'string' && value.startsWith('arg.') ? t(value, {}, locale) : String(value)
   })
 }
 
