@@ -140,6 +140,9 @@ export function mountLayout(root: HTMLElement) {
             <div class="axis-origin"></div>
           </div>
           <span class="viewport-toast" id="viewport-toast" role="status"></span>
+          <div class="command-drop" id="command-drop" aria-hidden="true" hidden>
+            <div><i data-icon="folder"></i><span data-i18n="editor.dropHint"></span></div>
+          </div>
         </div>
         <div class="timeline" id="timeline" role="group" data-label="timeline.title">
           <input id="progress" type="range" min="0" max="1" step="1" value="0" data-tip="timeline.drag" />

@@ -8,7 +8,7 @@ Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing co
 
 ## Features
 
-- Edit `/pdraw` commands and multi-command `.mcfunction` snippets with syntax highlighting, contextual completion, and local diagnostics.
+- Edit `/pdraw` commands and multi-command `.mcfunction` snippets with syntax highlighting, contextual completion, and local diagnostics. Drop a `.mcfunction` file onto the editor or preview to load it as the current script.
 - Inspect formulas as curves and edit colors with HSV, RGBA, or HEX controls.
 - Open the editor’s sparkles button to explore 30 components from four ParticleDrawing effects. Choose from tilted orbital rings, a spherical particle explosion, rotating cubes, and glass cracking and closing. Select a component to preview it, read its construction steps, and edit its commands.
 - Orbit, pan, and zoom in the 3D viewport. Play, scrub, or step through the simulation by frame or second.

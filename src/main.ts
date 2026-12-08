@@ -288,18 +288,55 @@ function updateTextureState() {
 
 get('clear').addEventListener('click', event => editor.replace('', !touchActivation(event)))
 const commandFile = get<HTMLInputElement>('command-file')
-get('open-command').addEventListener('click', () => commandFile.click())
-commandFile.addEventListener('change', async () => {
-  const file = commandFile.files?.[0]
-  if (!file) return
-  commandFile.value = ''
+const commandDrop = get('command-drop')
+let latestCommandImport = 0
+async function importCommand(file: File) {
+  const request = ++latestCommandImport
   try {
     const source = await file.text()
+    if (request !== latestCommandImport) return
     editor.replace(source)
     pendingCommand = undefined
     refreshCommand(editor.source, true)
-  } catch { toast('editor.openError') }
+    toast('editor.opened')
+  } catch {
+    if (request === latestCommandImport) toast('editor.openError')
+  }
+}
+get('open-command').addEventListener('click', () => commandFile.click())
+commandFile.addEventListener('change', () => {
+  const file = commandFile.files?.[0]
+  commandFile.value = ''
+  if (file) void importCommand(file)
 })
+if (!locationOptions.only) {
+  const dialogOpen = () => Boolean(root.querySelector('dialog[open]'))
+  const allowFileDrop = (event: DragEvent) => {
+    const transfer = event.dataTransfer
+    if (!transfer?.types.includes('Files')) return
+    event.preventDefault()
+    commandDrop.hidden = dialogOpen()
+    transfer.dropEffect = commandDrop.hidden ? 'none' : 'copy'
+  }
+  root.addEventListener('dragenter', allowFileDrop, true)
+  root.addEventListener('dragover', allowFileDrop, true)
+  root.addEventListener('dragleave', event => {
+    const next = event.relatedTarget
+    if (!(next instanceof Node && root.contains(next))) commandDrop.hidden = true
+  })
+  root.addEventListener('drop', event => {
+    commandDrop.hidden = true
+    const files = event.dataTransfer?.files
+    if (!files?.length) return
+    // Capture file drops before CodeMirror can insert them at the drop position.
+    event.preventDefault()
+    event.stopPropagation()
+    if (dialogOpen()) return
+    if (files.length !== 1) toast('editor.dropMultiple')
+    else if (!/\.mcfunction$/i.test(files[0].name)) toast('editor.dropUnsupported')
+    else void importCommand(files[0])
+  }, true)
+}
 get('inspect-command').addEventListener('click', () => {
   if (!editor.inspectSelection()) toast('editor.inspectHint')
 })
@@ -352,7 +389,9 @@ function syncFullscreen() {
 document.addEventListener('fullscreenchange', syncFullscreen)
 new MutationObserver(syncFullscreen).observe(panel, { attributeFilter: ['data-expanded'] })
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !document.querySelector('dialog[open]')) panel.removeAttribute('data-expanded')
+  if (event.key !== 'Escape') return
+  commandDrop.hidden = true
+  if (!document.querySelector('dialog[open]')) panel.removeAttribute('data-expanded')
 })
 playButton.addEventListener('click', () => { player.toggle(); updateFrame() })
 replayButton.addEventListener('click', () => { player.replay(); updateFrame() })
