@@ -7,7 +7,7 @@ export type HintContext = 'compose' | 'phased' | 'draw'
 export interface Span { from: number; to: number; kind: SyntaxKind; hintContext?: HintContext }
 export type Vec3 = [number, number, number]
 export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formula'
-export type NameCatalog = 'pointset' | 'emitter' | 'group' | 'template' | 'program'
+export type NameCatalog = 'pointset' | 'emitter' | 'emitterGroup' | 'group' | 'template' | 'program'
 export type CompletionSink = (values: Iterable<string>, kind: CompletionKind, names?: NameCatalog, from?: number,
   hintContext?: HintContext) => void
 
@@ -221,8 +221,8 @@ export class CommandInput {
     return ['true', 'false'].includes(value) ? this.choice(['true', 'false']) === 'true' : true
   }
 
-  finish() {
-    const dryrun = this.take('dryrun')
+  finish(allowDryrun = true) {
+    const dryrun = allowDryrun && this.take('dryrun')
     if (!this.done) this.fail('issue.unexpected', { token: this.peek() || this.source[this.cursor] }, this.cursor)
     return dryrun
   }

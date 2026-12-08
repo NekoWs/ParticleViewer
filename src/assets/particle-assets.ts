@@ -275,19 +275,33 @@ export class ParticleAssets {
     const [namespace, id] = ref.id.split(':')
     const sheet = documentJson(this.read('assets/' + namespace + '/particle_sheets/' + id + '.json'))
     const width = Number(sheet.frame_width), height = Number(sheet.frame_height), frames = Number(sheet.frames), fps = Number(sheet.fps)
-    const texture = typeof sheet.texture === 'string' ? resourceId(sheet.texture) : undefined
     if (![width, height, frames].every(Number.isInteger) || width < 1 || height < 1 || width > 4096 || height > 4096 ||
-      frames < 1 || frames > 256 || !(fps > 0 && fps <= 120) || !texture) throw Error('sheet definition')
-    const [domain, imagePath] = texture.split(':')
-    if (!imagePath.startsWith('textures/') || !imagePath.endsWith('.png')) throw Error('sheet texture')
-    if (domain === 'minecraft' && !this.read('assets/' + domain + '/' + imagePath)) await this.loadVanilla()
-    const image = await decode(this.read('assets/' + domain + '/' + imagePath))
-    const columns = image.width / width, rows = image.height / height
-    if (!Number.isInteger(columns) || !Number.isInteger(rows) || frames > columns * rows) {
-      image.texture.dispose()
-      throw Error('sheet dimensions')
+      frames < 1 || frames > 256 || !(fps > 0 && fps <= 120)) throw Error('sheet definition')
+    if (('texture' in sheet) === ('textures' in sheet)) throw Error('sheet texture')
+    const textures = 'texture' in sheet ? [sheet.texture] : sheet.textures
+    if (!Array.isArray(textures) || textures.length < 1 || textures.length > 16) throw Error('sheet textures')
+    let canvas: HTMLCanvasElement | undefined
+    for (const [i, name] of textures.entries()) {
+      const texture = typeof name === 'string' ? resourceId(name) : undefined
+      if (!texture) throw Error('sheet texture')
+      const [domain, imagePath] = texture.split(':')
+      if (!imagePath.startsWith('textures/') || !imagePath.endsWith('.png')) throw Error('sheet texture')
+      const path = 'assets/' + domain + '/' + imagePath
+      if (domain === 'minecraft' && !this.read(path)) await this.loadVanilla()
+      const tile = await bitmap(this.read(path))
+      try {
+        const totalWidth = tile.width * textures.length
+        if (!canvas) {
+          if (totalWidth % width || tile.height % height || frames > (totalWidth / width) * (tile.height / height)) {
+            throw Error('sheet dimensions')
+          }
+          canvas = canvasFor(totalWidth, tile.height)
+        } else if (totalWidth !== canvas.width || tile.height !== canvas.height) throw Error('sheet dimensions')
+        canvas.getContext('2d', { willReadFrequently: true })!.drawImage(tile, i * tile.width, 0)
+      } finally { tile.close() }
     }
-    return { image, frames, fps, columns, width, height, inset: .5 }
+    const image = fromCanvas(canvas!)
+    return { image, frames, fps, columns: image.width / width, width, height, inset: .5 }
   }
 
   private loadVanilla() {
@@ -352,7 +366,7 @@ async function unzipAssets(bytes: Uint8Array, official = false) {
   let extracted = 0
   return new Promise<Map<string, Uint8Array>>((resolve, reject) => {
     unzip(bytes, { filter: file => {
-      const selected = official ? definitions.test(file.name) || /^assets\/minecraft\/textures\/particle\/.+\.png$/.test(file.name)
+      const selected = official ? definitions.test(file.name) || /^assets\/minecraft\/textures\/.+\.png$/.test(file.name)
         : definitions.test(file.name) || png.test(file.name) || pointFiles.test(file.name)
       if (!selected || file.name.split('/').some(part => part === '..') || file.originalSize > 25_000_000) return false
       extracted += file.originalSize

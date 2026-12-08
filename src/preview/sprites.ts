@@ -12,6 +12,20 @@ const vertex = `
   attribute vec4 crop;
   attribute vec4 rotation;
   attribute vec4 effects;
+  #ifdef CUBE_MODEL
+    attribute vec4 uvGrid;
+    vec2 cubeUv(vec2 faceUv, vec3 faceNormal) {
+      if (uvGrid.x == 0.0) return faceUv;
+      vec3 grid = uvGrid.xyz;
+      ivec3 divisions = ivec3(grid);
+      int index = int(uvGrid.w);
+      vec3 cell = vec3(ivec3(index / (divisions.y * divisions.z), index / divisions.z, index) % divisions);
+      vec3 reverseCell = grid - 1.0 - cell;
+      if (abs(faceNormal.x) > 0.5) return (faceUv + vec2(faceNormal.x > 0.0 ? reverseCell.z : cell.z, reverseCell.y)) / grid.zy;
+      if (abs(faceNormal.y) > 0.5) return (faceUv + vec2(cell.x, faceNormal.y > 0.0 ? cell.z : reverseCell.z)) / grid.xz;
+      return (faceUv + vec2(faceNormal.z > 0.0 ? cell.x : reverseCell.x, reverseCell.y)) / grid.xy;
+    }
+  #endif
   varying vec4 pColor;
   varying vec2 pUv;
   varying float emission;
@@ -29,7 +43,11 @@ const vertex = `
     if (effects.x > 0.5) view.xyz += delta;
     else view = modelViewMatrix * vec4(center + delta, 1.0);
     gl_Position = projectionMatrix * view;
-    pUv = mix(crop.xy, crop.zw, vec2(uv.x, 1.0 - uv.y));
+    vec2 faceUv = vec2(uv.x, 1.0 - uv.y);
+    #ifdef CUBE_MODEL
+      faceUv = cubeUv(faceUv, normal);
+    #endif
+    pUv = mix(crop.xy, crop.zw, faceUv);
     pColor = vec4(tint.rgb * effects.y, tint.a);
     emission = effects.z;
     viewDepth = -view.z;
@@ -248,6 +266,10 @@ export class Sprites {
       current.dimensions.setXY(i, ...dimensions)
       current.tint.setXYZW(i, ...color)
       current.crop.setXYZW(i, ...texture.uv)
+      if (current.uvGrid) {
+        const grid = look.uv_grid
+        current.uvGrid.setXYZW(i, grid?.[0] ?? 0, grid?.[1] ?? 0, grid?.[2] ?? 0, point.uvGridIndex ?? 0)
+      }
       current.rotation.setXYZW(i, orientation.x, orientation.y, orientation.z, orientation.w)
       current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, look.depth_fade ?? 0)
     }
@@ -304,11 +326,17 @@ function batch({ image, model, additive, opaque, through, sceneMaterial }: Batch
   const attributes = [center, dimensions, tint, crop, rotation, effects]
   geometry.setAttribute('center', center).setAttribute('dimensions', dimensions).setAttribute('tint', tint).setAttribute('crop', crop)
     .setAttribute('rotation', rotation).setAttribute('effects', effects)
-  const shading = particleMaterials(image, vertex, additive, opaque, through, transparency, sceneMaterial, sceneDepth)
+  const uvGrid = model === cube ? attribute(4) : undefined
+  if (uvGrid) {
+    attributes.push(uvGrid)
+    geometry.setAttribute('uvGrid', uvGrid)
+  }
+  const shader = uvGrid ? '#define CUBE_MODEL\n' + vertex : vertex
+  const shading = particleMaterials(image, shader, additive, opaque, through, transparency, sceneMaterial, sceneDepth)
   const object = new THREE.Mesh(geometry, shading.material)
   object.frustumCulled = false
   object.renderOrder = through ? 4 : additive ? 3 : opaque ? 1 : 2
-  return { object, geometry, center, dimensions, tint, crop, rotation, effects, attributes, capacity,
+  return { object, geometry, center, dimensions, tint, crop, rotation, effects, uvGrid, attributes, capacity,
     ...shading, additive, opaque, through, sceneMaterial, frame: 0, emission: false }
 }
 

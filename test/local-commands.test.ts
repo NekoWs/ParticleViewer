@@ -5,6 +5,7 @@ import { Vector3 } from 'three'
 import { imageSample, meshSample, readObj } from '../src/assets/point-assets.ts'
 import { normalizeRef, textureCandidates, textureFrame, textureFrameRect, vanillaTextureCounts } from '../src/assets/texture-reference.ts'
 import { hidesTrailHead } from '../src/command/appearance.ts'
+import { mulberry } from '../src/command/noise.ts'
 import { commandCompletion } from '../src/command/completion.ts'
 import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
@@ -337,6 +338,64 @@ test('named emitter selections edit born particles before stopping future births
   assert.equal(model.frame(0).points[0].scale, 2)
   assert.deepEqual(model.frame(1).points.map(point => point.position), [[0, 2, 0]])
   assert.deepEqual(model.frame(2).points.map(point => point.position), [[0, 4, 0]])
+})
+
+test('instanced replacement keeps unselected particles and starts fragments together', () => {
+  const solid = '/pdraw particle emitter solid sample count 2 rate all max all window 0 until 1 with group body spawn {pos.x=i;} start'
+  const fragments = '/pdraw particle emitter fragments sample count 2 rate all max all window 0 until 1 spawn {pos.x=10+i; velocity.x=1;}'
+  const replace = ' start instanced replace group body where "i==0"'
+  const model = preview(solid, fragments + replace)
+  assert.deepEqual(model.frame(0).points.map(point => point.position[0]), [1, 10, 11])
+  assert.deepEqual(model.frame(1).points.map(point => point.position[0]), [1, 11, 12])
+  assert.deepEqual(preview(solid, fragments + replace + ' dryrun').frame(0).points.map(point => point.position[0]), [0, 1])
+  assert.throws(() => preview(solid, fragments + ' filter "i>0"' + replace), { key: 'issue.option' })
+  assert.throws(() => preview(fragments + replace), { key: 'issue.localName' })
+  const stored = preview(solid, fragments, '/pdraw particle start fragments instanced replace group body where "i==0"')
+  assert.deepEqual(stored.frame(0), model.frame(0))
+})
+
+test('segment impulse affects only live local particles and preserves ordinary motion', () => {
+  const source = '/pdraw particle emitter chunks at 10.0 0 0.0 sample count 5 rate all max all window 0 until 1 with group body ' +
+    'with select false spawn {pos.x=i-1; pos.y=mod(floor(i/2),2)*0.5;} move {velocity=velocity*0.5;} start instanced'
+  const impulse = '/pdraw particle emitter impulse group body segment 0 0 0 3 0 0 radius 1 inner 0 speed 2 0 radial 2'
+  const model = preview(source, impulse)
+  assert.deepEqual(model.frame(0).points.map(point => point.position),
+    [[9, 0, 0], [10, 0, 0], [11, 0.5, 0], [12, 0.5, 0], [13, 0, 0]])
+  assert.deepEqual(model.frame(1).points.map(point => point.position),
+    [[9, 0, 0], [11, 0, 0], [11.5, 0.75, 0], [12.5, 0.75, 0], [13, 0, 0]])
+  assert.deepEqual(model.frame(2).points.slice(1, 3).map(point => point.position), [[11.5, 0, 0], [11.75, 0.875, 0]])
+  const degenerate = impulse.replace('group body', 'chunks').replace('0 0 0 3 0 0', '0 0 0 0 0 0')
+  assert.deepEqual(preview(source, degenerate).frame(1), preview(source).frame(1))
+  assert.throws(() => preview(source.replace('instanced', 'synced'), impulse), { key: 'issue.option' })
+  assert.equal(parseCommand(impulse.replace('radius 1 inner 0', 'radius 1 inner 1')).issue?.key, 'issue.option')
+  assert.equal(parseCommand(impulse.replace('speed 2 0', 'speed 128 1')).issue?.key, 'issue.range')
+  assert.equal(parseCommand(impulse + ' dryrun').issue?.key, 'issue.unexpected')
+})
+
+test('segment impulse adds seeded velocity once and leaves later births alone', () => {
+  const emitter = (name: string, from: number) =>
+    `/pdraw particle emitter ${name} sample count 1 rate all max all window ${from} until ${from + 1} with group body ` +
+    'spawn {velocity.x=0.25;} start'
+  const impulse = '/pdraw particle emitter impulse group body segment 0 0 0 2 0 0 radius 1 inner 0.25 speed 1 1 radial 0'
+  const model = preview(emitter('first', 0), emitter('later', 1), impulse)
+  const velocity = 0.25 + 1 + mulberry(39)()
+  assert.deepEqual(model.frame(1).points.map(point => point.position[0]), [velocity, 0])
+  assert.deepEqual(model.frame(2).points.map(point => point.position[0]), [2 * velocity, 0.25])
+  const beforeGroup = emitter('first', 0) + '\n/pdraw particle emitter impulse group '
+  assert.ok(commandCompletion(beforeGroup, beforeGroup.length)?.options.some(option => option.label === 'body'))
+})
+
+test('explicit move and override position axes skip velocity integration while other axes and trails advance', () => {
+  const declaration = '/pdraw particle emitter moving sample count 1 rate all max all window 0 until 1 ' +
+    'look trail 6 spawn {velocity=vec3(2,4,-2); acceleration=vec3(0.5,1,0.25);}'
+  const motion = '{pos.y=pos.y+velocity.y/4; velocity=velocity*0.5;}'
+  const model = preview(declaration + ' move ' + motion + ' start')
+  const overridden = preview(declaration + ' start', '/pdraw particle emitter motion moving ' + motion)
+  assert.deepEqual(model.frame(1).points[0].position, [1.5, 1, -0.75])
+  const frame = model.frame(2)
+  assert.deepEqual(frame.points[0].position, [2.75, 1.75, -0.875])
+  assert.deepEqual(frame.trails?.[0].history, [[2.75, 1.75, -0.875], [1.5, 1, -0.75], [0, 0, 0]])
+  assert.deepEqual(overridden.frame(2), frame)
 })
 
 test('26.3 texture completions use official frame counts and timing rules', () => {

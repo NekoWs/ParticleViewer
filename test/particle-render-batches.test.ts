@@ -77,6 +77,17 @@ test('sprite batches retain particles after the per-command limit and hide stale
   assert.deepEqual(visibleCounts(), [1])
 })
 
+test('cube UV grids share the parent material batch and carry the seed index into each instance', () => {
+  const scene = new Scene()
+  const sprites = new Sprites(scene, assets, transparency, batchSize)
+  const parent = { ...point, look: { model: 'particledrawing:builtin/cube' } }
+  const chip: Point = { ...parent, look: { ...parent.look, uv_grid: [2, 3, 4] }, uvGridIndex: 19 }
+  sprites.write([parent, chip], camera)
+  assert.equal(scene.children.length, 1)
+  const mesh = scene.children[0] as Mesh<InstancedBufferGeometry>
+  assert.deepEqual([...mesh.geometry.getAttribute('uvGrid').array].slice(0, 8), [0, 0, 0, 0, 2, 3, 4, 19])
+})
+
 test('strand batches retain a trail after a full set of strand segments', () => {
   const scene = new Scene()
   const strands = new Strands(scene, assets, transparency, batchSize)

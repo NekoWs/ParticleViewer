@@ -415,6 +415,10 @@
     "en": "Select a rectangle of the sprite using its U and V origin, width, and height.",
     "zh-CN": "用贴图矩形的 U、V 起点及宽高选择贴图区域。"
   },
+  "keyword.uv_grid": {
+    "en": "Map each cube to a cell of the source texture using its sample index. Set local X, Y and Z divisions (1–16 each). Z advances first.",
+    "zh-CN": "按采样索引为立方体的六个面分配原纹理区域。依次设置局部 X、Y、Z 轴的分段数（各 1–16），Z 轴最先递增。"
+  },
   "keyword.spin": {
     "en": "Rotate the particle using angles in degrees around the X, Y, and Z axes.",
     "zh-CN": "依次设置粒子绕 X、Y、Z 轴的旋转量，单位为度。"

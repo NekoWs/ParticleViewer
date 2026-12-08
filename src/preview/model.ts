@@ -7,6 +7,7 @@ export type Point = {
   position: Vec3; color: RGBA; look: Look; scale: number; velocity?: Vec3
   yaw?: number; pitch?: number; age?: number; life?: number
   morphSize?: number
+  uvGridIndex?: number
 }
 export type Segment = { from: Point; to: Point } & (
   | { edge: [Point, Point]; range: [number, number]; across?: [number, number] }

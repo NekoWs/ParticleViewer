@@ -16,6 +16,23 @@ function preview(source: string) {
   return createPreview(parsed.command)
 }
 
+test('cube UV cells follow the original emitter sample after filtering and across emission cycles', () => {
+  const source = 'pdraw particle emitter uv_test sample count 5 filter "mod(i, 2) == 0" ' +
+    'look model particledrawing:builtin/cube uv_grid 1 2 2 life 12 rate all max 20 start instanced'
+  const model = preview(source)
+  assert.deepEqual(model.frame(1).points.map(point => point.uvGridIndex), [0, 2, 4, 0, 2, 4])
+  for (const invalid of [
+    source.replace('1 2 2', '0 2 2'), source.replace('1 2 2', '1 17 2'), source.replace('1 2 2', '1 2 1.5'),
+    source.replace('builtin/cube', 'builtin/octahedron'), source.replace('start instanced', 'burst gpu'),
+    source.replace('start instanced', 'start synced'), source.replace('life 12', 'strand 5 life 12'),
+    source.replace('sample count 5', 'sample curve "vec3(u,0,0)" count 5'),
+  ]) assert.ok(parseCommand(invalid).issue, invalid)
+  const definition = source.replace('start instanced', '')
+  for (const launch of ['start uv_test synced', 'burst uv_test gpu']) {
+    assert.throws(() => preview(definition + '\npdraw particle ' + launch), /uv_grid|issue.option/)
+  }
+})
+
 test('the showcase components are localized and independently previewable', () => {
   assert.equal(examples.length, 30)
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length)

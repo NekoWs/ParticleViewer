@@ -147,6 +147,7 @@ On failure, the CLI exits with status 1. A command diagnostic gives the 1-based 
 ## Compatibility
 
 - The browser simulates shapes, emitters, point sets, groups, templates, and group actions including `then morph` and `then expression`. Commands in a script share the same starting tick.
+- Use `pdraw particle emitter impulse group debris segment 0 0 0 4 0 0 radius 1 inner 0.1 speed 0.3 0.2 radial 0.08` to add velocity once to live particles near a segment in each emitter's local coordinates. Replace `group debris` with an emitter name to target a single emitter. The existing motion rules still govern later ticks.
 - Emitter declarations accept assignment blocks such as `spawn { pos.x = u * 4; color.a = 0.8 }`. Point-set definitions and morph targets accept ordered coordinates such as `points 2 0 0 0 4 0 0`.
 - Ordinary draw groups support up to 1,000,000 members. Programmed groups and text sampling support up to 8,192. Each emitter previews up to 65,536 live particles and birth attempts per tick, or 8,192 with trails or subemitters.
 - The texture browser supports Minecraft 26.3 vanilla particle textures and custom resource packs. The app downloads the vanilla client on demand and caches it locally. Imported ZIP, JAR, PNG, and OBJ files are available for the current browser session.

@@ -11,7 +11,7 @@ export type Look = {
   color?: RGBA; gradient?: [RGBA, RGBA]; colorFormula?: Formula
   size?: [number, number]; relativeSize?: boolean; scale?: number; style?: Style
   texture?: string; model?: string; additive?: boolean; glow?: boolean; billboard?: boolean
-  spin?: Vec3; spin_space?: string; uv?: number[]; align_velocity?: boolean; stretch?: number
+  spin?: Vec3; spin_space?: string; uv?: number[]; uv_grid?: Vec3; align_velocity?: boolean; stretch?: number
   depth_fade?: number; distortion?: number; dispersion?: number; refraction_tint?: number
   emission?: number; alpha_curve?: Curve; size_curve?: Curve; red_curve?: Curve; green_curve?: Curve; blue_curve?: Curve
   trail?: number; trail_width?: number[]; trail_color?: [RGBA | null, RGBA | null]
@@ -111,6 +111,7 @@ const otherLookFields = [
   'trail_width', 'trail_color', 'trail_profile', 'trail_twist', 'trail_length', 'spot', 'light_dir', 'light_falloff', 'light_curve',
 ]
 const fields = new Set([...flags, ...curves, ...Object.keys(numeric), ...Object.keys(worldNumeric), ...otherLookFields, ...Object.keys(alias)])
+const emitterFields = new Set([...fields, 'uv_grid'])
 const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 'through_blocks',
   ...curves, 'light_curve', ...Object.keys(sceneMaterial)])
 export const drawingVariables = new Set(['i', 'n', 'u'])
@@ -119,12 +120,13 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
   names?: ReadonlySet<string>, completionNames?: ReadonlySet<string>): Look {
   const look: Look = {}
   const seen = new Set<string>()
-  const available = () => [...(context === 'beam' ? beamFields : fields)].filter(raw => {
+  const recognized = context === 'emitter' ? emitterFields : fields
+  const available = () => [...(context === 'beam' ? beamFields : recognized)].filter(raw => {
     const key = Object.hasOwn(alias, raw) ? alias[raw] : raw
     const slot = key === 'gradient' ? 'color' : key.startsWith('size_') && key !== 'size_curve' ? 'size' : key
     return !seen.has(slot) && (context !== 'emitter' || key !== 'gradient')
   })
-  while (fields.has(input.peek())) {
+  while (recognized.has(input.peek())) {
     const raw = input.peek()
     input.expect(raw)
     const key = Object.hasOwn(alias, raw) ? alias[raw] : raw
@@ -182,6 +184,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
           if (!['none', 'particledrawing:builtin/cube', 'particledrawing:builtin/octahedron'].includes(look.model)) warnings.add('warning.resource')
           break
         case 'uv': look.uv = [0, 0, 0, 0].map(() => input.number(key)); break
+        case 'uv_grid': look.uv_grid = [input.integer(key, 1, 16), input.integer(key, 1, 16), input.integer(key, 1, 16)]; break
         case 'spin': look.spin = input.vector(key); break
         case 'spin_space': look.spin_space = input.choice(['world', 'local']); break
         case 'trail_width': look.trail_width = [input.number(key, 0, 8), input.number(key, 0, 8)]; break

@@ -157,7 +157,8 @@ export function commandCompletion(source: string, caret: number, textures: Reado
 
 const reservedNames: Record<NameCatalog, string[]> = {
   group: ['list', 'clear_all'], pointset: [], template: ['list', 'inspect', 'delete'], program: [],
-  emitter: ['apply', 'edit', 'inspect', 'list', 'motion', 'remove_selected'],
+  emitterGroup: [],
+  emitter: ['apply', 'edit', 'impulse', 'inspect', 'list', 'motion', 'remove_selected'],
 }
 
 function availableNames(chunks: ReturnType<typeof splitCommands>, kind: NameCatalog) {
@@ -166,6 +167,7 @@ function availableNames(chunks: ReturnType<typeof splitCommands>, kind: NameCata
     const command = parseSingle(source).command
     if (!command || command.dryrun) continue
     if (kind === 'group' && command.kind === 'draw' && command.name) names.add(command.name)
+    else if (kind === 'emitterGroup' && command.kind === 'emitter') command.groups.forEach(group => names.add(group))
     else if (kind === 'emitter' && command.kind === 'compose') command.emitters.forEach(emitter => names.add(emitter.name))
     else if (kind === 'emitter' && (command.kind === 'emitter' || command.kind === 'use')) names.add(command.name)
     else if (command.kind === kind && 'op' in command && 'name' in command && command.name) {

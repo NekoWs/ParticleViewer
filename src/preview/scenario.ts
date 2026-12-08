@@ -1,5 +1,5 @@
 import { type DrawCommand, type ProgramTemplate } from '../command/draw.ts'
-import { parseEmitter, type EmitterCommand, type ParticleOperation } from '../command/emitter.ts'
+import { parseEmitter, validateUvGridMode, type EmitterCommand, type ParticleOperation } from '../command/emitter.ts'
 import { CommandInput, CommandIssue, MAX_PARTICLES, type MessageArgs, type Vec3 } from '../command/input.ts'
 import type { CameraShot, LocalOperation } from '../command/local.ts'
 import type { MorphOptions, PointResolver, PointTarget } from '../command/morph.ts'
@@ -120,15 +120,31 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
   }
 
   function installEmitter(command: EmitterCommand) {
-    resolveAnchor(command, new Set([command.name]))
+    const origin = resolveAnchor(command, new Set([command.name]))
+    const replacement = prepareReplacement({ ...command, origin }, true)
     if (command.dryrun) {
-      if (command.action) emission(command, resolver)
+      if (command.action && !command.replacement) emission(command, resolver)
       warnings.add('warning.dryrun')
       return
     }
-    emitters.set(command.name, { declaration: { ...command, action: undefined },
+    replacement?.()
+    emitters.set(command.name, { declaration: { ...command, action: undefined, replacement: undefined },
       instances: command.action ? [{ command, operations: [] }] : [], offset })
     if (!command.action) notify('notice.emitterDefined', { name: command.name })
+  }
+
+  function prepareReplacement(command: EmitterCommand, installing = false) {
+    const operation = command.replacement
+    if (!operation) return
+    const targets = [...emitters].filter(([, entry]) => entry.declaration.groups.has(operation.name))
+    if (!targets.length) throw new CommandIssue('issue.localName', 0, { name: operation.name })
+    const replacesOwnEmitter = installing && targets.some(([name, entry]) => name === command.name && entry.instances.length)
+    const instances = targets.flatMap(([, entry]) => entry.instances)
+    if (replacesOwnEmitter || instances.some(({ command }) => command.mode === 'gpu' || command.mode === 'synced')) {
+      throw new CommandIssue('issue.option', 0, { label: 'replace' })
+    }
+    emission({ ...command, dryrun: false }, resolver, fields.size ? forceFields([...fields.values()]) : undefined)
+    return () => { for (const instance of instances) instance.operations.push(operation) }
   }
 
   function resolveAnchor(command: EmitterCommand, seen: Set<string>): Vec3 {
@@ -225,6 +241,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
           if (command.op === 'edit') {
             const update = parseEmitter(new CommandInput(command.overrides ?? ''), warnings, entry.declaration, name)
             resolveAnchor(update, new Set([name]))
+            for (const instance of entry.instances) validateUvGridMode({ ...update, mode: instance.command.mode }, command.offset)
             if (!update.dryrun) {
               entry.declaration = update
               entry.instances = entry.instances.map(instance => ({ ...instance,
@@ -241,9 +258,14 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
           : [requireName(emitters, operation.name)]
         if (!selection.length) throw new CommandIssue('issue.localName', command.offset, { name: operation.name })
         for (const entry of selection) for (const instance of entry.instances) {
-          if (instance.command.mode === 'gpu') throw new CommandIssue('issue.option', command.offset, { label: 'gpu' })
-          if (!command.dryrun) instance.operations.push({ ...operation, where: operation.where ?? entry.declaration.select,
-            rules: operation.op === 'apply' ? entry.declaration.change : operation.rules })
+          const { mode } = instance.command
+          if (mode === 'gpu' || operation.op === 'impulse' && mode === 'synced') {
+            throw new CommandIssue('issue.option', command.offset, { label: mode })
+          }
+          if (!command.dryrun) instance.operations.push(operation.op === 'impulse' ? operation : {
+            ...operation, where: operation.where ?? entry.declaration.select,
+            rules: operation.op === 'apply' ? entry.declaration.change : operation.rules,
+          })
         }
         notify('notice.named', { name: operation.name })
         break
@@ -320,9 +342,15 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
       if (op === 'start' && emitter.instances.some(({ command, stopped }) => command.action === 'start' && !stopped)) {
         throw new CommandIssue('issue.localExists', command.offset, { name })
       }
-      const instance = { ...emitter.declaration, action: op, mode: command.mode ?? 'standard' }
-      if (dryrun) emission(instance, resolver)
-      else emitter.instances.push({ command: instance, operations: [] })
+      const instance = { ...emitter.declaration, action: op, mode: command.mode ?? 'standard', replacement: command.replacement }
+      validateUvGridMode(instance, command.offset)
+      const replacement = prepareReplacement({ ...instance, origin: resolveAnchor(instance, new Set([name])) })
+      if (dryrun) {
+        if (!replacement) emission(instance, resolver)
+      } else {
+        replacement?.()
+        emitter.instances.push({ command: instance, operations: [] })
+      }
     } else if (op === 'delete') {
       const keys = new Set(matches(emitters, name))
       for (const [key, emitter] of emitters) {

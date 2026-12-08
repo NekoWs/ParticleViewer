@@ -4,7 +4,8 @@ import { readMorph, readPointTarget, type MorphOptions, type PointTarget } from 
 import { CommandInput, type Vec3 } from './input.ts'
 import { readField, type FieldOp } from './fields.ts'
 import { readRuntime, type Runtime } from './runtime.ts'
-import { annotateEmitterOverrides, parseEmitter, readParticleOperation, type ParticleOperation } from './emitter.ts'
+import { annotateEmitterOverrides, parseEmitter, readEmitterMode, readEmitterReplacement, readParticleOperation,
+  type EmitterCommand, type ParticleOperation } from './emitter.ts'
 
 export type Axis = 'x' | 'y' | 'z'
 type Transform = { kind: 'translate'; vector: Vec3 } | { kind: 'scale'; scale: number }
@@ -35,7 +36,7 @@ export type LocalCommand =
   | ({ kind: 'pointset' } & PointSetOp)
   | ({ kind: 'group' } & GroupOp)
   | ({ kind: 'program' } & ProgramOp)
-  | { kind: 'control'; op: 'start' | 'burst' | 'stop' | 'clear' | 'delete'; mode?: ActionMode; target: 'emitter' | 'group' | 'template'; name: string }
+  | { kind: 'control'; op: 'start' | 'burst' | 'stop' | 'clear' | 'delete'; mode?: ActionMode; target: 'emitter' | 'group' | 'template'; name: string; replacement?: EmitterCommand['replacement'] }
   | { kind: 'template'; op: 'define'; name: string; template: ProgramTemplate; emitter?: string }
   | { kind: 'template'; op: 'list' | 'inspect' | 'delete'; name?: string }
   | { kind: 'use'; template: string; name: string; args: Record<string, string>; overrides: string }
@@ -81,8 +82,9 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
       const modes: ActionMode[] = ['standard', 'instanced', 'synced']
       if (verb === 'burst') modes.push('gpu')
       if (verb === 'start' || verb === 'burst') input.suggest(modes)
-      const mode = (verb === 'start' || verb === 'burst') && modes.includes(input.peek() as ActionMode) ? input.choice(modes) : undefined
-      command = { kind: 'control', op: verb, target, name, mode }
+      const mode = verb === 'start' || verb === 'burst' ? readEmitterMode(input, modes) : undefined
+      const replacement = verb === 'start' && mode === 'instanced' ? readEmitterReplacement(input) : undefined
+      command = { kind: 'control', op: verb, target, name, mode, replacement }
     }
   }
   return { ...command, offset, dryrun: input.finish() }
@@ -91,9 +93,9 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
 export function parseEmitterControl(input: CommandInput): LocalOperation {
   const op = input.choice(emitterControls)
   const offset = input.last
-  if (op === 'apply' || op === 'remove_selected' || op === 'motion') {
+  if (op === 'apply' || op === 'remove_selected' || op === 'motion' || op === 'impulse') {
     const operation = readParticleOperation(input, op)
-    return { kind: 'particleOperation', operation, offset, dryrun: input.finish() }
+    return { kind: 'particleOperation', operation, offset, dryrun: input.finish(op !== 'impulse') }
   }
   const name = op === 'list' ? undefined : input.name('emitter')
   const overrides = op === 'edit' ? input.source.slice(input.skip()) : undefined
@@ -102,7 +104,7 @@ export function parseEmitterControl(input: CommandInput): LocalOperation {
   return { kind: 'emitterControl', op, offset, name, overrides, dryrun: input.finish() }
 }
 
-export const emitterControls = ['list', 'inspect', 'edit', 'apply', 'remove_selected', 'motion'] as const
+export const emitterControls = ['list', 'inspect', 'edit', 'apply', 'remove_selected', 'motion', 'impulse'] as const
 
 export function parseCamera(input: CommandInput): LocalOperation {
   const op = input.choice(['pos', 'look', 'stop'])

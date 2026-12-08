@@ -1,6 +1,6 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram } from '../command/compose.ts'
-import { MAX_EMISSION_RATE, type EmitterCommand, type ParticleOperation, type Sample } from '../command/emitter.ts'
+import { MAX_EMISSION_RATE, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, type Formula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
@@ -12,10 +12,12 @@ import type { ForceQuery } from './fields.ts'
 import type { Phase } from '../command/emitter-block.ts'
 
 type Seed = { pos: Vec3; u: number; i: number; n: number; asset?: NonNullable<PointCloud['metadata']>[number] }
+type PositionWrites = readonly [boolean, boolean, boolean]
 type Particle = {
   seed: Seed; born: number; serial: number; initial: Vec3; anchor: Vec3
   position: Vec3; velocity: Vec3; acceleration: Vec3; color: RGBA; scale: number; glow: number; light: number
-  values: Record<string, number>; constants?: Variables; motion?: { rules: Map<string, Formula>; variables: Variables }
+  values: Record<string, number>; constants?: Variables
+  motion?: { rules: Map<string, Formula>; variables: Variables; positionWrites: PositionWrites }
   history?: Vec3[]
 }
 type Child = { born: number; position: Vec3; velocity: Vec3; color: RGBA; scale: number }
@@ -44,6 +46,10 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const capacity = trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
   const limit = Math.min(maximum, capacity)
   const attempts = Math.min(curve ? seeds.count : rate, capacity)
+  if (command.replacement && (curve || command.simulationRange || command.from !== 0 || command.until !== 1 ||
+    Math.min(rate, maximum) !== seeds.count || Math.min(attempts, limit) < seeds.count)) {
+    throw new CommandIssue('issue.option', 0, { label: 'replace' })
+  }
   const hasMotionRules = command.motion.size > 0 || Boolean(command.kill) || command.lets.size > 0 || Boolean(command.phased?.tick.writes.size)
   const linger = trail ? (look.trail_linger ?? 0) : 0
   const childLife = subemit?.lifetime ?? 0
@@ -81,11 +87,12 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const checkpointLimit = Math.min(16, Math.max(1, Math.floor(10 * MAX_PARTICLES / checkpointWeight)))
   const checkpointSpacing = checkpointLimit === 1 ? 25 : Math.max(1, Math.ceil((duration - initial.tick) / (checkpointLimit + 1)))
   const phased = command.phased
+  const positionWrites = motionPositionWrites(phased ? undefined : command.motion)
   const phases = phased ? [phased.init, phased.tick, phased.frame, phased.paint] : []
   const usesRandom = [command.orbit, command.filter, command.kill, look.colorFormula, curve?.formula,
     ...command.birth.values(), ...command.motion.values(), ...command.updates.values(), ...command.lets.values(),
     ...phases.flatMap(phase => [...phase.lets.values(), ...phase.writes.values()]), ...phased?.state.values() ?? [],
-    ...operations.flatMap(operation => [operation.where, ...(operation.rules?.values() ?? [])]),
+    ...operations.flatMap(operation => operation.op === 'impulse' ? [] : [operation.where, ...(operation.rules?.values() ?? [])]),
   ].some(formula => formula?.usesRandom)
   // These lowered compose programs only read their sample index and time from the emitter.
   const sampleProgram = !operations.length && !phased && !command.filter && !command.kill && !look.colorFormula &&
@@ -151,8 +158,13 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         const override = { ...next, variables: particle.motion.variables }
         applyWrites(particle, particle.motion.rules, particleVars(command, override, particle, age, fieldQuery))
       }
-      if (!sampleProgram) particle.velocity = add(particle.velocity, particle.acceleration)
-      particle.position = add(particle.position, particle.velocity)
+      if (!sampleProgram) {
+        const [writesX, writesY, writesZ] = particle.motion?.positionWrites ?? positionWrites
+        const [x, y, z] = particle.position
+        particle.velocity = add(particle.velocity, particle.acceleration)
+        const [vx, vy, vz] = particle.velocity
+        particle.position = [writesX ? x : x + vx, writesY ? y : y + vy, writesZ ? z : z + vz]
+      }
       if (command.follow) particle.anchor = anchor
       if (trail) particle.history = [add(particle.anchor, particle.position), ...(old.history ?? []).slice(0, trail)]
       next.particles.push(particle)
@@ -172,15 +184,24 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       if (trail) particle.history = [add(particle.anchor, particle.position)]
       next.particles.push(particle)
     }
-    if (tick === 0) for (const operation of operations) next.particles = next.particles.filter(particle => {
-      const vars = particleVars(command, next, particle, 0, fieldQuery)
-      if (operation.where && !evaluateFormula(operation.where, vars, 'boolean')) return true
-      if (operation.op === 'remove_selected') return false
-      if (operation.op === 'apply' && operation.rules) applyWrites(particle, operation.rules, vars)
-      if (trail) particle.history = [add(particle.anchor, particle.position)]
-      if (operation.op === 'motion') particle.motion = operation.rules && { rules: operation.rules, variables: next.variables }
-      return true
-    })
+    if (tick === 0) for (const operation of operations) {
+      if (operation.op === 'impulse') {
+        applySegmentImpulse(next.particles, operation)
+        continue
+      }
+      const override = operation.op === 'motion' && operation.rules ? {
+        rules: operation.rules, variables: next.variables, positionWrites: motionPositionWrites(operation.rules),
+      } : undefined
+      next.particles = next.particles.filter(particle => {
+        const vars = particleVars(command, next, particle, 0, fieldQuery)
+        if (operation.where && !evaluateFormula(operation.where, vars, 'boolean')) return true
+        if (operation.op === 'remove_selected') return false
+        if (operation.op === 'apply' && operation.rules) applyWrites(particle, operation.rules, vars)
+        if (trail) particle.history = [add(particle.anchor, particle.position)]
+        if (operation.op === 'motion') particle.motion = override
+        return true
+      })
+    }
     if (linger) for (const particle of removed) {
       if (next.detached.length >= MAX_PARTICLES) break
       if ((particle.history?.length ?? 0) > 1) next.detached.push({ particle, ended: tick })
@@ -260,6 +281,9 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       add(multiply(particle.velocity, tick), multiply(particle.acceleration, tick * (tick + 1) / 2))))]
   }).flat()
   let sampleState = first.tick === 0 ? at(0) : before()
+  if (command.replacement && sampleState.particles.length !== seeds.count) {
+    throw new CommandIssue('issue.option', 0, { label: 'replace' })
+  }
   const sampleLimit = Math.min(peak, limit)
   if (trail && !subemit && sampleLimit <= 48 && sampleState.tick >= first.tick - 1) {
     const lastSample = Math.min(first.tick + 40, duration - 1)
@@ -325,6 +349,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
           age, life: curve ? curve.duration - p.born : command.life,
         }
         const history = b.history ?? p.history
+        if (look.uv_grid) view.uvGridIndex = p.seed.i
         if (history && history.length > 1) (frame.trails ??= []).push({ point: view, history, partial: fraction || 1, opacity: 1 })
         if (keyed) keyed.set(p.serial, view)
         else points.push(view)
@@ -377,6 +402,38 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       }
       return frame
     },
+  }
+}
+
+function motionPositionWrites(rules?: ReadonlyMap<string, Formula>): PositionWrites {
+  if (rules?.has('pos')) return [true, true, true]
+  return [rules?.has('pos.x') ?? false, rules?.has('pos.y') ?? false, rules?.has('pos.z') ?? false]
+}
+
+function applySegmentImpulse(particles: Particle[], impulse: SegmentImpulse) {
+  const { start, end, inner, outer, speed, jitter, radial } = impulse
+  const [dx, dy, dz] = subtract(end, start)
+  const length = Math.sqrt(dx * dx + dy * dy + dz * dz)
+  if (length === 0) return
+  const [hx, hy, hz] = multiply([dx, dy, dz], 1 / length)
+  const radiusSquared = outer * outer
+  for (const particle of particles) {
+    const x = particle.position[0] - start[0]
+    const y = particle.position[1] - start[1]
+    const z = particle.position[2] - start[2]
+    const projected = x * hx + y * hy + z * hz
+    if (projected < 0 || projected >= length) continue
+    const px = x - hx * projected
+    const py = y - hy * projected
+    const pz = z - hz * projected
+    const distanceSquared = px * px + py * py + pz * pz
+    if (distanceSquared >= radiusSquared) continue
+    const t = clamp01((Math.sqrt(distanceSquared) - inner) / (outer - inner))
+    const gain = 1 - t * t * (3 - 2 * t)
+    const along = (speed + jitter * mulberry(particle.serial + 39)()) * gain
+    const outward = radial * gain
+    const velocity = add(particle.velocity, [hx * along + px * outward, hy * along + py * outward, hz * along + pz * outward])
+    if (velocity.every(Number.isFinite)) particle.velocity = velocity
   }
 }
 

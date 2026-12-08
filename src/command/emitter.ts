@@ -20,16 +20,24 @@ export interface EmitterCommand {
   phased?: PhasedEmitter
   life: number; rate: number; interval: number; maximum: number; from: number; until: number
   action?: 'start' | 'burst'; mode: string; follow: boolean; strand: number; edgePairs: boolean
+  replacement?: ParticleSelection; simulationRange?: number
   lets: Map<string, Formula>; variables: Map<string, number>; updates: Map<string, Formula>
   birth: Map<string, Formula>; motion: Map<string, Formula>; orbit?: Formula; filter?: Formula; kill?: Formula
   subemit?: { count: number; lifetime: number; speed: number; scale: number }
   groups: Set<string>; state: Map<string, number>; select?: Formula; change: Map<string, Formula>
 }
 
-export type ParticleOperation = {
+type ParticleSelection = {
   op: 'apply' | 'remove_selected' | 'motion'; group: boolean; name: string
   rules?: Map<string, Formula>; where?: Formula
 }
+
+export type SegmentImpulse = {
+  op: 'impulse'; group: boolean; name: string; start: Vec3; end: Vec3
+  outer: number; inner: number; speed: number; jitter: number; radial: number
+}
+
+export type ParticleOperation = ParticleSelection | SegmentImpulse
 
 const sections = ['at', 'sample', 'let', 'update', 'spawn', 'move', 'both', 'filter', 'kill', 'orbit', 'look',
   'life', 'rate', 'interval', 'max', 'window', 'spacing', 'sim_range', 'follow', 'collide', 'subemit', 'with',
@@ -83,7 +91,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       if (probe.done) input.suggest(['{'])
     }
   }
-  const command: EmitterCommand = base ? { ...base, name, dryrun: false, action: undefined, look: { ...base.look },
+  const command: EmitterCommand = base ? { ...base, name, dryrun: false, action: undefined, replacement: undefined, look: { ...base.look },
     lets: new Map(base.lets), variables: new Map(base.variables), updates: new Map(base.updates),
     birth: new Map(base.birth), motion: new Map(base.motion), state: new Map(base.state),
     groups: new Set(base.groups), change: new Map(base.change) } : defaults(name)
@@ -182,7 +190,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         if (input.number(field, 0, 4096) !== 0) input.fail('issue.worldCommand', { token: field }, offset, 'unsupported')
         break
       case 'sim_range':
-        input.number(field, 0, 1000000)
+        command.simulationRange = input.number(field, 0, 1000000)
         if (input.take('preserve')) input.flag()
         warnings.add('warning.worldLook')
         break
@@ -273,7 +281,9 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         command.action = field
         const modes = ['standard', 'instanced', 'synced', ...(field === 'burst' ? ['gpu'] : [])]
         input.suggest(modes)
-        if (modes.includes(input.peek())) command.mode = input.choice(modes)
+        const mode = readEmitterMode(input, modes)
+        if (mode) command.mode = mode
+        if (field === 'start' && mode === 'instanced') command.replacement = readEmitterReplacement(input)
         command.dryrun = input.finish()
         break
       }
@@ -296,6 +306,11 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     if (!outputs.test(field) && !command.state.has(field)) input.fail('issue.output', { token: field })
   }
   if (command.subemit && (command.strand || command.mode !== 'standard')) input.fail('issue.option', { label: 'subemit' })
+  if (command.look.uv_grid && (command.look.model !== 'particledrawing:builtin/cube' || command.strand || command.subemit ||
+    command.sample.kind === 'curve')) {
+    input.fail('issue.option', { label: 'uv_grid' })
+  }
+  validateUvGridMode(command, input.last)
   const { sample: { count } } = command
   const strand = command.strand < 0 ? count : command.strand
   if (command.sample.kind !== 'asset' && strand && (strand < 2 || count % strand || command.edgePairs && (strand < 4 || strand % 2))) {
@@ -354,7 +369,28 @@ function outputName(raw: string) {
 
 export function readParticleOperation(input: CommandInput, op: ParticleOperation['op']): ParticleOperation {
   const group = input.take('group')
-  const name = input.name()
+  const name = input.name(op === 'impulse' ? group ? 'emitterGroup' : 'emitter' : undefined)
+  if (op === 'impulse') {
+    input.expect('segment')
+    const point = (): Vec3 => [
+      input.number('segment x', -1e6, 1e6), input.number('segment y', -1e6, 1e6),
+      input.number('segment z', -1e6, 1e6),
+    ]
+    const start = point()
+    const end = point()
+    input.expect('radius')
+    const outer = input.number('radius', 0, 128)
+    input.expect('inner')
+    const inner = input.number('inner', 0, outer)
+    if (inner === outer) input.fail('issue.option', { label: 'inner' })
+    input.expect('speed')
+    const speed = input.number('speed', 0, 128)
+    const jitter = input.number('jitter', 0, 128)
+    if (speed + jitter > 128) input.fail('issue.range', { label: 'jitter', min: 0, max: 128 - speed })
+    input.expect('radial')
+    const radial = input.number('radial', 0, 16)
+    return { op, group, name, start, end, outer, inner, speed, jitter, radial }
+  }
   let rules: Map<string, Formula> | undefined
   const names = new Set(particleInputs)
   if (op === 'motion' && !input.take('reset')) {
@@ -373,6 +409,25 @@ export function readParticleOperation(input: CommandInput, op: ParticleOperation
     }
   }
   return { op, name, group, rules, where: input.take('where') ? readFormula(input, 'arg.formula', undefined, names) : undefined }
+}
+
+export function validateUvGridMode(command: EmitterCommand, offset: number) {
+  if (command.look.uv_grid && command.mode !== 'standard' && command.mode !== 'instanced') {
+    throw new CommandIssue('issue.option', offset, { label: 'uv_grid' })
+  }
+}
+
+export function readEmitterMode<T extends string>(input: CommandInput, modes: readonly T[]): T | undefined {
+  if (input.take('mode') || modes.includes(input.peek() as T)) return input.choice(modes)
+}
+
+export function readEmitterReplacement(input: CommandInput): ParticleSelection | undefined {
+  if (!input.take('replace')) return
+  input.expect('group')
+  const name = input.name('emitterGroup')
+  input.expect('where')
+  const where = readFormula(input, 'arg.formula', undefined, new Set(particleInputs))
+  return { op: 'remove_selected', name, group: true, where }
 }
 
 function readSample(input: CommandInput, warnings: Set<string>): Sample {
