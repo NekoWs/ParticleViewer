@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { InstancedBufferGeometry, Mesh, PerspectiveCamera, Scene, Vector3, ZeroFactor } from 'three'
+import { DepthTexture, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, PerspectiveCamera, Scene, ShaderMaterial, Vector3, ZeroFactor } from 'three'
 import { ParticleAssets } from '../src/assets/particle-assets.ts'
+import { softDotHdTexture, textureCandidates } from '../src/assets/texture-reference.ts'
 import { MAX_PARTICLES } from '../src/command/input.ts'
 import type { Point } from '../src/preview/model.ts'
 import { particleMaterials, Sprites } from '../src/preview/sprites.ts'
@@ -16,8 +17,50 @@ const point: Point = { position: [0, 0, -2], color: [1, 1, 1, 1], look: { additi
 
 test('additive particle materials preserve framebuffer coverage', () => {
   const { image } = assets.sample(undefined, 'soft_dot', 0, 1)
-  const { material } = particleMaterials(image.texture, '', true, false, false, transparency)
+  const { material } = particleMaterials(image, '', true, false, false, transparency)
   assert.equal(material.blendSrcAlpha, ZeroFactor)
+})
+
+test('HD soft dot uses linear filtering and retains the size of the original', () => {
+  const low = assets.sample(undefined, 'soft_dot', 0, 1)
+  const high = assets.sample(softDotHdTexture, undefined, 0, 1)
+  assert.equal(low.image.texture.magFilter, NearestFilter)
+  assert.equal(high.image.texture.magFilter, LinearFilter)
+  assert.equal(high.image.texture.minFilter, LinearFilter)
+  assert.equal(high.image.width, 128)
+  assert.equal(high.image.height, 128)
+  assert.equal(high.image.translucent, true)
+  const { material } = particleMaterials(high.image, '', true, false, false, transparency)
+  assert.equal(material.uniforms.alphaCutoff.value, .001)
+  assert.equal(high.sizeFactor, low.sizeFactor)
+  assert.equal(assets.sample(softDotHdTexture, undefined, 0, 1, [0, 0, 64, 64]).sizeFactor, .5)
+  assert.ok(textureCandidates('particledrawing:builtin/soft_dot').some(({ label }) => label === softDotHdTexture))
+})
+
+test('depth fade separates scene materials from depth writers and through-block particles', () => {
+  const scene = new Scene()
+  const sceneDepth = { sceneDepth: { value: new DepthTexture() }, sceneDepthReady: { value: false } }
+  const sprites = new Sprites(scene, assets, transparency, batchSize, sceneDepth)
+  const solid = { ...point, look: {} }
+  const faded = { ...point, look: { depth_fade: 2, emission: 1 } }
+  const through = { ...point, look: { depth_fade: 2, through_blocks: true, emission: 1 } }
+  sprites.write([solid, faded, through], camera)
+  const visible = () => (scene.children as Mesh<InstancedBufferGeometry, ShaderMaterial>[]).filter(object => object.visible)
+
+  assert.equal(sprites.hasSceneMaterials, true)
+  sprites.draw('opaque')
+  assert.equal(visible().length, 1)
+  assert.equal(visible()[0].material.depthWrite, true)
+  sprites.draw('scene-materials')
+  assert.equal(visible().length, 1)
+  assert.equal(visible()[0].material.depthWrite, false)
+  assert.equal(visible()[0].geometry.getAttribute('effects').getW(0), 2)
+  assert.equal(visible()[0].material.uniforms.sceneDepth, sceneDepth.sceneDepth)
+  sprites.draw('emission')
+  assert.deepEqual(visible().map(({ material }) => Boolean(material.uniforms.sceneDepth)), [true, false])
+
+  sprites.write([through], camera)
+  assert.equal(sprites.hasSceneMaterials, false)
 })
 
 test('sprite batches retain particles after the per-command limit and hide stale batches', () => {

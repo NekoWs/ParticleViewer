@@ -3,7 +3,7 @@ import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { MAX_PARTICLES } from '../command/input.ts'
 import { Bloom } from './bloom.ts'
 import type { Frame } from './model.ts'
-import { Sprites } from './sprites.ts'
+import { Sprites, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
 import { Strands } from './strands.ts'
 import { Transparency } from './transparency.ts'
 
@@ -59,6 +59,14 @@ export class SceneRenderer {
   private readonly strands: Strands
   private readonly bloom: Bloom
   private readonly transparency: Transparency
+  private readonly depthTarget = new THREE.WebGLRenderTarget(1, 1, {
+    format: THREE.RedFormat,
+    depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
+  })
+  private readonly sceneDepth: SceneDepthUniforms = {
+    sceneDepth: { value: this.depthTarget.depthTexture! },
+    sceneDepthReady: { value: false },
+  }
   private readonly backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     vertexShader: 'varying vec2 screenUv; void main() { screenUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: backdropFragment, depthTest: false, depthWrite: false, toneMapped: false,
@@ -73,8 +81,8 @@ export class SceneRenderer {
     renderer.setClearColor(0x10131c, 0)
     renderer.outputColorSpace = THREE.SRGBColorSpace
     this.transparency = new Transparency(renderer)
-    this.sprites = new Sprites(this.scene, assets, this.transparency, batchSize)
-    this.strands = new Strands(this.scene, assets, this.transparency, batchSize)
+    this.sprites = new Sprites(this.scene, assets, this.transparency, batchSize, this.sceneDepth)
+    this.strands = new Strands(this.scene, assets, this.transparency, batchSize, this.sceneDepth)
     this.bloom = new Bloom(renderer)
     this.grid.rotation.x = -Math.PI / 2
     this.grid.scale.setScalar(36)
@@ -89,6 +97,12 @@ export class SceneRenderer {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2())
     this.bloom.resize(size.x, size.y)
     this.transparency.resize(size.x, size.y)
+    this.depthTarget.setSize(size.x, size.y)
+  }
+
+  private particles(pass: ParticlePass) {
+    this.sprites.draw(pass)
+    this.strands.draw(pass)
   }
 
   draw(frame: Frame, camera: THREE.PerspectiveCamera, target: THREE.Vector3, halfResolutionBloom = false) {
@@ -99,47 +113,47 @@ export class SceneRenderer {
     const grid = this.grid.visible
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
     const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission
-    if (compositeTransparency || compositeEmission) {
+    const sceneMaterials = this.sprites.hasSceneMaterials || this.strands.hasSceneMaterials
+    const captureDepth = sceneMaterials && this.sprites.hasOpaque
+    this.sceneDepth.sceneDepthReady.value = captureDepth
+    if (compositeTransparency || compositeEmission || captureDepth) {
       this.backdrop.visible = false
       this.grid.visible = false
     }
-    if (compositeTransparency) {
-      this.transparency.collect(this.scene, camera, pass => {
-        this.sprites.orderIndependentPass(pass)
-        this.strands.draw(pass)
-      })
+    if (captureDepth) {
+      this.particles('opaque')
+      this.renderer.setRenderTarget(this.depthTarget)
+      this.renderer.render(this.scene, camera)
+      this.renderer.setRenderTarget(null)
     }
+    if (compositeTransparency) this.transparency.collect(this.scene, camera, pass => this.particles(pass))
     if (compositeEmission) {
-      this.sprites.emissionPass(true)
-      this.strands.draw('emission')
+      this.particles('emission')
       this.bloom.collect(this.scene, camera, halfResolutionBloom)
     }
-    if (compositeTransparency) {
-      this.sprites.visibility(false)
-      this.strands.draw('hidden')
-    } else if (compositeEmission) {
-      this.sprites.emissionPass(false)
-      this.strands.draw('normal')
-    }
+    this.particles(compositeTransparency ? 'hidden' : sceneMaterials ? 'before-scene-materials' : 'normal')
     // Additive light needs the backdrop in the same framebuffer as the particles.
     this.backdrop.visible = true
     this.grid.visible = grid
     this.renderer.render(this.scene, camera)
-    if (compositeTransparency) {
-      this.transparency.composite()
-      if (this.sprites.hasThroughBlocks || this.strands.hasThroughBlocks) {
-        this.backdrop.visible = false
-        this.grid.visible = false
-        this.sprites.orderIndependentPass()
-        this.strands.draw('through')
-        this.renderer.autoClear = false
+    if (compositeTransparency) this.transparency.composite()
+    const through = (compositeTransparency || sceneMaterials) && (this.sprites.hasThroughBlocks || this.strands.hasThroughBlocks)
+    if (sceneMaterials || through) {
+      this.backdrop.visible = false
+      this.grid.visible = false
+      const autoClear = this.renderer.autoClear
+      this.renderer.autoClear = false
+      if (sceneMaterials) {
+        this.particles('scene-materials')
         this.renderer.render(this.scene, camera)
-        this.renderer.autoClear = true
-        this.backdrop.visible = true
-        this.grid.visible = grid
       }
-      this.sprites.visibility(true)
-      this.strands.draw('normal')
+      if (through) {
+        this.particles('through')
+        this.renderer.render(this.scene, camera)
+      }
+      this.renderer.autoClear = autoClear
+      this.backdrop.visible = true
+      this.grid.visible = grid
     }
     if (compositeEmission) this.bloom.composite()
   }

@@ -1,8 +1,10 @@
 import { strFromU8, unzip } from 'fflate'
 import * as THREE from 'three'
-import { builtinTextures, minecraftClient, normalizeRef, resourceId, textureFrame, textureFrameRect, type ParticleTextureReference } from './texture-reference.ts'
+import { builtinTextures, minecraftClient, normalizeRef, resourceId, softDotHdTexture, textureFrame, textureFrameRect, type ParticleTextureReference } from './texture-reference.ts'
 
-type ImageTexture = { texture: THREE.Texture; width: number; height: number; translucent: boolean; source?: HTMLCanvasElement }
+type ImageTexture = {
+  texture: THREE.Texture; width: number; height: number; translucent: boolean; alphaCutoff?: number; source?: HTMLCanvasElement
+}
 type Sequence = { image: ImageTexture; frames: number; width: number; height: number; columns: number; fps?: number; inset: number }
 type Entry = { state: 'loading' | 'ready' | 'missing'; sequence?: Sequence; promise?: Promise<Sequence | undefined> }
 export type TextureSample = { image: ImageTexture; uv: [number, number, number, number]; sizeFactor: number }
@@ -142,9 +144,10 @@ export class ParticleAssets {
       if (!sequence) key = entry?.state === 'missing' ? 'missing' : 'white'
     }
     const image = sequence?.image ?? this.makeBuiltin(key)
+    const texelsPerUnit = key === softDotHdTexture ? image.width : 16
     const crop = uv && uv[2] > uv[0] && uv[3] > uv[1] ? uv : undefined
     if (uv && !crop && (name || style && style !== 'square')) return { image: this.makeBuiltin('white'), uv: fullUv(), sizeFactor: 1 }
-    if (!sequence && !crop) return { image, uv: fullUv(), sizeFactor: image.width / 16 }
+    if (!sequence && !crop) return { image, uv: fullUv(), sizeFactor: image.width / texelsPerUnit }
     const frame = sequence ? textureFrame(age, lifetime, sequence.frames, sequence.fps) : 0
     const inset = sequence?.inset ?? 0
     const w = crop ? Math.max(1, Math.round(crop[2] - crop[0])) : sequence?.width ?? image.width
@@ -155,7 +158,7 @@ export class ParticleAssets {
     const omitsDensity = key.startsWith('particle:') || key.startsWith('sheet:')
     return { image, uv: [bounded((x + inset) / image.width), bounded((y + inset) / image.height),
       bounded((x + w - inset) / image.width), bounded((y + h - inset) / image.height)],
-    sizeFactor: crop || !omitsDensity ? Math.max(w, h) / 16 : 1 }
+      sizeFactor: crop || !omitsDensity ? Math.max(w, h) / texelsPerUnit : 1 }
   }
 
   private isBuiltin(name: string) {
@@ -166,7 +169,9 @@ export class ParticleAssets {
     const existing = this.builtin.get(name)
     if (existing) return existing
     const keyframe = name.endsWith('keyframe_glow')
-    const size = keyframe ? 64 : 16
+    const highResolution = name === softDotHdTexture
+    const softDot = highResolution || name.endsWith('soft_dot')
+    const size = highResolution ? 128 : keyframe ? 64 : 16
     const rgba = new Uint8Array(size * size * 4)
     const smooth = (value: number) => { const t = bounded(value); return t * t * (3 - 2 * t) }
     for (let y = 0; y < size; y++) {
@@ -180,15 +185,17 @@ export class ParticleAssets {
         const r2 = (u * 2 - 1) ** 2 + (v * 2 - 1) ** 2
         let luminance = 255
         let alpha = 1
-        if (name.endsWith('soft_dot')) alpha = smooth(1 - Math.sqrt(r2))
+        if (softDot) alpha = smooth(1 - Math.sqrt(r2))
         if (name.endsWith('/line')) alpha = smooth(u / .2) * smooth((1 - u) / .2) * smooth(1 - Math.abs(v - .5) / .5)
         if (keyframe) luminance = Math.floor(255 * bounded((1 - r2) * 3) *
           (.69 * Math.exp(-41 * r2) + .23 * Math.exp(-9 * r2) + .08 * Math.exp(-3.6 * r2)))
         rgba.set([luminance, luminance, luminance, Math.round(alpha * 255)], index)
       }
     }
-    const texture = new THREE.DataTexture(rgba, size, size)
-    const image = { texture: configure(texture), width: size, height: size, translucent: name.endsWith('soft_dot') || name.endsWith('/line') }
+    const texture = configure(new THREE.DataTexture(rgba, size, size))
+    if (highResolution) texture.magFilter = texture.minFilter = THREE.LinearFilter
+    const image = { texture, width: size, height: size, translucent: softDot || name.endsWith('/line'),
+      alphaCutoff: highResolution ? .001 : undefined }
     this.builtin.set(name, image)
     return image
   }

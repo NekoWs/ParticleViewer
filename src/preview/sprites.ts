@@ -16,6 +16,10 @@ const vertex = `
   varying vec2 pUv;
   varying float emission;
   varying float viewDepth;
+  #ifdef SAMPLE_SCENE_DEPTH
+    varying vec4 depthClip;
+    varying float fadeDistance;
+  #endif
   vec3 rotateVertex(vec3 v, vec4 q) {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
   }
@@ -29,29 +33,58 @@ const vertex = `
     pColor = vec4(tint.rgb * effects.y, tint.a);
     emission = effects.z;
     viewDepth = -view.z;
+    #ifdef SAMPLE_SCENE_DEPTH
+      depthClip = gl_Position;
+      fadeDistance = effects.w;
+    #endif
   }
 `
 const fragment = `
   uniform sampler2D sprite;
   uniform bool bloom;
+  uniform float alphaCutoff;
   varying vec4 pColor;
   varying vec2 pUv;
   varying float emission;
+  #ifdef SAMPLE_SCENE_DEPTH
+    uniform sampler2D sceneDepth;
+    uniform bool sceneDepthReady;
+    uniform mat4 projectionMatrix;
+    varying float viewDepth;
+    varying vec4 depthClip;
+    varying float fadeDistance;
+    float sceneAlpha() {
+      if (!sceneDepthReady) return 1.0;
+      // Clip coordinates give the same UV at full or half resolution.
+      vec2 uv = depthClip.xy / depthClip.w * 0.5 + 0.5;
+      float depth = texture2D(sceneDepth, uv).r;
+      if (depth == 1.0) return 1.0;
+      float gap = projectionMatrix[3][2] / (depth * 2.0 - 1.0 + projectionMatrix[2][2]) - viewDepth;
+      return fadeDistance > 0.0 ? smoothstep(0.0, fadeDistance, gap) : step(0.0, gap);
+    }
+  #endif
   void main() {
     vec4 texel = texture2D(sprite, pUv);
     vec4 rgba = texel * pColor;
+    #ifdef SAMPLE_SCENE_DEPTH
+      rgba.a *= sceneAlpha();
+    #endif
     if (bloom) {
       if (emission <= 0.0 || rgba.a == 0.0) discard;
       gl_FragColor = vec4(rgba.rgb * rgba.a * emission, 0.0);
     } else {
-      // The game draws emissive particles through the scene material shader.
-      if (emission > 0.0 ? rgba.a <= 0.003 : rgba.a < 0.10) discard;
+      #ifdef SCENE_MATERIAL
+        if (rgba.a <= 0.003) discard;
+      #else
+        if (emission > 0.0 ? rgba.a <= 0.003 : rgba.a < alphaCutoff) discard;
+      #endif
       gl_FragColor = rgba;
     }
   }
 `
 const oitFragment = `
   uniform sampler2D sprite;
+  uniform float alphaCutoff;
   varying vec4 pColor;
   varying vec2 pUv;
   varying float viewDepth;
@@ -62,7 +95,7 @@ const oitFragment = `
   #endif
   void main() {
     vec4 color = texture(sprite, pUv) * pColor;
-    if (color.a < 0.10) discard;
+    if (color.a < alphaCutoff) discard;
     #ifdef WRITE_BOUNDS
       float inverseDepth = 1.0 / (1.0 + viewDepth);
       outputColor = vec4(inverseDepth, viewDepth, color.a > 0.99 && !additiveSurface ? inverseDepth : 0.0, 0.0);
@@ -91,6 +124,11 @@ const octahedron = new THREE.OctahedronGeometry(.5)
 
 type ParticleSample = { point: Point; texture: TextureSample; depth: number }
 type Batch = ReturnType<typeof batch>
+export type SceneDepthUniforms = {
+  sceneDepth: { value: THREE.DepthTexture }
+  sceneDepthReady: { value: boolean }
+}
+export type ParticlePass = TransparencyPass | 'normal' | 'before-scene-materials' | 'scene-materials' | 'opaque' | 'emission' | 'through' | 'hidden'
 
 export class Sprites {
   private batches = new Map<string, Batch>()
@@ -101,17 +139,22 @@ export class Sprites {
   private emits = false
   private translucent = false
   hasThroughBlocks = false
+  hasSceneMaterials = false
+  hasOpaque = false
 
   private readonly scene: THREE.Scene
   private readonly assets: ParticleAssets
   private readonly transparency: Transparency
   private readonly batchSize: number
+  private readonly sceneDepth?: SceneDepthUniforms
 
-  constructor(scene: THREE.Scene, assets: ParticleAssets, transparency: Transparency, batchSize: number) {
+  constructor(scene: THREE.Scene, assets: ParticleAssets, transparency: Transparency, batchSize: number,
+    sceneDepth?: SceneDepthUniforms) {
     this.scene = scene
     this.assets = assets
     this.transparency = transparency
     this.batchSize = batchSize
+    this.sceneDepth = sceneDepth
   }
 
   write(points: Point[], camera: THREE.Camera) {
@@ -119,6 +162,8 @@ export class Sprites {
     this.emits = false
     this.translucent = false
     this.hasThroughBlocks = false
+    this.hasSceneMaterials = false
+    this.hasOpaque = false
     const grouped = new Map<string, { settings: BatchMode; samples: ParticleSample[] }>()
     const matrix = camera.matrixWorldInverse.elements
     for (const point of points) {
@@ -127,24 +172,28 @@ export class Sprites {
       const texture = this.assets.sample(look.texture, look.style, point.age ?? 0, point.life ?? -1, look.uv)
       const model = look.model === 'particledrawing:builtin/cube' ? cube : look.model === 'particledrawing:builtin/octahedron' ? octahedron : plane
       const additive = Boolean(look.additive)
-      const opaque = !additive && !texture.image.translucent && color[3] >= 1
       const through = Boolean(look.through_blocks)
-      this.translucent ||= !through && !additive && !opaque
+      const emission = (look.emission ?? 0) > 0
+      const sceneMaterial = !through && ((look.depth_fade ?? 0) > 0 || emission)
+      const opaque = !additive && !sceneMaterial && !texture.image.translucent && color[3] >= 1
+      this.translucent ||= !through && !additive && !opaque && !sceneMaterial
       this.hasThroughBlocks ||= through
-      const key = `${texture.image.texture.id}/${model.id}/${Number(additive)}${Number(opaque)}${Number(through)}`
+      this.hasSceneMaterials ||= sceneMaterial
+      this.hasOpaque ||= opaque && !through
+      const key = `${texture.image.texture.id}/${model.id}/${Number(additive)}${Number(opaque)}${Number(through)}${Number(sceneMaterial)}`
       let group = grouped.get(key)
       if (!group) {
-        group = { settings: { texture: texture.image.texture, model, additive, opaque, through }, samples: [] }
+        group = { settings: { image: texture.image, model, additive, opaque, through, sceneMaterial }, samples: [] }
         grouped.set(key, group)
       }
-      const depth = !additive && !opaque && (through || !this.transparency.supported)
+      const depth = !additive && !opaque && (through || sceneMaterial || !this.transparency.supported)
         ? position[0] * matrix[2] + position[1] * matrix[6] + position[2] * matrix[10] + matrix[14] : 0
       group.samples.push({ point, texture, depth })
-      this.emits ||= (look.emission ?? 0) > 0
+      this.emits ||= emission
     }
     for (const [key, group] of grouped) {
       const { settings, samples } = group
-      if (!settings.additive && !settings.opaque && (settings.through || !this.transparency.supported)) {
+      if (!settings.additive && !settings.opaque && (settings.through || settings.sceneMaterial || !this.transparency.supported)) {
         samples.sort((a, b) => a.depth - b.depth)
       }
       for (let start = 0; start < samples.length; start += this.batchSize) {
@@ -165,7 +214,7 @@ export class Sprites {
     let current = this.batches.get(key)
     if (!current || current.capacity < count) {
       if (current) this.dispose(current)
-      current = batch(settings, Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, count)))), this.transparency)
+      current = batch(settings, Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, count)))), this.transparency, this.sceneDepth)
       this.batches.set(key, current)
       this.scene.add(current.object)
     }
@@ -198,7 +247,7 @@ export class Sprites {
       current.tint.setXYZW(i, ...color)
       current.crop.setXYZW(i, ...texture.uv)
       current.rotation.setXYZW(i, orientation.x, orientation.y, orientation.z, orientation.w)
-      current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, scale)
+      current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, look.depth_fade ?? 0)
     }
     current.geometry.instanceCount = count
     for (const attribute of current.attributes) {
@@ -211,26 +260,11 @@ export class Sprites {
   get hasEmission() { return this.emits }
   get hasTranslucency() { return this.translucent }
 
-  emissionPass(enabled: boolean) {
+  draw(pass: ParticlePass) {
     for (const batch of this.batches.values()) {
-      const active = batch.frame === this.frame
-      batch.object.visible = active && (!enabled || batch.emission)
-      batch.object.material = enabled ? batch.emitter : batch.material
-    }
-  }
-
-  orderIndependentPass(pass?: TransparencyPass) {
-    for (const batch of this.batches.values()) {
-      batch.object.visible = batch.frame === this.frame &&
-        (pass ? !batch.through && (pass !== 'transmittance' || !batch.additive) : batch.through)
-      batch.object.material = (pass && batch.oit?.[pass]) || batch.material
-    }
-  }
-
-  visibility(visible: boolean) {
-    for (const batch of this.batches.values()) {
-      batch.object.visible = visible && batch.frame === this.frame
-      batch.object.material = batch.material
+      const material = batch.frame === this.frame ? particlePassMaterial(batch, pass) : undefined
+      batch.object.visible = Boolean(material)
+      if (material) batch.object.material = material
     }
   }
 
@@ -257,9 +291,10 @@ export function particleDimensions({ look, scale, velocity, morphSize }: Point, 
     (base[1] > 0 ? base[1] * axis : .2 * density) * scale]
 }
 
-type BatchMode = { texture: THREE.Texture; model: THREE.BufferGeometry; additive: boolean; opaque: boolean; through: boolean }
+type BatchMode = { image: TextureSample['image']; model: THREE.BufferGeometry; additive: boolean; opaque: boolean; through: boolean; sceneMaterial: boolean }
 
-function batch({ texture, model, additive, opaque, through }: BatchMode, capacity: number, transparency: Transparency) {
+function batch({ image, model, additive, opaque, through, sceneMaterial }: BatchMode, capacity: number, transparency: Transparency,
+  sceneDepth?: SceneDepthUniforms) {
   const geometry = new THREE.InstancedBufferGeometry()
   geometry.copy(model as THREE.InstancedBufferGeometry)
   const attribute = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(THREE.DynamicDrawUsage)
@@ -267,31 +302,53 @@ function batch({ texture, model, additive, opaque, through }: BatchMode, capacit
   const attributes = [center, dimensions, tint, crop, rotation, effects]
   geometry.setAttribute('center', center).setAttribute('dimensions', dimensions).setAttribute('tint', tint).setAttribute('crop', crop)
     .setAttribute('rotation', rotation).setAttribute('effects', effects)
-  const { material, emitter, oit } = particleMaterials(texture, vertex, additive, opaque, through, transparency)
-  const object = new THREE.Mesh(geometry, material)
+  const shading = particleMaterials(image, vertex, additive, opaque, through, transparency, sceneMaterial, sceneDepth)
+  const object = new THREE.Mesh(geometry, shading.material)
   object.frustumCulled = false
   object.renderOrder = through ? 4 : additive ? 3 : opaque ? 1 : 2
   return { object, geometry, center, dimensions, tint, crop, rotation, effects, attributes, capacity,
-    material, emitter, oit, additive, through, frame: 0, emission: false }
+    ...shading, additive, opaque, through, sceneMaterial, frame: 0, emission: false }
 }
 
-export function particleMaterials(texture: THREE.Texture, vertexShader: string, additive: boolean, opaque: boolean, through: boolean,
-  transparency: Transparency) {
+type PassBatch = ReturnType<typeof particleMaterials> & {
+  additive: boolean; opaque: boolean; through: boolean; sceneMaterial: boolean; emission: boolean
+}
+
+export function particlePassMaterial(batch: PassBatch, pass: ParticlePass) {
+  switch (pass) {
+    case 'normal': return batch.material
+    case 'before-scene-materials': return !batch.sceneMaterial && !batch.through ? batch.material : undefined
+    case 'scene-materials': return batch.sceneMaterial ? batch.material : undefined
+    case 'opaque': return batch.opaque && !batch.through ? batch.material : undefined
+    case 'emission': return batch.emission ? batch.emitter : undefined
+    case 'through': return batch.through ? batch.material : undefined
+    case 'hidden': return undefined
+    case 'transmittance': return batch.additive ? undefined : batch.oit?.[pass]
+    default: return batch.oit?.[pass]
+  }
+}
+
+export function particleMaterials({ texture, alphaCutoff = .10 }: TextureSample['image'], vertexShader: string,
+  additive: boolean, opaque: boolean, through: boolean, transparency: Transparency, sceneMaterial = false, sceneDepth?: SceneDepthUniforms) {
+  const appearance = { sprite: { value: texture }, alphaCutoff: { value: alphaCutoff } }
   const material = new THREE.ShaderMaterial({
-    uniforms: { sprite: { value: texture }, bloom: { value: false } }, vertexShader, fragmentShader: fragment,
+    uniforms: { ...appearance, bloom: { value: false }, ...(sceneMaterial ? sceneDepth : undefined) },
+    defines: sceneMaterial ? { SCENE_MATERIAL: 1, ...(sceneDepth ? { SAMPLE_SCENE_DEPTH: 1 } : {}) } : {}, vertexShader, fragmentShader: fragment,
     transparent: !opaque, depthTest: !through, depthWrite: opaque && !through,
     side: THREE.DoubleSide, forceSinglePass: true,
     blending: additive ? THREE.CustomBlending : opaque ? THREE.NoBlending : THREE.NormalBlending,
     blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     toneMapped: false,
   })
+  const emissionDepth = sceneMaterial ? sceneDepth : undefined
   const emitter = new THREE.ShaderMaterial({
-    uniforms: { sprite: { value: texture }, bloom: { value: true } }, vertexShader, fragmentShader: fragment,
+    uniforms: { ...appearance, bloom: { value: true }, ...emissionDepth },
+    defines: emissionDepth ? { SAMPLE_SCENE_DEPTH: 1 } : {}, vertexShader, fragmentShader: fragment,
     transparent: true, depthWrite: false, depthTest: !through, side: THREE.DoubleSide, forceSinglePass: true,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, toneMapped: false,
   })
-  const oit = !through && transparency.supported ? {
+  const oit = !through && !sceneMaterial && transparency.supported ? {
     bounds: makePass('WRITE_BOUNDS', THREE.MaxEquation),
     transmittance: makePass('WRITE_ABSORPTION'),
     accumulate: makePass('WRITE_ACCUMULATION'),
@@ -301,7 +358,7 @@ export function particleMaterials(texture: THREE.Texture, vertexShader: string, 
   function makePass(define: string, equation: THREE.BlendingEquation = THREE.AddEquation) {
     return new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, defines: { [define]: 1 },
-      uniforms: { sprite: { value: texture }, additiveSurface: { value: additive },
+      uniforms: { ...appearance, additiveSurface: { value: additive },
         boundsMap: { value: transparency.bounds.texture }, absorption0: { value: transparency.absorption.textures[0] },
         absorption1: { value: transparency.absorption.textures[1] } },
       vertexShader, fragmentShader: oitFragment, depthTest: false, depthWrite: false, transparent: true,

@@ -1,7 +1,9 @@
 import minecraft from './minecraft-particles.json' with { type: 'json' }
 
 export type ParticleTextureReference = { id: string; kind: 'particle' | 'sheet'; frame?: number; fps?: number }
-export const builtinTextures = ['particledrawing:builtin/soft_dot', 'particledrawing:builtin/line', 'particledrawing:builtin/keyframe_glow'] as const
+export const softDotHdTexture = 'particledrawing:builtin/soft_dot_hd'
+export const builtinTextures = ['particledrawing:builtin/soft_dot', softDotHdTexture,
+  'particledrawing:builtin/line', 'particledrawing:builtin/keyframe_glow'] as const
 export const minecraftClient = minecraft
 export const vanillaTextureCounts = new Map(Object.entries(minecraft.particles).map(([id, count]) => ['particle:minecraft:' + id, count]))
 export const spriteRates = [8, 12, 20, 30, 60]

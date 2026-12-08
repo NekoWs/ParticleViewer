@@ -3,28 +3,37 @@ import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts
 import type { Vec3 } from '../command/input.ts'
 import type { Point, Segment, Trail } from './model.ts'
 import { trailSegments } from './trails.ts'
-import { particleDimensions, particleMaterials } from './sprites.ts'
-import type { Transparency, TransparencyPass } from './transparency.ts'
+import { particleDimensions, particleMaterials, particlePassMaterial, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
+import type { Transparency } from './transparency.ts'
 
 const vertex = `
   attribute vec4 tint;
-  attribute float power;
+  attribute vec2 effects;
   varying vec4 pColor;
   varying vec2 pUv;
   varying float emission;
   varying float viewDepth;
+  #ifdef SAMPLE_SCENE_DEPTH
+    varying vec4 depthClip;
+    varying float fadeDistance;
+  #endif
   void main() {
     vec4 view = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * view;
     pColor = tint;
     pUv = uv;
-    emission = power;
+    emission = effects.x;
     viewDepth = -view.z;
+    #ifdef SAMPLE_SCENE_DEPTH
+      depthClip = gl_Position;
+      fadeDistance = effects.y;
+    #endif
   }
 `
 
-type Sample = { segment: Segment; texture: TextureSample }
+type Sample = { segment: Segment; texture: TextureSample; emission: boolean }
 type StrandBatch = ReturnType<typeof makeBatch>
+type StrandGroup = { sceneMaterial: boolean; samples: Sample[] }
 
 export class Strands {
   private batches = new Map<string, StrandBatch>()
@@ -32,29 +41,34 @@ export class Strands {
   hasEmission = false
   hasTranslucency = false
   hasThroughBlocks = false
+  hasSceneMaterials = false
 
   private readonly scene: THREE.Scene
   private readonly assets: ParticleAssets
   private readonly transparency: Transparency
   private readonly batchSize: number
+  private readonly sceneDepth?: SceneDepthUniforms
 
-  constructor(scene: THREE.Scene, assets: ParticleAssets, transparency: Transparency, batchSize: number) {
+  constructor(scene: THREE.Scene, assets: ParticleAssets, transparency: Transparency, batchSize: number,
+    sceneDepth?: SceneDepthUniforms) {
     this.scene = scene
     this.assets = assets
     this.transparency = transparency
     this.batchSize = batchSize
+    this.sceneDepth = sceneDepth
   }
 
   write(segments: Segment[], trails: Trail[], camera: THREE.Vector3) {
-    const groups = new Map<string, Sample[]>()
+    const groups = new Map<string, StrandGroup>()
     this.frame++
     this.hasEmission = false
     this.hasTranslucency = false
     this.hasThroughBlocks = false
+    this.hasSceneMaterials = false
 
     let previousPoint: Point | undefined
     let previousTexture: TextureSample | undefined
-    let previousGroup: { image: THREE.Texture; additive: boolean; through: boolean; samples: Sample[] } | undefined
+    let previousGroup: (StrandGroup & { image: THREE.Texture; additive: boolean; through: boolean }) | undefined
     const addSegment = (segment: Segment, trailTexture?: TextureSample) => {
       const { look, age, life } = segment.from
       if (look.light_only) return
@@ -69,16 +83,23 @@ export class Strands {
         texture = previousTexture
       }
       const image = texture.image.texture, additive = Boolean(look.additive), through = Boolean(look.through_blocks)
-      if (!previousGroup || previousGroup.image !== image || previousGroup.additive !== additive || previousGroup.through !== through) {
-        const key = `${image.id}/${Number(additive)}${Number(through)}`
-        let samples = groups.get(key)
-        if (!samples) groups.set(key, samples = [])
-        previousGroup = { image, additive, through, samples }
+      const edge = 'edge' in segment ? segment.edge : undefined
+      const emission = (look.emission ?? 0) > 0 || (segment.to.look.emission ?? 0) > 0 ||
+        (edge?.[0].look.emission ?? 0) > 0 || (edge?.[1].look.emission ?? 0) > 0
+      const sceneMaterial = !through && (emission || (look.depth_fade ?? 0) > 0 || (segment.to.look.depth_fade ?? 0) > 0 ||
+        (edge?.[0].look.depth_fade ?? 0) > 0 || (edge?.[1].look.depth_fade ?? 0) > 0)
+      if (!previousGroup || previousGroup.image !== image || previousGroup.additive !== additive ||
+        previousGroup.through !== through || previousGroup.sceneMaterial !== sceneMaterial) {
+        const key = `${image.id}/${Number(additive)}${Number(through)}${Number(sceneMaterial)}`
+        let group = groups.get(key)
+        if (!group) groups.set(key, group = { sceneMaterial, samples: [] })
+        previousGroup = { image, additive, through, ...group }
       }
-      previousGroup.samples.push({ segment, texture })
-      this.hasEmission ||= (look.emission ?? 0) > 0
-      this.hasTranslucency ||= !look.through_blocks && !look.additive
-      this.hasThroughBlocks ||= Boolean(look.through_blocks)
+      previousGroup.samples.push({ segment, texture, emission })
+      this.hasEmission ||= emission
+      this.hasTranslucency ||= !through && !additive && !sceneMaterial
+      this.hasThroughBlocks ||= through
+      this.hasSceneMaterials ||= sceneMaterial
     }
     for (const segment of segments) addSegment(segment)
     for (const trail of trails) {
@@ -88,23 +109,24 @@ export class Strands {
       const height = particleDimensions(trail.point, texture.sizeFactor)[1] * .5
       for (const segment of trailSegments(trail, height, camera, Infinity)) addSegment(segment, texture)
     }
-    for (const [key, samples] of groups) {
+    for (const [key, { sceneMaterial, samples }] of groups) {
       for (let start = 0; start < samples.length; start += this.batchSize) {
         const chunk = samples.slice(start, start + this.batchSize)
         const batchKey = key + '/' + start
         let batch = this.batches.get(batchKey)
         if (!batch || batch.capacity < chunk.length) {
           if (batch) this.dispose(batch)
-          batch = makeBatch(chunk[0], Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, chunk.length)))), this.transparency)
+          batch = makeBatch(chunk[0], Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, chunk.length)))),
+            this.transparency, sceneMaterial, this.sceneDepth)
           this.batches.set(batchKey, batch)
           this.scene.add(batch.object)
         }
         batch.frame = this.frame
-        batch.emission = chunk.some(({ segment }) => (segment.from.look.emission ?? 0) > 0)
+        batch.emission = chunk.some(sample => sample.emission)
         batch.object.position.fromArray(chunk[0].segment.from.position)
         const vertices = writeVertices(chunk, batch, camera)
         batch.geometry.setDrawRange(0, vertices / 4 * 6)
-        for (const attribute of [batch.position, batch.tint, batch.uv, batch.power]) {
+        for (const attribute of [batch.position, batch.tint, batch.uv, batch.effects]) {
           attribute.clearUpdateRanges()
           attribute.addUpdateRange(0, vertices * attribute.itemSize)
           attribute.needsUpdate = true
@@ -119,12 +141,10 @@ export class Strands {
     this.draw('normal')
   }
 
-  draw(pass: 'normal' | 'emission' | 'through' | 'hidden' | TransparencyPass) {
+  draw(pass: ParticlePass) {
     for (const batch of this.batches.values()) {
-      const material = pass === 'normal' ? batch.material : pass === 'emission' ? (batch.emission ? batch.emitter : undefined)
-        : pass === 'through' ? (batch.through ? batch.material : undefined)
-          : pass === 'hidden' || pass === 'transmittance' && batch.additive ? undefined : batch.oit?.[pass]
-      batch.object.visible = batch.frame === this.frame && Boolean(material)
+      const material = batch.frame === this.frame ? particlePassMaterial(batch, pass) : undefined
+      batch.object.visible = Boolean(material)
       if (material) batch.object.material = material
     }
   }
@@ -138,7 +158,8 @@ export class Strands {
   }
 }
 
-function makeBatch({ segment, texture }: Sample, capacity: number, transparency: Transparency) {
+function makeBatch({ segment, texture }: Sample, capacity: number, transparency: Transparency, sceneMaterial: boolean,
+  sceneDepth?: SceneDepthUniforms) {
   const geometry = new THREE.BufferGeometry()
   const attribute = (size: number) => new THREE.BufferAttribute(new Float32Array(capacity * 4 * size), size).setUsage(THREE.DynamicDrawUsage)
   const indices = capacity * 4 < 65536 ? new Uint16Array(capacity * 6) : new Uint32Array(capacity * 6)
@@ -153,15 +174,16 @@ function makeBatch({ segment, texture }: Sample, capacity: number, transparency:
     indices[offset + 5] = base + 3
   }
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-  const position = attribute(3), tint = attribute(4), uv = attribute(2), power = attribute(1)
-  geometry.setAttribute('position', position).setAttribute('tint', tint).setAttribute('uv', uv).setAttribute('power', power)
+  const position = attribute(3), tint = attribute(4), uv = attribute(2), effects = attribute(2)
+  geometry.setAttribute('position', position).setAttribute('tint', tint).setAttribute('uv', uv).setAttribute('effects', effects)
   const { look } = segment.from
   const through = Boolean(look.through_blocks)
-  const shading = particleMaterials(texture.image.texture, vertex, Boolean(look.additive), false, through, transparency)
+  const shading = particleMaterials(texture.image, vertex, Boolean(look.additive), false, through, transparency, sceneMaterial, sceneDepth)
   const object = new THREE.Mesh(geometry, shading.material)
   object.frustumCulled = false
   object.renderOrder = through ? 4 : look.additive ? 3 : 2
-  return { ...shading, object, geometry, position, tint, uv, power, capacity, through, additive: Boolean(look.additive), frame: 0, emission: false }
+  return { ...shading, object, geometry, position, tint, uv, effects, capacity, through, sceneMaterial,
+    additive: Boolean(look.additive), opaque: false, frame: 0, emission: false }
 }
 
 function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vector3) {
@@ -175,7 +197,7 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
     batch.position.setXYZ(i, x - origin.x, y - origin.y, z - origin.z)
     batch.tint.setXYZW(i, color[0] * light, color[1] * light, color[2] * light, color[3])
     batch.uv.setXY(i, u, v)
-    batch.power.setX(i++, point.look.emission ?? 0)
+    batch.effects.setXY(i++, point.look.emission ?? 0, point.look.depth_fade ?? 0)
   }
 
   function ribbonEnd(point: Point, before: Vec3, after: Vec3, density: number, u: number, top: number, bottom: number) {

@@ -137,6 +137,8 @@ Choose one filmstrip sampling option. `--samples` takes a frame at the start of 
 - Emitter declarations accept assignment blocks such as `spawn { pos.x = u * 4; color.a = 0.8 }`. Point-set definitions and morph targets accept ordered coordinates such as `points 2 0 0 0 4 0 0`.
 - Ordinary draw groups support up to 1,000,000 members. Programmed groups and text sampling support up to 8,192. Each emitter previews up to 65,536 live particles and birth attempts per tick, or 8,192 with trails or subemitters.
 - The texture browser supports Minecraft 26.3 vanilla particle textures and custom resource packs. The app downloads the vanilla client on demand and caches it locally. Imported ZIP, JAR, PNG, and OBJ files are available for the current browser session.
+- Use `texture particledrawing:builtin/soft_dot_hd` for a smooth, 128 × 128 version of the soft dot with the same default world size. `style soft_dot` keeps its original pixel texture.
+- `depth_fade` smooths point and ribbon fragments near opaque particles in the preview, including their Bloom contribution. The preview grid is a visual guide. Minecraft additionally supplies terrain depth in-game.
 - `/pdraw animation`, entity binding, world collision and probes, server persistence, and some runtime branches require the game or server. Scene lighting, occlusion, refraction, and font rendering can differ from Minecraft.
 
 The preview follows the ParticleDrawing command and rendering behavior through commit `8944893`.
