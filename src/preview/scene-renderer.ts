@@ -114,7 +114,7 @@ export class SceneRenderer {
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
     const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission
     const sceneMaterials = this.sprites.hasSceneMaterials || this.strands.hasSceneMaterials
-    const captureDepth = sceneMaterials && this.sprites.hasOpaque
+    const captureDepth = sceneMaterials && (this.sprites.hasOpaque || this.strands.hasOpaque)
     this.sceneDepth.sceneDepthReady.value = captureDepth
     if (compositeTransparency || compositeEmission || captureDepth) {
       this.backdrop.visible = false

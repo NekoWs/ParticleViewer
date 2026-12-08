@@ -419,6 +419,24 @@ test('instanced replacement keeps unselected particles and starts fragments toge
   assert.deepEqual(stored.frame(0), model.frame(0))
 })
 
+test('replacement predicates must fit inactive emitter declarations in the target group', () => {
+  const layout = 'sample count 2 rate all max all window 0 until 1'
+  const group = 'v2_selector_scope'
+  const solid = `pdraw particle emitter v2_selector_solid ${layout} with group ${group} with variable selection 1 start`
+  const idle = `pdraw particle emitter v2_selector_idle ${layout} with group ${group}`
+  const replacement = `start instanced replace group ${group} where "selection>0&&i==0"`
+  const fragments = `pdraw particle emitter v2_selector_fragments ${layout}`
+  const launch = `${fragments} ${replacement}`
+  const missingSelection = { key: 'issue.replacementInput', args: { token: 'selection', name: 'v2_selector_idle' } }
+  assert.throws(() => preview(solid, idle, launch), missingSelection)
+  assert.throws(() => preview(solid, idle, launch + ' dryrun'), missingSelection)
+  assert.throws(() => preview(solid, idle, fragments, 'pdraw particle start v2_selector_fragments ' + replacement.slice(6)), missingSelection)
+  const model = preview(solid, idle, 'pdraw particle delete emitter v2_selector_idle', launch)
+  assert.equal(model.frame(0).count, 3)
+  assert.equal(model.frame(79).count, 3)
+  assert.equal(model.frame(80).count, 0)
+})
+
 test('segment impulse affects only live local particles and preserves ordinary motion', () => {
   const source = '/pdraw particle emitter chunks at 10.0 0 0.0 sample count 5 rate all max all window 0 until 1 with group body ' +
     'with select false spawn {pos.x=i-1; pos.y=mod(floor(i/2),2)*0.5;} move {velocity=velocity*0.5;} start instanced'

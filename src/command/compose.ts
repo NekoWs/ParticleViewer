@@ -1,4 +1,4 @@
-import { blockLookWords, type Look } from './appearance.ts'
+import { blockLookWords, hasSceneMaterial, type Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
@@ -566,7 +566,8 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const otherRoots = new Set(rootNames.filter(name => name !== 'i' && name !== 't' && name !== 'time' && name !== 'sample'))
   if (draw.shape.kind !== 'figure' && sourceFormulas.every(formula =>
     !formula?.inputs?.some(input => otherRoots.has(input.split('.')[0])))) sampleOnlyPrograms.set(lets, sampleProgram)
-  return { ...base, origin, look: inheritedLook, dryrun, action: 'burst', mode: 'instanced', life,
+  return { ...base, origin, look: inheritedLook, dryrun, action: 'burst',
+    mode: hasSceneMaterial(inheritedLook) ? 'standard' : 'instanced', life,
     sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
     lets, birth: motion, motion }
 }

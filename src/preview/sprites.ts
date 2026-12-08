@@ -195,12 +195,12 @@ export class Sprites {
       const through = Boolean(look.through_blocks)
       const emission = (look.emission ?? 0) > 0
       const sceneMaterial = !through && ((look.depth_fade ?? 0) > 0 || emission)
-      const opaque = !additive && !sceneMaterial && color[3] >= 1 &&
+      const opaque = !through && !additive && !sceneMaterial && color[3] >= 1 &&
         opaqueSample(texture, model === cube ? look.uv_grid : undefined, point.uvGridIndex ?? 0)
       this.translucent ||= !through && !additive && !opaque && !sceneMaterial
       this.hasThroughBlocks ||= through
       this.hasSceneMaterials ||= sceneMaterial
-      this.hasOpaque ||= opaque && !through
+      this.hasOpaque ||= opaque
       const key = `${texture.image.texture.id}/${model.id}/${Number(additive)}${Number(opaque)}${Number(through)}${Number(sceneMaterial)}`
       let group = grouped.get(key)
       if (!group) {
@@ -302,7 +302,7 @@ export class Sprites {
   }
 }
 
-function opaqueSample({ image, uv }: TextureSample, grid: Vec3 | undefined, index: number) {
+export function opaqueSample({ image, uv }: TextureSample, grid?: Vec3, index = 0) {
   const { alpha, texture } = image
   if (!alpha) return false
   if (!alpha.translucent) return true

@@ -307,6 +307,8 @@
   "issue.curve": "“{label}”需要 刻:值[:缓动] 格式的曲线。",
   "issue.color": "未知颜色“{token}”。可使用颜色名、#RRGGBB 或 #RRGGBBAA。",
   "issue.option": "此处无法使用“{label}”或其当前值。",
+  "issue.replacementInput": "替换条件引用了发射器“{name}”中不可用的“{token}”。",
+  "issue.strandLaunch": "光带须使用 burst，或在单刻窗口内一次发射全部样本。实例化光带须使用全亮加色的中心线。",
   "issue.duplicate": "“{label}”已设置。",
   "issue.geometry": "无法生成“{token}”的几何。请检查尺寸、点数或内容。",
   "issue.variable": "变量“{token}”尚未声明。",

@@ -147,6 +147,8 @@ On failure, the CLI exits with status 1. A command diagnostic gives the 1-based 
 ## Compatibility
 
 - The browser simulates shapes, emitters, point sets, groups, templates, and group actions including `then morph` and `then expression`. Commands in a script share the same starting tick.
+- For `start instanced replace group intact where "i == 0"`, the predicate must use names available to every emitter declared in `intact`, including emitters that have yet to start.
+- An emitter strand uses `burst` or a `start` with `window 0 until 1` and capacity for all samples in that tick. Use `instanced` for unlit additive centerline strands.
 - Use `pdraw particle emitter impulse group debris segment 0 0 0 4 0 0 radius 1 inner 0.1 speed 0.3 0.2 radial 0.08` to add velocity once to live particles near a segment in each emitter's local coordinates. Replace `group debris` with an emitter name to target a single emitter. The existing motion rules still govern later ticks.
 - Use `pdraw particle pointset query_segment seeds 0 0 0 4 0 0 radius 1 into storage demo:query hits` to select the original zero-based indices within distance 1 of the closed segment in point-set coordinates. The query preserves order and duplicates. Minecraft writes a list of `{index: ...}` compounds to the storage path. The preview reports the match count and tracks writes from queries in the current script.
 - Emitter declarations accept assignment blocks such as `spawn { pos.x = u * 4; color.a = 0.8 }`. Point-set definitions and morph targets accept ordered coordinates such as `points 2 0 0 0 4 0 0`.
@@ -156,7 +158,7 @@ On failure, the CLI exits with status 1. A command diagnostic gives the 1-based 
 - `depth_fade` smooths point and ribbon fragments near opaque particles in the preview, including their Bloom contribution. The preview grid is a visual guide. Minecraft additionally supplies terrain depth in-game.
 - `/pdraw animation`, entity binding, world collision and probes, server persistence, and some runtime branches require the game or server. Scene lighting, occlusion, refraction, and font rendering can differ from Minecraft.
 
-The preview follows the ParticleDrawing command and rendering behavior through commit `8944893`.
+The current command and rendering checks use ParticleDrawing through commit `280b6126` on Minecraft 26.3.
 
 ## Development
 

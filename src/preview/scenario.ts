@@ -1,5 +1,5 @@
 import { type DrawCommand, type ProgramTemplate } from '../command/draw.ts'
-import { parseEmitter, validateUvGridMode, type EmitterCommand, type ParticleOperation } from '../command/emitter.ts'
+import { parseEmitter, validateEmitterReplacement, validateUvGridMode, type EmitterCommand, type ParticleOperation } from '../command/emitter.ts'
 import { CommandInput, CommandIssue, MAX_PARTICLES, type MessageArgs, type Vec3 } from '../command/input.ts'
 import type { CameraShot, LocalOperation } from '../command/local.ts'
 import type { MorphOptions, PointResolver, PointTarget } from '../command/morph.ts'
@@ -140,6 +140,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     if (!operation) return
     const targets = [...emitters].filter(([, entry]) => entry.declaration.groups.has(operation.name))
     if (!targets.length) throw new CommandIssue('issue.localName', 0, { name: operation.name })
+    validateEmitterReplacement(operation.where, targets.map(([, entry]) => entry.declaration))
     const replacesOwnEmitter = installing && targets.some(([name, entry]) => name === command.name && entry.instances.length)
     const instances = targets.flatMap(([, entry]) => entry.instances)
     if (replacesOwnEmitter || instances.some(({ command }) => command.mode === 'gpu' || command.mode === 'synced')) {

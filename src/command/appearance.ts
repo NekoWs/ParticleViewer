@@ -17,7 +17,7 @@ export type Look = {
   trail?: number; trail_width?: number[]; trail_color?: [RGBA | null, RGBA | null]
   trail_linger?: number; trail_sides?: number; trail_profile?: TrailProfile
   trail_twist?: number; trail_length?: number; trail_head?: boolean
-  light_only?: boolean; through_blocks?: boolean
+  light_only?: boolean; through_blocks?: boolean; soft?: number; light?: number; light_intensity?: number
 }
 
 const bezier: Record<string, [number, number, number, number]> = {
@@ -97,6 +97,7 @@ const sceneMaterial = {
   depth_fade: [0, 16], distortion: [0, 32], dispersion: [0, 1], refraction_tint: [0, 1], emission: [0, 8],
 } as const
 export const isSceneMaterialField = (key: string) => Object.hasOwn(sceneMaterial, key)
+export const hasSceneMaterial = (look: Look) => Boolean(look.depth_fade || look.distortion || look.emission)
 export const blockLookWords = ['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow',
   ...Object.keys(sceneMaterial)] as const
 const numeric = {
@@ -148,8 +149,8 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
       if (number === 'trail_sides' && [1, 2].includes(look[number]!)) input.fail('issue.option', { label: key })
     } else if (Object.hasOwn(worldNumeric, key)) {
       const [min, max] = worldNumeric[key]
-      if (key === 'light') input.integer(key, min, max, 'value')
-      else input.number(key, min, max, 'value')
+      const value = key === 'light' ? input.integer(key, min, max, 'value') : input.number(key, min, max, 'value')
+      if (key === 'light' || key === 'light_intensity' || key === 'soft') look[key] = value
       warnings.add('warning.worldLook')
     } else {
       switch (key) {

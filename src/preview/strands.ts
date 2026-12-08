@@ -3,7 +3,7 @@ import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts
 import type { Vec3 } from '../command/input.ts'
 import type { Point, Segment, Trail } from './model.ts'
 import { trailSegments } from './trails.ts'
-import { particleDimensions, particleMaterials, particlePassMaterial, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
+import { opaqueSample, particleDimensions, particleMaterials, particlePassMaterial, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
 import type { Transparency } from './transparency.ts'
 
 const vertex = `
@@ -33,12 +33,13 @@ const vertex = `
 
 type Sample = { segment: Segment; texture: TextureSample; emission: boolean }
 type StrandBatch = ReturnType<typeof makeBatch>
-type StrandGroup = { sceneMaterial: boolean; samples: Sample[] }
+type StrandGroup = { opaque: boolean; sceneMaterial: boolean; samples: Sample[] }
 
 export class Strands {
   private batches = new Map<string, StrandBatch>()
   private frame = 0
   hasEmission = false
+  hasOpaque = false
   hasTranslucency = false
   hasThroughBlocks = false
   hasSceneMaterials = false
@@ -62,6 +63,7 @@ export class Strands {
     const groups = new Map<string, StrandGroup>()
     this.frame++
     this.hasEmission = false
+    this.hasOpaque = false
     this.hasTranslucency = false
     this.hasThroughBlocks = false
     this.hasSceneMaterials = false
@@ -88,16 +90,20 @@ export class Strands {
         (edge?.[0].look.emission ?? 0) > 0 || (edge?.[1].look.emission ?? 0) > 0
       const sceneMaterial = !through && (emission || (look.depth_fade ?? 0) > 0 || (segment.to.look.depth_fade ?? 0) > 0 ||
         (edge?.[0].look.depth_fade ?? 0) > 0 || (edge?.[1].look.depth_fade ?? 0) > 0)
+      // Standard PD strands use the starting node's layer, including its entire selected texture region.
+      const opaque = !trailTexture && !through && !additive && !sceneMaterial &&
+        !look.trail && segment.from.color[3] >= 1 && opaqueSample(texture)
       if (!previousGroup || previousGroup.image !== image || previousGroup.additive !== additive ||
-        previousGroup.through !== through || previousGroup.sceneMaterial !== sceneMaterial) {
-        const key = `${image.id}/${Number(additive)}${Number(through)}${Number(sceneMaterial)}`
+        previousGroup.through !== through || previousGroup.sceneMaterial !== sceneMaterial || previousGroup.opaque !== opaque) {
+        const key = `${image.id}/${Number(additive)}${Number(through)}${Number(sceneMaterial)}${Number(opaque)}`
         let group = groups.get(key)
-        if (!group) groups.set(key, group = { sceneMaterial, samples: [] })
+        if (!group) groups.set(key, group = { opaque, sceneMaterial, samples: [] })
         previousGroup = { image, additive, through, ...group }
       }
       previousGroup.samples.push({ segment, texture, emission })
       this.hasEmission ||= emission
-      this.hasTranslucency ||= !through && !additive && !sceneMaterial
+      this.hasOpaque ||= opaque
+      this.hasTranslucency ||= !through && !additive && !sceneMaterial && !opaque
       this.hasThroughBlocks ||= through
       this.hasSceneMaterials ||= sceneMaterial
     }
@@ -109,7 +115,7 @@ export class Strands {
       const height = particleDimensions(trail.point, texture.sizeFactor)[1] * .5
       for (const segment of trailSegments(trail, height, camera, Infinity)) addSegment(segment, texture)
     }
-    for (const [key, { sceneMaterial, samples }] of groups) {
+    for (const [key, { opaque, sceneMaterial, samples }] of groups) {
       for (let start = 0; start < samples.length; start += this.batchSize) {
         const chunk = samples.slice(start, start + this.batchSize)
         const batchKey = key + '/' + start
@@ -117,7 +123,7 @@ export class Strands {
         if (!batch || batch.capacity < chunk.length) {
           if (batch) this.dispose(batch)
           batch = makeBatch(chunk[0], Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, chunk.length)))),
-            this.transparency, sceneMaterial, this.sceneDepth)
+            this.transparency, opaque, sceneMaterial, this.sceneDepth)
           this.batches.set(batchKey, batch)
           this.scene.add(batch.object)
         }
@@ -158,7 +164,7 @@ export class Strands {
   }
 }
 
-function makeBatch({ segment, texture }: Sample, capacity: number, transparency: Transparency, sceneMaterial: boolean,
+function makeBatch({ segment, texture }: Sample, capacity: number, transparency: Transparency, opaque: boolean, sceneMaterial: boolean,
   sceneDepth?: SceneDepthUniforms) {
   const geometry = new THREE.BufferGeometry()
   const attribute = (size: number) => new THREE.BufferAttribute(new Float32Array(capacity * 4 * size), size).setUsage(THREE.DynamicDrawUsage)
@@ -178,12 +184,12 @@ function makeBatch({ segment, texture }: Sample, capacity: number, transparency:
   geometry.setAttribute('position', position).setAttribute('tint', tint).setAttribute('uv', uv).setAttribute('effects', effects)
   const { look } = segment.from
   const through = Boolean(look.through_blocks)
-  const shading = particleMaterials(texture.image, vertex, Boolean(look.additive), false, through, transparency, sceneMaterial, sceneDepth)
+  const shading = particleMaterials(texture.image, vertex, Boolean(look.additive), opaque, through, transparency, sceneMaterial, sceneDepth)
   const object = new THREE.Mesh(geometry, shading.material)
   object.frustumCulled = false
-  object.renderOrder = through ? 4 : look.additive ? 3 : 2
+  object.renderOrder = through ? 4 : look.additive ? 3 : opaque ? 1 : 2
   return { ...shading, object, geometry, position, tint, uv, effects, capacity, through, sceneMaterial,
-    additive: Boolean(look.additive), opaque: false, frame: 0, emission: false }
+    additive: Boolean(look.additive), opaque, frame: 0, emission: false }
 }
 
 function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vector3) {

@@ -95,6 +95,24 @@ test('repeat_each expands pointset seeds consecutively before resolving rate all
   assert.throws(() => preview(setup + emitter + '8192 burst'), { key: 'issue.particleLimit' })
 })
 
+test('strand launches use a burst or a single batch and restrict instanced rendering', () => {
+  const band = 'pdraw particle emitter strand_mode at 0.0 0.0 0.0 sample count 8 spawn vec3(u*3,0,0) strand 8 life 60'
+  assert.equal(parseCommand(band + ' burst instanced').issue?.key, 'issue.strandLaunch')
+  assert.equal(parseCommand(band + ' start standard').issue?.key, 'issue.strandLaunch')
+  assert.equal(parseCommand(band + ' look glow additive soft 1 burst instanced').issue?.key, 'issue.strandLaunch')
+  assert.throws(() => preview(band + '\npdraw particle start strand_mode standard'), { key: 'issue.strandLaunch' })
+  for (const launch of ['burst', 'look glow additive burst instanced', 'rate all max all window 0 until 1 start standard']) {
+    const model = preview(`${band} ${launch}`)
+    const frame = model.frame(0)
+    assert.equal(frame.count, 8)
+    assert.equal(frame.segments.length, 7)
+    assert.deepEqual(frame.segments.map(({ from }) => from.position),
+      Array.from({ length: 7 }, (_, i) => [i / 7 * 3, 0, 0]))
+    assert.deepEqual(frame.segments[6].to.position, [3, 0, 0])
+    assert.equal(model.frame(60).count, 0)
+  }
+})
+
 test('closing an emitter fades its strand before removing its particles', () => {
   const closing = preview(`pdraw particle emitter closing_test sample count 3
     with variable closing 0 update { closing = t >= 2000 ? 1 : 0 }
@@ -103,7 +121,7 @@ test('closing an emitter fades its strand before removing its particles', () => 
     both { pos.x = i; color.r = brightness; color.g = brightness; color.b = brightness }
     move { leave_ticks = leave_ticks + closing }
     kill "leave_ticks >= 10"
-    strand 3 life 60 rate all max all burst instanced`)
+    look glow additive strand 3 life 60 rate all max all burst instanced`)
   assert.equal(closing.frame(39).count, 3)
   assert.ok(closing.frame(39).segments.some(segment => segment.from.color[0] > 0))
   const midFade = closing.frame(44).segments[0].from.color[0]

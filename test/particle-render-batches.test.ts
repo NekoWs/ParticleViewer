@@ -62,6 +62,10 @@ test('depth fade separates scene materials from depth writers and through-block 
 
   sprites.write([through], camera)
   assert.equal(sprites.hasSceneMaterials, false)
+  assert.equal(sprites.hasOpaque, false)
+  sprites.draw('through')
+  assert.equal(visible()[0].material.transparent, true)
+  assert.equal(visible()[0].material.depthWrite, false)
 })
 
 test('sprite batches retain particles after the per-command limit and hide stale batches', () => {
@@ -135,6 +139,53 @@ test('strand batches retain a trail after a full set of strand segments', () => 
     history: [next.position, point.position], partial: 1, opacity: 1 }], new Vector3())
   assert.deepEqual(scene.children.map(object => (object as Mesh).geometry.drawRange.count / 6),
     [2048, 2048, 2048, 2048, 1])
+})
+
+test('standard strand depth routing uses the start node alpha and the selected texture crop', () => {
+  const scene = new Scene()
+  const fixture = new ParticleAssets(() => {})
+  const white = fixture.sample(undefined, undefined, 0, 1)
+  const rgba = new Uint8Array(3 * 4).fill(255)
+  rgba[3] = 0
+  const image = { ...white.image, width: 3, alpha: new TextureAlpha(rgba, 3, 1) }
+  fixture.sample = (_name, _style, age) => ({ ...white, image,
+    uv: age === 1 ? [1 / 3, 0, 2 / 3, 1] : white.uv })
+
+  const strands = new Strands(scene, fixture, transparency, batchSize)
+  const from: Point = { ...point, look: {}, age: 1 }
+  const to: Point = { ...from, position: [1, 0, -2] }
+  const faded: Point = { ...to, color: [1, 1, 1, .5] }
+  const edge: [Point, Point] = [{ ...from, position: [0, 1, -2] }, { ...to, position: [1, 1, -2] }]
+  strands.write([
+    { from, to },
+    { from, to, edge, range: [0, 1] },
+    { from: { ...from, age: 0 }, to },
+    { from, to: faded },
+    { from: { ...from, color: faded.color }, to },
+    { from, to, edge: [edge[0], { ...edge[1], color: faded.color }], range: [0, 1] },
+    { from: { ...from, look: { depth_fade: 1 } }, to },
+    { from: { ...from, look: { through_blocks: true } }, to },
+  ], [], new Vector3())
+  assert.equal(strands.hasOpaque, true)
+  assert.equal(strands.hasTranslucency, true)
+  const visible = () => (scene.children as Mesh<InstancedBufferGeometry, ShaderMaterial>[]).filter(mesh => mesh.visible)
+  strands.draw('opaque')
+  assert.equal(visible().length, 1)
+  assert.equal(visible()[0].geometry.drawRange.count, 24)
+  assert.equal(visible()[0].material.depthWrite, true)
+  assert.equal(visible()[0].geometry.getAttribute('tint').getW(10), .5)
+  assert.equal(visible()[0].geometry.getAttribute('tint').getW(15), .5)
+  strands.draw('scene-materials')
+  assert.equal(visible().length, 1)
+  assert.equal(visible()[0].material.depthWrite, false)
+  strands.draw('through')
+  assert.equal(visible().length, 1)
+  assert.equal(visible()[0].material.depthTest, false)
+
+  strands.write([{ from: { ...from, color: faded.color }, to }], [], new Vector3())
+  strands.draw('opaque')
+  assert.equal(strands.hasOpaque, false)
+  assert.equal(visible().length, 0)
 })
 
 test('indexed strand quads preserve corner positions, UVs and triangle winding after a degenerate segment', () => {

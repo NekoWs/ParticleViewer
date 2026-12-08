@@ -1,4 +1,4 @@
-import { readLook, type Look } from './appearance.ts'
+import { hasSceneMaterial, readLook, type Look } from './appearance.ts'
 import type { Figure } from './draw.ts'
 import { readAssignmentBlock, readFormula, type Formula, type FormulaInspection } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
@@ -20,7 +20,7 @@ export interface EmitterCommand {
   phased?: PhasedEmitter
   life: number; rate: number; interval: number; maximum: number; from: number; until: number
   action?: 'start' | 'burst'; mode: string; follow: boolean; strand: number; edgePairs: boolean
-  replacement?: ParticleSelection; simulationRange?: number
+  replacement?: EmitterReplacement; simulationRange?: number
   lets: Map<string, Formula>; variables: Map<string, number>; updates: Map<string, Formula>
   birth: Map<string, Formula>; motion: Map<string, Formula>; orbit?: Formula; filter?: Formula; kill?: Formula
   subemit?: { count: number; lifetime: number; speed: number; scale: number }
@@ -31,6 +31,8 @@ type ParticleSelection = {
   op: 'apply' | 'remove_selected' | 'motion'; group: boolean; name: string
   rules?: Map<string, Formula>; where?: Formula
 }
+
+type EmitterReplacement = ParticleSelection & { where: Formula }
 
 export type SegmentImpulse = {
   op: 'impulse'; group: boolean; name: string; start: Vec3; end: Vec3
@@ -48,6 +50,7 @@ const outputFields = ['pos', 'velocity', 'acceleration', 'color', 'scale', 'glow
   'color.r', 'color.g', 'color.b', 'color.a']
 const particleInputs = ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'sample', 'world', 'field']
+const selectorInputs = new Set([...particleInputs, 'nearestEntity', 'neighbor', 'event'])
 export { MAX_EMISSION_RATE }
 const aliases: Record<string, string> = {
   position: 'pos', x: 'pos.x', y: 'pos.y', z: 'pos.z', px: 'pos.x', py: 'pos.y', pz: 'pos.z',
@@ -282,7 +285,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         const modes = ['standard', 'instanced', 'synced', ...(field === 'burst' ? ['gpu'] : [])]
         input.suggest(modes)
         const mode = readEmitterMode(input, modes)
-        if (mode) command.mode = mode
+        command.mode = mode ?? 'standard'
         if (field === 'start' && mode === 'instanced') command.replacement = readEmitterReplacement(input)
         command.dryrun = input.finish()
         break
@@ -311,6 +314,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     input.fail('issue.option', { label: 'uv_grid' })
   }
   validateUvGridMode(command, input.last)
+  validateStrandLaunch(command, input.last)
   const { sample: { count } } = command
   const strand = command.strand < 0 ? count : command.strand
   if (command.sample.kind !== 'asset' && strand && (strand < 2 || count % strand || command.edgePairs && (strand < 4 || strand % 2))) {
@@ -417,17 +421,44 @@ export function validateUvGridMode(command: EmitterCommand, offset: number) {
   }
 }
 
+export function validateStrandLaunch(command: EmitterCommand, offset: number,
+  count = command.sample.kind === 'asset' ? undefined : command.sample.count) {
+  if (!command.strand || !command.action) return
+  const { look, birth, motion } = command
+  const singleBatch = command.from === 0 && command.until === 1 && !command.simulationRange &&
+    (count === undefined || (command.rate < 0 ? MAX_EMISSION_RATE : command.rate) >= count &&
+      (command.maximum < 0 || command.maximum >= count))
+  const instanced = command.mode === 'instanced' && !command.edgePairs && look.billboard !== false &&
+    look.additive && look.glow && !look.light_only && !look.align_velocity && !look.trail && !look.model &&
+    !hasSceneMaterial(look) && !look.soft && !look.light && !look.light_intensity &&
+    !birth.has('glow') && !motion.has('glow') && !birth.has('light') && !motion.has('light')
+  if ((!singleBatch && command.action !== 'burst') || (command.mode !== 'standard' && command.mode !== 'synced' && !instanced)) {
+    throw new CommandIssue('issue.strandLaunch', offset)
+  }
+}
+
 export function readEmitterMode<T extends string>(input: CommandInput, modes: readonly T[]): T | undefined {
   if (input.take('mode') || modes.includes(input.peek() as T)) return input.choice(modes)
 }
 
-export function readEmitterReplacement(input: CommandInput): ParticleSelection | undefined {
+export function readEmitterReplacement(input: CommandInput): EmitterReplacement | undefined {
   if (!input.take('replace')) return
   input.expect('group')
   const name = input.name('emitterGroup')
   input.expect('where')
-  const where = readFormula(input, 'arg.formula', undefined, new Set(particleInputs))
+  const where = readFormula(input, 'arg.formula', undefined, selectorInputs)
   return { op: 'remove_selected', name, group: true, where }
+}
+
+export function validateEmitterReplacement(selector: Formula, targets: readonly EmitterCommand[]) {
+  for (const path of selector.inputs ?? []) {
+    const root = path.split('.', 1)[0]
+    if (selectorInputs.has(root)) continue
+    for (const target of targets) {
+      if (target.variables.has(root) || target.state.has(root) || target.lets.has(root) || target.phased?.state.has(root)) continue
+      throw new CommandIssue('issue.replacementInput', selector.offset ?? 0, { token: path, name: target.name })
+    }
+  }
 }
 
 function readSample(input: CommandInput, warnings: Set<string>): Sample {

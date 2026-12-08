@@ -308,6 +308,8 @@
   "issue.curve": "“{label}” expects a tick:value[:easing] curve.",
   "issue.color": "Unknown color “{token}”. Use a color name, #RRGGBB, or #RRGGBBAA.",
   "issue.option": "“{label}” or its value is invalid in this context.",
+  "issue.replacementInput": "The replacement predicate uses “{token}”, which is unavailable to emitter “{name}”.",
+  "issue.strandLaunch": "Strands require a burst or a one-tick start that can emit all samples. Instanced strands require an unlit, glowing additive centerline.",
   "issue.duplicate": "“{label}” is already set.",
   "issue.geometry": "Could not generate “{token}” geometry. Check the dimensions, point count, or content.",
   "issue.variable": "Variable “{token}” has not been declared.",

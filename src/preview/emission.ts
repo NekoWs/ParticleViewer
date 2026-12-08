@@ -1,6 +1,6 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram } from '../command/compose.ts'
-import { MAX_EMISSION_RATE, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
+import { MAX_EMISSION_RATE, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, type Formula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
@@ -39,6 +39,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   }
   const curve = sample.kind === 'curve' ? sample : undefined
   const seeds = makeSeedReader(sample, resolve)
+  validateStrandLaunch(command, 0, seeds.count)
   const rate = command.rate < 0 ? Math.min(seeds.count, MAX_EMISSION_RATE) : command.rate
   const maximum = command.maximum < 0 ? seeds.count : command.maximum
   const strand = command.strand < 0 ? seeds.count : command.strand
