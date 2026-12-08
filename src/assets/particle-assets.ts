@@ -1,13 +1,14 @@
 import { strFromU8, unzip } from 'fflate'
 import * as THREE from 'three'
+import { TextureAlpha, type UvRect } from './texture-alpha.ts'
 import { builtinTextures, minecraftClient, normalizeRef, resourceId, softDotHdTexture, textureFrame, textureFrameRect, type ParticleTextureReference } from './texture-reference.ts'
 
 type ImageTexture = {
-  texture: THREE.Texture; width: number; height: number; translucent: boolean; alphaCutoff?: number; source?: HTMLCanvasElement
+  texture: THREE.Texture; width: number; height: number; alpha?: TextureAlpha; alphaCutoff?: number; source?: HTMLCanvasElement
 }
 type Sequence = { image: ImageTexture; frames: number; width: number; height: number; columns: number; fps?: number; inset: number }
 type Entry = { state: 'loading' | 'ready' | 'missing'; sequence?: Sequence; promise?: Promise<Sequence | undefined> }
-export type TextureSample = { image: ImageTexture; uv: [number, number, number, number]; sizeFactor: number }
+export type TextureSample = { image: ImageTexture; uv: UvRect; sizeFactor: number }
 export type TexturePreview = Pick<Sequence, 'frames' | 'width' | 'height' | 'columns' | 'fps'> & {
   source: HTMLCanvasElement; firstFrame: number
 }
@@ -17,7 +18,7 @@ const png = /^assets\/[a-z0-9_.-]+\/textures\/.+\.png$/
 const definitions = /^assets\/([a-z0-9_.-]+)\/(particles|particle_sheets)\/([a-z0-9_./-]+)\.json$/
 const pointFiles = /^(?:assets|data)\/[a-z0-9_.-]+\/.+\.(?:png|obj)$/
 const pixelLimit = 16_777_216
-const fullUv = (): [number, number, number, number] => [0, 0, 1, 1]
+const fullUv = (): UvRect => [0, 0, 1, 1]
 const bounded = (value: number) => Math.min(1, Math.max(0, value))
 
 export class ParticleAssets {
@@ -194,7 +195,7 @@ export class ParticleAssets {
     }
     const texture = configure(new THREE.DataTexture(rgba, size, size))
     if (highResolution) texture.magFilter = texture.minFilter = THREE.LinearFilter
-    const image = { texture, width: size, height: size, translucent: softDot || name.endsWith('/line'),
+    const image = { texture, width: size, height: size, alpha: new TextureAlpha(rgba, size, size),
       alphaCutoff: highResolution ? .001 : undefined }
     this.builtin.set(name, image)
     return image
@@ -339,9 +340,12 @@ function canvasFor(width: number, height: number) {
 
 function fromCanvas(canvas: HTMLCanvasElement): ImageTexture {
   const { width, height } = canvas
-  const pixels = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height).data
-  const translucent = pixels.some((byte, i) => i % 4 === 3 && byte < 255)
-  return { texture: configure(new THREE.CanvasTexture(canvas)), width, height, translucent, source: canvas }
+  let alpha: TextureAlpha | undefined
+  try {
+    const pixels = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height).data
+    alpha = new TextureAlpha(pixels, width, height)
+  } catch { /* A texture with unreadable alpha remains eligible for blending. */ }
+  return { texture: configure(new THREE.CanvasTexture(canvas)), width, height, alpha, source: canvas }
 }
 
 export async function bitmap(bytes?: Uint8Array) {

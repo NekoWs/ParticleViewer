@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DepthTexture, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, PerspectiveCamera, Scene, ShaderMaterial, Vector3, ZeroFactor } from 'three'
 import { ParticleAssets } from '../src/assets/particle-assets.ts'
+import { TextureAlpha } from '../src/assets/texture-alpha.ts'
 import { softDotHdTexture, textureCandidates } from '../src/assets/texture-reference.ts'
 import { MAX_PARTICLES } from '../src/command/input.ts'
 import type { Point } from '../src/preview/model.ts'
@@ -29,7 +30,7 @@ test('HD soft dot uses linear filtering and retains the size of the original', (
   assert.equal(high.image.texture.minFilter, LinearFilter)
   assert.equal(high.image.width, 128)
   assert.equal(high.image.height, 128)
-  assert.equal(high.image.translucent, true)
+  assert.equal(high.image.alpha?.translucent, true)
   const { material } = particleMaterials(high.image, '', true, false, false, transparency)
   assert.equal(material.uniforms.alphaCutoff.value, .001)
   assert.equal(high.sizeFactor, low.sizeFactor)
@@ -86,6 +87,43 @@ test('cube UV grids share the parent material batch and carry the seed index int
   assert.equal(scene.children.length, 1)
   const mesh = scene.children[0] as Mesh<InstancedBufferGeometry>
   assert.deepEqual([...mesh.geometry.getAttribute('uvGrid').array].slice(0, 8), [0, 0, 0, 0, 2, 3, 4, 19])
+})
+
+test('opaque atlas crops and cube fragment faces write depth despite transparent neighbors', () => {
+  const scene = new Scene()
+  const fixture = new ParticleAssets(() => {})
+  const white = fixture.sample(undefined, undefined, 0, 1)
+  const rgba = new Uint8Array(3 * 3 * 4)
+  rgba[4 * 4 + 3] = 255
+  const alpha = new TextureAlpha(rgba, 3, 3)
+  const image = { ...white.image, width: 3, height: 3, alpha }
+  fixture.sample = (_name, _style, age) => ({ ...white, image,
+    uv: age === 1 ? [1 / 3, 1 / 3, 2 / 3, 2 / 3] : white.uv })
+
+  const sprites = new Sprites(scene, fixture, transparency, batchSize)
+  const crop: Point = { ...point, age: 1, look: {} }
+  const chip: Point = { ...point, uvGridIndex: 13, look: { model: 'particledrawing:builtin/cube', uv_grid: [3, 3, 3] } }
+  sprites.write([crop, { ...crop, color: [1, 1, 1, .5] }, chip, { ...chip, uvGridIndex: 0 }], camera)
+  assert.equal(sprites.hasOpaque, true)
+  assert.equal(sprites.hasTranslucency, true)
+  sprites.draw('opaque')
+  const opaque = (scene.children as Mesh<InstancedBufferGeometry, ShaderMaterial>[]).filter(mesh => mesh.visible)
+  assert.deepEqual(opaque.map(mesh => mesh.geometry.instanceCount), [1, 1])
+  assert.ok(opaque.every(mesh => mesh.material.depthWrite))
+})
+
+test('alpha checks account for filter footprint, reversed UVs and clamped edges', () => {
+  const rgba = new Uint8Array(40 * 2 * 4).fill(255)
+  rgba[31 * 4 + 3] = 254
+  rgba[(40 + 39) * 4 + 3] = 0
+  const alpha = new TextureAlpha(rgba, 40, 2)
+  assert.equal(alpha.covers([32 / 40, 0, 1, .5], false), true)
+  assert.equal(alpha.covers([32 / 40, 0, 1, .5], true), false)
+  assert.equal(alpha.covers([1, .5, 32 / 40, 0], false), true)
+  assert.equal(alpha.covers([-1, -1, 31 / 40, .5], false), true)
+  assert.equal(alpha.covers([31 / 40, .25, 31 / 40, .25], false), false)
+  assert.equal(alpha.covers([1, 1, 2, 2], false), false)
+  assert.equal(alpha.covers([0, 0, 1, 1], false), false)
 })
 
 test('strand batches retain a trail after a full set of strand segments', () => {

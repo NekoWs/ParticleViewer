@@ -195,7 +195,8 @@ export class Sprites {
       const through = Boolean(look.through_blocks)
       const emission = (look.emission ?? 0) > 0
       const sceneMaterial = !through && ((look.depth_fade ?? 0) > 0 || emission)
-      const opaque = !additive && !sceneMaterial && !texture.image.translucent && color[3] >= 1
+      const opaque = !additive && !sceneMaterial && color[3] >= 1 &&
+        opaqueSample(texture, model === cube ? look.uv_grid : undefined, point.uvGridIndex ?? 0)
       this.translucent ||= !through && !additive && !opaque && !sceneMaterial
       this.hasThroughBlocks ||= through
       this.hasSceneMaterials ||= sceneMaterial
@@ -299,6 +300,27 @@ export class Sprites {
     batch.emitter.dispose()
     if (batch.oit) for (const material of Object.values(batch.oit)) material.dispose()
   }
+}
+
+function opaqueSample({ image, uv }: TextureSample, grid: Vec3 | undefined, index: number) {
+  const { alpha, texture } = image
+  if (!alpha) return false
+  if (!alpha.translucent) return true
+  const linear = texture.magFilter === THREE.LinearFilter || texture.minFilter === THREE.LinearFilter
+  if (alpha.covers(uv, linear)) return true
+  if (!grid) return false
+
+  // Match cubeUv in the vertex shader. Every fragment has six independently mapped faces.
+  const [nx, ny, nz] = grid
+  const x = Math.floor(index / (ny * nz)) % nx, y = Math.floor(index / nz) % ny, z = index % nz
+  const rx = nx - 1 - x, ry = ny - 1 - y, rz = nz - 1 - z
+  const [u0, v0, u1, v1] = uv
+  const du = u1 - u0, dv = v1 - v0
+  const face = (u: number, v: number, width: number, height: number) => alpha.covers([
+    u0 + du * u / width, v0 + dv * v / height, u0 + du * (u + 1) / width, v0 + dv * (v + 1) / height,
+  ], linear)
+  return face(z, ry, nz, ny) && face(rz, ry, nz, ny) && face(x, z, nx, nz) &&
+    face(x, rz, nx, nz) && face(x, ry, nx, ny) && face(rx, ry, nx, ny)
 }
 
 const Z = new THREE.Vector3(0, 0, 1)
