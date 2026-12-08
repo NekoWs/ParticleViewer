@@ -73,6 +73,8 @@ The Armillary ring and mark presets use `pdraw particle compose`. Repeat groups 
 
 Open [the full Armillary sample](examples/armillary-full.mcfunction) in the editor. Change `repeat 6 as ring` to adjust all four ring layers together (rails, marks, stars and tails), or edit `tailTurns` alone to change only the trails. [A shorter rails and marks sample](examples/armillary-compose.mcfunction) is also available. Use the sample function file for longer commands. Run the same source in a game build that supports these commands.
 
+Large compositions can use many `let` statements in an `.mcfunction` file. Each intermediate value is evaluated in declaration order. If the game reports a 64-entry formula or variable limit, update ParticleDrawing on both the server and the client.
+
 ## Split an emitter into phases
 
 ```text

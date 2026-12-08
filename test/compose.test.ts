@@ -27,6 +27,29 @@ function compare(a: Point, b: Point) {
   assert.deepEqual(a.look, b.look)
 }
 
+test('large compose recipes keep declaration order and clamp animated appearance', () => {
+  const lets = Array.from({ length: 700 }, (_, i) =>
+    `let v${i} = ${i ? `v${i - 1}` : 'time.s'} + ${' '.repeat(36)}0.125;`).join('\n')
+  const parsed = read(`pdraw particle compose many at ~ ~ ~ {
+    ${lets}
+    draw curve vec3(v699, sample.u, 0) render ribbon samples 2 {
+      look { let tint = rgb(-0.2, sample.u, 1.4); color = tint; alpha = 1.2; }
+    }
+    life 40
+  }`)
+  assert.equal(parsed.kind, 'compose')
+  const preview = createPreview(parsed)
+  const frame = preview.frame(10)
+  assert.equal(frame.count, 2)
+  assert.equal(frame.segments.length, 1)
+  const { from, to } = frame.segments[0]
+  assert.deepEqual(from.position, [88, 0, 0])
+  assert.deepEqual(to.position, [88, 1, 0])
+  assert.deepEqual(from.color, [0, 0, 1, 1])
+  assert.deepEqual(to.color, [0, 1, 1, 1])
+  assert.equal(preview.frame(40).count, 0)
+})
+
 test('compose playback interpolates between cached and locally computed samples', () => {
   const command = read(`pdraw particle compose cached at ~ ~ ~ {
     draw curve vec3(time.s, sample.u, 0) render points samples 2

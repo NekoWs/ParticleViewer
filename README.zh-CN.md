@@ -73,6 +73,8 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 在编辑器打开[完整浑天仪示例](examples/armillary-full.mcfunction)。改 `repeat 6 as ring` 会让光轨、刻度、星点和星尾一起增减；只改 `tailTurns` 就能调尾迹长度。也可以从[光轨和刻度的短示例](examples/armillary-compose.mcfunction)入门。长指令建议用示例函数文件。游戏内运行需要支持这些命令的版本。
 
+大型 `compose` 可在 `.mcfunction` 中声明大量 `let`，按原顺序计算中间值。若游戏提示每类公式或变量最多 64 项，请更新 ParticleDrawing。多人联机时服务端和客户端都需要更新。
+
 ## 分阶段编写发射器
 
 ```text

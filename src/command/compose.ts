@@ -318,13 +318,15 @@ function attachCurveContexts(root: Scope, inspections: FormulaInspection[], life
   }
 
   function withBindings(context: Context, bindings: Binding[]): Context {
-    let current = context
+    if (!bindings.length) return context
+    const visible = [...context.bindings]
     for (const { name, formula } of bindings) {
       // A shadowing let still sees the previous value while evaluating its initializer.
-      attach(formula, current)
-      current = { ...current, bindings: [...current.bindings, [name, formula]] }
+      const count = visible.length
+      attach(formula, { ...context, get bindings() { return visible.slice(0, count) } })
+      visible.push([name, formula])
     }
-    return current
+    return { ...context, bindings: visible }
   }
 
   function visitPaint(paint: Paint | undefined, context: Context) {
