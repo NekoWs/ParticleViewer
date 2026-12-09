@@ -12,13 +12,13 @@ function frame(source: string) {
   return createPreview(command).frame(0)
 }
 
-test('particle draw and compose draw expose the same shape completions', () => {
+test('compose draw adds grid to the ordinary draw shape completions', () => {
   const labels = (source: string) => commandCompletion(source, source.length)?.options.map(option => option.label)
   const direct = labels('pdraw particle draw ')
   assert.ok(direct)
   assert.ok(direct.includes('curve'))
   assert.ok(direct.includes('pointset'))
-  assert.deepEqual(labels('pdraw particle compose shapes at ~ ~ ~ { draw '), direct)
+  assert.deepEqual(labels('pdraw particle compose shapes at ~ ~ ~ { draw '), [...direct, 'grid'])
 })
 
 test('compose draws legacy primitives with its sample count, origin, and local offsets', () => {

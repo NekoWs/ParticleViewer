@@ -10,5 +10,5 @@ export function composeSamplingJobs(parsed: ParsedCommand) {
   }) : [])
 }
 
-export type ComposeSamplingRequest = { source: string; jobs: number[] } | { tick: number }
+export type ComposeSamplingRequest = { source: string; jobs: { index: number; selection?: Uint32Array }[] } | { tick: number }
 export type ComposeSamplingResult = { tick: number; buffers: (Float64Array | undefined)[] }

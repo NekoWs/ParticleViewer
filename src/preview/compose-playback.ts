@@ -1,4 +1,4 @@
-import { useComposeSampleCache } from '../command/compose.ts'
+import { composeSelectedSamples, useComposeSampleCache } from '../command/compose.ts'
 import type { ParsedCommand } from '../command/parse.ts'
 import { composeSamplingJobs, type ComposeSamplingRequest, type ComposeSamplingResult } from './compose-sampling.ts'
 
@@ -8,7 +8,10 @@ const startupTimeout = 350
 
 export function composePlayback(source: string, command: ParsedCommand, duration: number) {
   if (typeof Worker !== 'function' || duration <= 1) return
-  const jobs = composeSamplingJobs(command)
+  const jobs = composeSamplingJobs(command).map((job, index) => {
+    const selection = composeSelectedSamples(job.emitter)
+    return { ...job, index, selection, count: selection?.length ?? job.count }
+  }).filter(job => job.count)
   const count = jobs.reduce((sum, job) => sum + job.count, 0)
   if (count < 2048 || count > sampleBudget) return
   const lookahead = Math.max(2, Math.min(8, Math.floor(sampleBudget / count)))
@@ -51,7 +54,10 @@ export function composePlayback(source: string, command: ParsedCommand, duration
     }
     worker.onerror = dispose
     worker.onmessageerror = dispose
-    worker.postMessage({ source, jobs: group.jobs } satisfies ComposeSamplingRequest)
+    worker.postMessage({ source, jobs: group.jobs.map(i => {
+      const { index, selection } = jobs[i]
+      return { index, selection }
+    }) } satisfies ComposeSamplingRequest)
     const ready = (through: number) => {
       if (stopped) return true
       for (let tick = first; tick <= through; tick++) if (!frames.has(tick)) return false

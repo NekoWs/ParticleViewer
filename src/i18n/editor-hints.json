@@ -23,6 +23,18 @@
     "en": "Draw each sample as a separate particle. Use samples to set the number of particles per shape.",
     "zh-CN": "每个采样点各自绘制为一个粒子。用 samples 设置每个形状的粒子数。"
   },
+  "compose.keyword.grid": {
+    "en": "Sample a local grid at the given step. Equal bounds on an axis produce a flat sheet or line. The grid determines its own number of points.",
+    "zh-CN": "按指定步长采样局部网格。某个轴的起终点相同，可生成平面或线。点数由网格决定。"
+  },
+  "compose.keyword.where": {
+    "en": "Keep the samples that satisfy this condition at creation. Use sample.pos for the local position before offsets and transforms.",
+    "zh-CN": "只生成满足条件的采样点。sample.pos 是偏移与变换前的局部位置。"
+  },
+  "compose.formula.variable.sample.pos": {
+    "en": "The candidate's initial shape-local position, before offsets, transforms and placement. Available in a where predicate.",
+    "zh-CN": "采样点在图形内的初始局部位置，尚未应用偏移、变换与摆放。可用于 where 筛选。"
+  },
   "compose.keyword.curve": {
     "en": "Draw a curve from a position formula that returns a 3D vector. Use sample.u to move from the start to the end.",
     "zh-CN": "用返回三维向量的公式绘制曲线。sample.u 从 0 到 1，沿曲线从起点走到终点。"

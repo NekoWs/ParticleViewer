@@ -12,12 +12,14 @@ type OffsetAxis = Axis | 'radial' | 'normal' | 'tangent'
 type ColorField = 'color' | 'alpha' | 'scale'
 type Binding = { name: string; formula: Formula }
 type Circle = { kind: 'circle'; plane: Plane; radius: Formula }
-type Shape = Circle | { kind: 'curve'; position: Formula } | { kind: 'radial'; start: Formula; end: Formula }
+type Grid = { kind: 'grid'; from: Vec3; step: number; cells: Vec3; count: number }
+type Shape = Circle | Grid | { kind: 'curve'; position: Formula } | { kind: 'radial'; start: Formula; end: Formula }
   | { kind: 'path'; guide: Circle; start: Formula; end?: Formula } | { kind: 'figure'; figure: Figure }
 type Copy = { count: number; name: string; guide?: Circle; phase?: Formula }
 type Rotation = { axis: Axis; angle: Formula }
 type Paint = { look: Look; lets: Binding[]; fields: Partial<Record<ColorField, Formula>> }
-type Draw = { shape: Shape; offsets: [OffsetAxis, Formula][]; samples: number; ribbon: boolean; at: number; paint?: Paint }
+type Draw = { shape: Shape; offsets: [OffsetAxis, Formula][]; samples: number; ribbon: boolean; at: number
+  paint?: Paint; where?: Formula }
 type Scope = { lets: Binding[]; copy?: Copy; rotations: Rotation[]; guide?: Circle; paint?: Paint; children: (Scope | Draw)[] }
 type Frame = { radial: Vec3; normal: Vec3; tangent: Vec3 }
 export type ComposeCommand = { kind: 'compose'; name: string; dryrun: boolean; emitters: EmitterCommand[] }
@@ -28,6 +30,11 @@ const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'p
 const fixedAliases = new Set(['sample', 'time', 'path'])
 type SampleProgram = (index: number, time: number) => Variables
 const sampleOnlyPrograms = new WeakMap<Map<string, Formula>, SampleProgram>()
+const sampleSelections = new WeakMap<Map<string, Formula>, (position?: (index: number) => Vec3) => Uint32Array>()
+
+export function composeSelectedSamples(command: EmitterCommand, position?: (index: number) => Vec3) {
+  return sampleSelections.get(command.lets)?.(position)
+}
 const sampleCaches = new WeakMap<Map<string, Formula>, (tick: number) => Float64Array | undefined>()
 // Each worker sample contains position, RGB, alpha and scale. NaN marks an absent appearance channel.
 export const COMPOSE_SAMPLE_STRIDE = 8
@@ -44,7 +51,7 @@ export function composeSampleCache(command: EmitterCommand, tick: number) {
   return sampleCaches.get(command.lets)?.(tick)
 }
 const scopeWords = ['let', 'repeat', 'transform', 'path', 'along', 'draw', 'look']
-const curveTerminators = new Set(['offset', 'render'])
+const curveTerminators = new Set(['offset', 'where', 'render'])
 const numericNames = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i
 
 export function parseCompose(input: CommandInput, warnings: Set<string>): ComposeCommand {
@@ -129,10 +136,11 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           break
         case 'draw': {
           const firstFormula = input.formulas.length
-          const primitive = choose(shapes)
+          const primitive = choose([...shapes, 'grid'])
           if (primitive === 'line') input.suggest(['radial', 'from'])
           let shape: Shape
           if (primitive === 'circle') shape = circle(allNames)
+          else if (primitive === 'grid') shape = grid(at)
           else if (primitive === 'curve' || primitive === 'expr') {
             shape = { kind: 'curve', position: tokens.drawFormula(allNames, curveTerminators) }
           }
@@ -168,10 +176,18 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
             input.suggest(['offset'])
           }
           if (shape.kind === 'figure' && matches('count')) input.fail('issue.composeFigureCount', {}, input.skip())
+          input.suggest(['where'])
+          const where = matches('where') ? (take('where'), parens(drawnNames, 'where')) : undefined
           take('render')
-          const ribbon = choose(['ribbon', 'points']) === 'ribbon'
-          take('samples')
-          const samples = integer('samples', ribbon ? 2 : 1, MAX_COMPOSE_SAMPLES)
+          const ribbon = choose(where || shape.kind === 'grid' ? ['points'] : ['ribbon', 'points']) === 'ribbon'
+          let samples: number
+          if (shape.kind === 'grid') {
+            if (matches('samples')) input.fail('issue.composeGridSamples', {}, input.skip())
+            samples = shape.count
+          } else {
+            take('samples')
+            samples = integer('samples', ribbon ? 2 : 1, MAX_COMPOSE_SAMPLES)
+          }
           if (matches('seam')) {
             take('seam'); take('duplicate')
             if (shape.kind !== 'circle') input.fail('issue.option', { label: 'seam duplicate' })
@@ -181,7 +197,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           }
           const drawPaint = matches('{') ? drawBody(drawnNames) : undefined
           for (const formula of input.formulas.slice(firstFormula)) formula.sampleCount = samples
-          item.children.push({ shape, offsets, samples, ribbon, at, paint: drawPaint })
+          item.children.push({ shape, offsets, samples, ribbon, at, paint: drawPaint, where })
           break
         }
         case 'look':
@@ -199,6 +215,20 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
       }
       endStatement()
     }
+    function grid(at: number): Grid {
+      take('from')
+      const from = input.vector('arg.from')
+      take('to')
+      const to = input.vector('arg.to')
+      take('step')
+      const step = input.number('step', Number.MIN_VALUE)
+      if (to.some((end, axis) => end < from[axis])) input.fail('issue.geometry', { token: 'grid' }, at)
+      const cells = to.map((end, axis) => Math.floor((end - from[axis]) / step + 1e-9) + 1) as Vec3
+      const count = cells[0] * cells[1] * cells[2]
+      if (count > MAX_COMPOSE_SAMPLES) input.fail('issue.range', { label: 'samples', min: 1, max: MAX_COMPOSE_SAMPLES }, at)
+      return { kind: 'grid', from, step, cells, count }
+    }
+
     function circle(scope: Set<string>): Circle {
       const plane = matches('plane') ? (take('plane'), choose(['xz', 'xy', 'yz'])) : 'xz'
       take('radius')
@@ -356,7 +386,7 @@ function attachCurveContexts(root: Scope, inspections: FormulaInspection[], life
     const { shape } = draw
     if (shape.kind === 'circle') attach(shape.radius, context)
     else if (shape.kind === 'curve') attach(shape.position, context)
-    else if (shape.kind !== 'figure') {
+    else if (shape.kind === 'path' || shape.kind === 'radial') {
       attach(shape.start, context)
       attach(shape.end, context)
     }
@@ -364,6 +394,8 @@ function attachCurveContexts(root: Scope, inspections: FormulaInspection[], life
       start: shape.start, end: shape.end, afterBindings: context.bindings.length,
     } } : context
     for (const [, formula] of draw.offsets) attach(formula, drawn)
+    // Keep let/repeat context for diagnostics and editor completion.
+    attach(draw.where, drawn)
     visitPaint(draw.paint, drawn)
   }
 
@@ -397,6 +429,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   }
   const guides = chain.filter(scope => scope.guide).map(scope => scope.guide!)
   const guideIndexes = new Map(guides.map((guide, index) => [guide, index]))
+  const selection = draw.where && selectionPrerequisites(draw.where, draw.shape, chain)
   const dimensions = chain.map(scope => scope.copy?.count ?? 1)
   const strides = dimensions.map((_, i) => dimensions.slice(i + 1).reduce((a, b) => a * b, draw.samples))
   const dependence = new Map<string, number>([['sample', 1], ['time', 2], ['t', 2]])
@@ -420,7 +453,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       const timed = (mask & 2) !== 0
       const cacheable = mask >= 0 && (timed ? size < count && size <= 1024 : size <= staticCacheBudget)
       if (cacheable && !timed) staticCacheBudget -= size
-      return { name, evaluate: cacheable
+      return { name, definition: formula, evaluate: cacheable
         ? cacheBinding(formula, used, timed)
         : (_flat: number, _time: number, values: Variables) => formula(values) }
     })
@@ -454,11 +487,16 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const compute: Formula = vars => evaluate({ ...vars }, Number(vars.i), Number(vars.t))
   const sampleProgram: SampleProgram = (flat, time) => evaluate({ i: flat, t: time }, flat, time)
   function evaluate(values: Variables, flat: number, time: number): Variables {
+    return evaluateSample(values, flat, time, false) as Variables
+  }
+
+  function evaluateSample(values: Variables, flat: number, time: number, selecting: boolean, candidate?: Vec3): Variables | boolean {
     const index = flat % draw.samples
-    let sample = sampleValues.get(index)
+    let sample: { index: number; ordinal: number; count: number; u: number; pos?: Vec3 } | undefined
+    if (!selecting) sample = sampleValues.get(index)
     if (!sample) {
       sample = { index, ordinal: index, count: draw.samples, u: index / Math.max(1, draw.samples - 1) }
-      sampleValues.set(index, sample)
+      if (!selecting) sampleValues.set(index, sample)
     }
     const { u } = sample
     if (time !== timeValue.ms) timeValue = { ms: time, s: time / 1000, deltaTicks: 1 }
@@ -482,27 +520,39 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
           copyValues.set(ordinal, copyValue)
         }
         for (const key of ['index', 'count', 'u'] as const) values[copy.name + '.' + key] = copyValue[key]
-        if (copy.guide) {
+        if (!selecting && copy.guide) {
           const radius = guideRadii[guideIndexes.get(copy.guide)!]
           const phase = copy.phase ? evaluateFormula(copy.phase, values, 'scalar') : 0
           placements[scopeIndex] = { frame: basis(copy.guide.plane, copyValue.u + phase), radius }
         }
       }
-      for (const binding of bindings[scopeIndex]) setFormulaVariable(values, binding.name, binding.evaluate(flat, time, values))
-      if (scope.guide) guideRadii[guideIndexes.get(scope.guide)!] = evaluateFormula(scope.guide.radius, values, 'scalar')
-      if (scope.rotations.length) rotations[scopeIndex] = scope.rotations.map(({ axis, angle }) => [axis, evaluateFormula(angle, values, 'scalar')])
-      const paint = scopePaints[scopeIndex]
+      for (const binding of bindings[scopeIndex]) {
+        if (!selecting || selection && selection.bindings.has(binding.definition)) {
+          setFormulaVariable(values, binding.name, binding.evaluate(flat, time, values))
+        }
+      }
+      if (scope.guide && (!selecting || selection && selection.guides.has(scope.guide))) {
+        guideRadii[guideIndexes.get(scope.guide)!] = evaluateFormula(scope.guide.radius, values, 'scalar')
+      }
+      if (!selecting && scope.rotations.length) rotations[scopeIndex] = scope.rotations.map(({ axis, angle }) => [axis, evaluateFormula(angle, values, 'scalar')])
+      const paint = selecting ? undefined : scopePaints[scopeIndex]
       if (paint) {
         const scoped = formulaScopeSnapshot(values, paint.inputs)
         paints.push({ paint: paint.paint, values: scoped, fields: paint.fields })
       }
     }
+    if (selecting && selection && !selection.position && !selection.path) {
+      return evaluateWhere(draw.where!, values)
+    }
     let p: Vec3
     const shape = draw.shape
     let frame: Frame | undefined
     if (shape.kind === 'circle') {
-      frame = circleFrames.get(index)
-      if (!frame) circleFrames.set(index, frame = basis(shape.plane, u))
+      frame = selecting ? undefined : circleFrames.get(index)
+      if (!frame) {
+        frame = basis(shape.plane, u)
+        if (!selecting) circleFrames.set(index, frame)
+      }
     }
     if (shape.kind === 'path') {
       const start = evaluateFormula(shape.start, values, 'scalar')
@@ -510,15 +560,21 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       const turns = start + (end - start) * u
       const radius = guideRadii[guideIndexes.get(shape.guide)!]
       setFormulaBuiltin(values, 'path', { u: turns })
+      if (selecting && selection && !selection.position) return evaluateWhere(draw.where!, values)
       frame = basis(shape.guide.plane, turns)
       p = scaled(frame.radial, radius)
     } else if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shape.radius, values, 'scalar'))
     else if (shape.kind === 'curve') p = [...evaluateFormula(shape.position, values, 'vector')]
-    else if (shape.kind === 'figure') p = [...seed!.pos]
+    else if (shape.kind === 'figure') p = selecting ? candidate! : [...seed!.pos]
+    else if (shape.kind === 'grid') p = gridPosition(shape, index)
     else {
       const start = evaluateFormula(shape.start, values, 'scalar')
       const end = evaluateFormula(shape.end, values, 'scalar')
       p = [start + (end - start) * u, 0, 0]
+    }
+    if (selecting) {
+      sample.pos = p
+      return evaluateWhere(draw.where!, values)
     }
     for (const [axis, fn] of draw.offsets) {
       const delta = evaluateFormula(fn, values, 'scalar')
@@ -561,13 +617,29 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     ...[...paintFields.values()].map(x => x.formula),
     ...draw.offsets.map(x => x[1]),
     ...(draw.shape.kind === 'circle' ? [draw.shape.radius] : draw.shape.kind === 'curve'
-      ? [draw.shape.position] : draw.shape.kind === 'figure' ? [] : [draw.shape.start, draw.shape.end]),
+      ? [draw.shape.position] : draw.shape.kind === 'path' || draw.shape.kind === 'radial'
+        ? [draw.shape.start, draw.shape.end] : []),
   ]
   if (sourceFormulas.some(formula => formula?.usesRandom)) compute.usesRandom = true
   const sample = draw.shape.kind === 'figure'
     ? { kind: 'figure' as const, count, samples: draw.samples, figure: draw.shape.figure }
     : { kind: 'count' as const, count }
   const lets = new Map([[resultKey, compute]])
+  if (selection) {
+    let selected: Uint32Array | undefined
+    sampleSelections.set(lets, position => {
+      const variesWithResolver = selection.position && draw.shape.kind === 'figure' && draw.shape.figure.shape === 'pointset'
+      if (!variesWithResolver && selected) return selected
+      const accepted: number[] = []
+      const needsSeed = selection.position && draw.shape.kind === 'figure'
+      for (let i = 0; i < count; i++) {
+        if (evaluateSample({ t: 0 }, i, 0, true, needsSeed ? position!(i) : undefined)) accepted.push(i)
+      }
+      const indexes = Uint32Array.from(accepted)
+      if (!variesWithResolver) selected = indexes
+      return indexes
+    })
+  }
   const otherRoots = new Set(rootNames.filter(name => name !== 'i' && name !== 't' && name !== 'time' && name !== 'sample'))
   if (draw.shape.kind !== 'figure' && sourceFormulas.every(formula =>
     !formula?.inputs?.some(input => otherRoots.has(input.split('.')[0])))) sampleOnlyPrograms.set(lets, sampleProgram)
@@ -575,6 +647,94 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     mode: hasSceneMaterial(inheritedLook) ? 'standard' : 'instanced', life,
     sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
     lets, birth: motion, motion }
+}
+
+// Grid coordinates are computed by index; the command never materializes all candidate positions.
+function gridPosition({ from, step, cells: [x, y] }: Grid, index: number): Vec3 {
+  const row = Math.floor(index / x)
+  return [from[0] + index % x * step, from[1] + row % y * step, from[2] + Math.floor(row / y) * step]
+}
+
+function evaluateWhere(where: Formula, values: Variables): boolean {
+  const result = evaluateFormula(where, values, 'value')
+  if (typeof result === 'boolean') return result
+  if (typeof result === 'number') return result !== 0
+  throw new CommandIssue('issue.formulaResult', where.offset ?? 0, { label: 'arg.boolean' })
+}
+
+function selectionPrerequisites(where: Formula, shape: Shape, chain: Scope[]) {
+  const positionMembers = new Set(['sample.pos', 'sample.pos.x', 'sample.pos.y', 'sample.pos.z'])
+  const sampleMembers = new Set(['sample.index', 'sample.ordinal', 'sample.u', 'sample.count'])
+  const clockMembers = new Set(['t', 'time.ms', 'time.s', 'time.deltaTicks'])
+  const bindings = new Set<Formula>()
+  const guides = new Set<Circle>()
+  type Entry = { formula: Formula; scope: Environment }
+  type Environment = { revision: number; aliases: ReadonlySet<string> }
+  const definitions = new Map<string, Entry[]>()
+  let scope: Environment = { revision: 0, aliases: new Set() }
+  const guideScopes = new Map<Circle, Environment>()
+  for (const { copy, lets, guide } of chain) {
+    if (copy) scope = { ...scope, aliases: new Set([...scope.aliases, copy.name]) }
+    for (const { name, formula } of lets) {
+      if (!definitions.has(name)) definitions.set(name, [])
+      definitions.get(name)!.push({ formula, scope })
+      scope = { ...scope, revision: scope.revision + 1 }
+    }
+    if (guide) guideScopes.set(guide, scope)
+  }
+  const visited = new Map<Formula, Set<'predicate' | 'geometry' | 'path'>>()
+  let position = false
+  let path = false
+  const fail = (token: string): never => {
+    throw new CommandIssue('issue.composeWhereStatic', where.offset ?? 0, { token })
+  }
+  function check(formula: Formula, env: Environment, stage: 'predicate' | 'geometry' | 'path') {
+    const stages = visited.get(formula) ?? new Set()
+    if (stages.has(stage)) return
+    stages.add(stage)
+    visited.set(formula, stages)
+    if (formula.usesRandom) fail('random()/rand()')
+    for (const input of formula.inputs ?? []) {
+      if (sampleMembers.has(input)) continue
+      if (positionMembers.has(input) && formula === where) {
+        position = true
+        continue
+      }
+      if (input === 'path.u' && formula === where && shape.kind === 'path') {
+        path = true
+        continue
+      }
+      const local = definitions.get(input)?.findLast(entry => entry.scope.revision < env.revision)
+      if (local) {
+        bindings.add(local.formula)
+        check(local.formula, local.scope, stage)
+        continue
+      }
+      const [root, member, remaining] = input.split('.')
+      if (!remaining && env.aliases.has(root) && ['index', 'count', 'u'].includes(member)) continue
+      if (stage === 'geometry' && clockMembers.has(input)) continue
+      fail(input)
+    }
+  }
+  check(where, scope, 'predicate')
+  if (shape.kind === 'path' && (path || position)) {
+    const phase = path ? 'path' : 'geometry'
+    check(shape.start, scope, phase)
+    if (shape.end) check(shape.end, scope, phase)
+    if (position) {
+      guides.add(shape.guide)
+      check(shape.guide.radius, guideScopes.get(shape.guide)!, 'geometry')
+    }
+  }
+  if (position) {
+    if (shape.kind === 'curve') check(shape.position, scope, 'geometry')
+    else if (shape.kind === 'circle') check(shape.radius, scope, 'geometry')
+    else if (shape.kind === 'radial') {
+      check(shape.start, scope, 'geometry')
+      check(shape.end, scope, 'geometry')
+    }
+  }
+  return { position, path, bindings, guides }
 }
 
 function cacheBinding(formula: Formula, domains: { count: number; stride: number }[], timed: boolean) {

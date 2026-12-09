@@ -73,6 +73,17 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 在编辑器打开[完整浑天仪示例](examples/armillary-full.mcfunction)。改 `repeat 6 as ring` 会让光轨、刻度、星点和星尾一起增减；只改 `tailTurns` 就能调尾迹长度。也可以从[光轨和刻度的短示例](examples/armillary-compose.mcfunction)入门。长指令建议用示例函数文件。游戏内运行需要支持这些命令的版本。
 
+[网格筛选示例](examples/compose-grid-where.mcfunction)使用 `where`，只保留满足公式的点。网格点数由范围与步长决定，写 `render points` 时不用再加 `samples`。有轴的起讫坐标相同就能画成平面或线；步长能到达上界时，会包含上界。采样顺序是 X 最快、Y 次之、Z 最慢。
+
+```text
+draw grid from -4 0 -4 to 4 0 4 step 0.2
+  where (length(sample.pos) >= 2 && length(sample.pos) <= 4)
+  render points
+```
+
+其他点绘制也可加 `where`，并保留自己的 `samples`。条件只在生成时算一次：`sample.pos` 是初始图形中尚未应用偏移、旋转或导轨摆放的局部位置。条件也能读取采样索引、重复组参数和静态 `let`，但不能读取时钟或非确定性随机值。通过的点保留原来的 `sample.index`、`sample.ordinal`、`sample.u` 和 `sample.count`，之后仍能播放位置和外观动画。丝带不支持筛选，以免连接被筛掉的点两侧。
+
+
 大型 `compose` 可在 `.mcfunction` 中声明大量 `let`，按原顺序计算中间值。若游戏提示每类公式或变量最多 64 项，请更新 ParticleDrawing。多人联机时服务端和客户端都需要更新。
 
 ## 分阶段编写发射器
@@ -142,7 +153,7 @@ npm run --silent validate -- --command-file demo.mcfunction
 npm run --silent render -- --validate-only --command "/pdraw draw circle radius 3 count 96"
 ```
 
-静态校验复用预览的命令解析器，无需启动浏览器。结果为一行 JSON。`drawCount` 统计独立 draw 命令和 compose 内的 draw 语句。`expandedPoints` 计入 `also` 图元和 compose 的重复展开。独立 draw 依赖浏览器字体，或依赖需要资源或场景状态的点集时，点数为 `null`。`maxLifeSeconds` 是包含默认值的最长声明寿命。没有 draw 或寿命无限时为 `null`，后者同时设置 `unboundedLife`。
+静态校验复用预览的命令解析器，无需启动浏览器。结果为一行 JSON。`drawCount` 统计独立 draw 命令和 compose 内的 draw 语句。`expandedPoints` 计入 `also` 图元和 compose 的重复展开；有 `where` 时只统计通过筛选的点。独立 draw 依赖浏览器字体，或依赖需要资源或场景状态的点集时，点数为 `null`。`maxLifeSeconds` 是包含默认值的最长声明寿命。没有 draw 或寿命无限时为 `null`，后者同时设置 `unboundedLife`。
 
 校验失败时退出码为 1。命令错误包含从 1 开始的 `line` 和 `column`，以及带指针的 `excerpt`。渲染模式把命令错误输出到 stderr。资源和逐帧行为可通过渲染验证。
 

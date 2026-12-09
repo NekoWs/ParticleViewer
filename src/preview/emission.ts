@@ -1,5 +1,5 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
-import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram } from '../command/compose.ts'
+import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram, composeSelectedSamples } from '../command/compose.ts'
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_COMPOSE_SAMPLES, MAX_PARTICLES, MAX_RECIPE_SEEDS, type Vec3 } from '../command/input.ts'
@@ -11,7 +11,7 @@ import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './mode
 import type { ForceQuery } from './fields.ts'
 import type { Phase } from '../command/emitter-block.ts'
 
-type Seed = { pos: Vec3; u: number; i: number; n: number; localIndex: number; asset?: NonNullable<PointCloud['metadata']>[number] }
+type Seed = { pos: Vec3; u: number; i: number; n: number; localIndex: number; cacheIndex?: number; asset?: NonNullable<PointCloud['metadata']>[number] }
 type PositionWrites = readonly [boolean, boolean, boolean]
 type Particle = {
   seed: Seed; born: number; serial: number; initial: Vec3; anchor: Vec3
@@ -33,12 +33,20 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   operations: ParticleOperation[] = [], rewindBudget = REWIND_PARTICLE_BUDGET): Preview {
   const { sample, look, subemit } = command
   const warnings: string[] = []
+  const empty = (warnings: string[] = []): Preview => ({
+    anchor: command.origin, duration: 1, bounds: [command.origin], frame: () => EMPTY_FRAME, warnings,
+  })
   if (command.dryrun || !command.action) {
-    return { anchor: command.origin, duration: 1, bounds: [command.origin], frame: () => EMPTY_FRAME,
-      warnings: [command.dryrun ? 'warning.dryrun' : 'warning.emitterInactive'] }
+    if (command.dryrun && command.compose) composeDrawSampleCount(command, resolve)
+    return empty([command.dryrun ? 'warning.dryrun' : 'warning.emitterInactive'])
   }
   const curve = sample.kind === 'curve' ? sample : undefined
-  const seeds = makeSeedReader(sample, resolve)
+  let source: ReturnType<typeof makeSeedReader> | undefined
+  const candidates = () => source ??= makeSeedReader(sample, resolve)
+  const selected = composeSelectedSamples(command, index => candidates().get(index).pos)
+  if (selected?.length === 0) return empty()
+  const seeds = selected ? { count: selected.length, get: (i: number) => ({ ...candidates().get(selected[i]), cacheIndex: i }) }
+    : candidates()
   validateEmitterCapacity(command, 0, seeds.count)
   validateStrandLaunch(command, 0, seeds.count)
   const rate = command.rate < 0 ? Math.min(seeds.count, MAX_EMISSION_RATE) : command.rate
@@ -440,6 +448,13 @@ function applySegmentImpulse(particles: Particle[], impulse: SegmentImpulse) {
   }
 }
 
+// The validator and preview both use the same lazy mask, including raw figure positions.
+export function composeDrawSampleCount(command: EmitterCommand, resolve?: PointResolver) {
+  let candidates: ReturnType<typeof makeSeedReader> | undefined
+  const selected = composeSelectedSamples(command, index => (candidates ??= makeSeedReader(command.sample, resolve)).get(index).pos)
+  return selected?.length ?? command.sample.count
+}
+
 function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: number; get(i: number): Seed } {
   if (sample.kind === 'figure') {
     const { figure, count, samples } = sample
@@ -595,7 +610,7 @@ function applySample(particle: Particle, values: Variables) {
 }
 
 function applyCachedSample(particle: Particle, samples: Float64Array) {
-  const offset = particle.seed.i * COMPOSE_SAMPLE_STRIDE
+  const offset = (particle.seed.cacheIndex ?? particle.seed.i) * COMPOSE_SAMPLE_STRIDE
   const x = samples[offset], y = samples[offset + 1], z = samples[offset + 2]
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false
   const r = samples[offset + 3], g = samples[offset + 4], b = samples[offset + 5]

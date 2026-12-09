@@ -135,12 +135,12 @@ export class BlockInput {
     return readInlineFormula(this.input, start, this.input.cursor, label, names)
   }
 
-  parens(names: ReadonlySet<string>): Formula {
+  parens(names: ReadonlySet<string>, label = 'arg.formula'): Formula {
     this.symbol('(')
     const from = this.input.cursor
     const to = this.limit(from, true)
     this.input.cursor = to
-    const formula = readInlineFormula(this.input, from, to, 'arg.formula', names)
+    const formula = readInlineFormula(this.input, from, to, label, names)
     this.symbol(')')
     return formula
   }

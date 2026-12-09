@@ -3,13 +3,17 @@ import type { Vec3 } from '../command/input.ts'
 import { parseCommand } from '../command/parse.ts'
 import { composeSamplingJobs, type ComposeSamplingRequest, type ComposeSamplingResult } from './compose-sampling.ts'
 
-let jobs: ReturnType<typeof composeSamplingJobs> = []
+type Job = ReturnType<typeof composeSamplingJobs>[number]
+let jobs: ((Job & { selection?: Uint32Array }) | undefined)[] = []
 
 self.onmessage = ({ data }: MessageEvent<ComposeSamplingRequest>) => {
   if ('source' in data) {
     const command = parseCommand(data.source).command
     const available = command ? composeSamplingJobs(command) : []
-    jobs = data.jobs.map(index => available[index])
+    jobs = data.jobs.map(({ index, selection }) => {
+      const job = available[index]
+      return job && { ...job, selection, count: selection?.length ?? job.count }
+    })
     return
   }
   const { tick } = data
@@ -18,7 +22,7 @@ self.onmessage = ({ data }: MessageEvent<ComposeSamplingRequest>) => {
     try {
       const values = new Float64Array(job.count * COMPOSE_SAMPLE_STRIDE)
       for (let i = 0; i < job.count; i++) {
-        const sample = job.evaluate(i, tick * 50)
+        const sample = job.evaluate(job.selection?.[i] ?? i, tick * 50)
         const position = sample.pos as Vec3
         const color = sample.color as Vec3 | undefined
         const offset = i * COMPOSE_SAMPLE_STRIDE

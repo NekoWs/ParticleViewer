@@ -2,6 +2,7 @@ import { CommandIssue, MAX_DRAW_MEMBERS, MAX_PROGRAM_MEMBERS, type Vec3 } from '
 import type { LocalOperation } from '../src/command/local.ts'
 import type { PointResolver } from '../src/command/morph.ts'
 import type { ParsedCommand } from '../src/command/parse.ts'
+import { composeDrawSampleCount } from '../src/preview/emission.ts'
 import { sampleFigure } from '../src/preview/geometry.ts'
 import { TICKS_PER_SECOND } from '../src/preview/model.ts'
 import { pointSetOperation } from '../src/preview/pointsets.ts'
@@ -29,7 +30,12 @@ export function drawStats(parsed: ParsedCommand) {
     try {
       if (command.kind === 'pointset') updatePointSet(command)
       if (command.kind === 'compose') {
-        for (const emitter of command.emitters) record(emitter.sample.count, emitter.life)
+        for (const emitter of command.emitters) {
+          let count: number | undefined
+          try { count = composeDrawSampleCount(emitter, resolve) }
+          catch (error) { if (error !== missingResource) throw error }
+          record(count, emitter.life)
+        }
         drawCount += command.emitters.length
       }
       if (command.kind !== 'draw') continue

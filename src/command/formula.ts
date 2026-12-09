@@ -149,12 +149,16 @@ const commandMathCalls = new Set([
   'vec4', 'vec', 'norm', 'ease_linear', 'ease_in_out', 'ease_out_back',
 ])
 const authoringMathCalls = new Set(['rgb', 'mix'])
-const validMathCall = (name: string, authoring = false) =>
-  commandMathCalls.has(name) || authoring && authoringMathCalls.has(name)
+const validMathCall = (name: string, authoring = false, composeLengthAlias = false) =>
+  commandMathCalls.has(name) || authoring && authoringMathCalls.has(name) || composeLengthAlias && name === 'length'
 export const formulaMathMembers = (hintContext?: HintContext) => [
   ...Object.keys(mathConstants), ...commandMathCalls,
   ...(hintContext === 'compose' || hintContext === 'phased' ? authoringMathCalls : []),
+  ...(hintContext === 'compose' ? ['length'] : []),
 ]
+// Game vector length is sqrt(sum of squares), not a scaled hypot: threshold tests need the same rounding.
+const composeLength = (v: Value) => Array.isArray(v) && v.length >= 2 && v.length <= 4 ?
+  Math.sqrt(v.reduce((sum, x) => sum + x * x, 0)) : NaN
 const composeInternalName = (name: string) => name.startsWith('__pd')
 
 export function formulaNameKind(name: string) {
@@ -234,7 +238,8 @@ export function readInlineFormula(input: CommandInput, start: number, end: numbe
     const fragment = /[A-Za-z_]\w*(?:\.\w*)*$/.exec(value)
     const members = [
       ...(names.has('time') ? ['time.ms', 'time.s', 'time.deltaTicks'] : []),
-      ...(names.has('sample') ? ['sample.index', 'sample.ordinal', 'sample.u', 'sample.count'] : []),
+      ...(names.has('sample') ? ['sample.index', 'sample.ordinal', 'sample.u', 'sample.count',
+        ...(label === 'where' ? ['sample.pos', 'sample.pos.x', 'sample.pos.y', 'sample.pos.z'] : [])] : []),
       ...(names.has('particle') ? ['particle.ageTicks', 'particle.lifeTicks', 'particle.progress',
         'particle.scale', 'particle.glow', 'particle.light'] : []),
       ...(names.has('path') ? ['path.u'] : []),
@@ -244,12 +249,12 @@ export function readInlineFormula(input: CommandInput, start: number, end: numbe
       'formula', undefined, fragment ? from + fragment.index : to)
   }
   return compileInspected(inspectFormula(input, label, { value, rawValue: value, from, to, offsets }, names, true, []), names,
-    input.hintContext === 'compose' || input.hintContext === 'phased')
+    input.hintContext === 'compose' || input.hintContext === 'phased', input.hintContext === 'compose')
 }
 
 function compileInspected({ value, offsets, from, tokens, inspection }: ReturnType<typeof inspectFormula>,
-  names?: ReadonlySet<string>, compose = false) {
-  const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens, compose)
+  names?: ReadonlySet<string>, compose = false, composeLengthAlias = false) {
+  const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens, compose, composeLengthAlias)
   evaluate.offset = from
   inspection.evaluate = evaluate
   return evaluate
@@ -347,7 +352,7 @@ function inputNames(tokens: FormulaToken[], assigned: readonly string[] = []) {
       (root === 'else' && next === '->') || Object.hasOwn(constants, root)) continue
     if (root === 'math' && next === '.' &&
       (Object.hasOwn(mathConstants, tokens[i + 2]?.text) ||
-        validMathCall(tokens[i + 2]?.text, true) && tokens[i + 3]?.text === '(')) continue
+        validMathCall(tokens[i + 2]?.text, true, true) && tokens[i + 3]?.text === '(')) continue
     let name = root
     while (tokens[i + 1]?.text === '.' && identifier.test(tokens[i + 2]?.text ?? '') && tokens[i + 3]?.text !== '(') {
       name += '.' + tokens[i + 2].text
@@ -359,7 +364,7 @@ function inputNames(tokens: FormulaToken[], assigned: readonly string[] = []) {
 }
 
 export function compileFormula(source: string, names?: ReadonlySet<string>, mapOffset = (index: number) => index,
-  tokens = formulaTokens(source), compose = false): Formula {
+  tokens = formulaTokens(source), compose = false, composeLengthAlias = false): Formula {
   const stream = tokens.filter(({ text }) => !text.startsWith('//') && !text.startsWith('/*'))
   let cursor = 0
   const peek = () => stream[cursor]?.text
@@ -430,9 +435,9 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         cursor += 2
         return () => mathConstants[member]
       }
-      if (validMathCall(member, compose) && stream[cursor + 2]?.text === '(') {
+      if (validMathCall(member, compose, composeLengthAlias) && stream[cursor + 2]?.text === '(') {
         cursor += 3
-        return call(functions[member])
+        return call(composeLengthAlias && member === 'length' ? composeLength : functions[member])
       }
     }
     if (take('(')) {
@@ -449,7 +454,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         }
       }
       if (!Object.hasOwn(functions, text)) fail(token)
-      return call(functions[text])
+      return call(composeLengthAlias && text === 'length' ? composeLength : functions[text])
     }
     if (Object.hasOwn(constants, text)) {
       const value = constants[text]
@@ -465,6 +470,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       do argumentsList.push(expression())
       while (take(','))
     }
+    if (implementation === composeLength && argumentsList.length !== 1) fail()
     expect(')')
     const fn = implementation as (...args: Value[]) => Value
     const [a, b, c, d] = argumentsList
@@ -495,11 +501,13 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
           do args.push(expression())
           while (take(','))
         }
+        if (composeLengthAlias && ['length', 'len'].includes(member.text) && args.length) fail()
         expect(')')
         const name = ({ len: 'length' } as Record<string, string>)[member.text] ?? member.text
         if (!formulaMethods.includes(member.text)) fail(member)
         if (['rotateX', 'rotateY', 'rotateZ'].includes(name) && args.length !== 1) fail(member)
-        left = vars => functions[name](...[base(vars), ...args.map(arg => arg(vars))] as never[])
+        const fn = composeLengthAlias && name === 'length' ? composeLength : functions[name]
+        left = vars => fn(...[base(vars), ...args.map(arg => arg(vars))] as never[])
         continue
       }
       qualified = qualified === undefined ? undefined : [...qualified, member.text]
@@ -560,7 +568,8 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
   if (names?.has('rand01') && stream.some((token, i) => token.text === 'rand01' && stream[i + 1]?.text === '(')) {
     evaluate.inputs = [...new Set([...evaluate.inputs, 'sample.ordinal'])]
   }
-  if (stream.some((token, i) => token.text === 'random' && stream[i + 1]?.text === '(')) evaluate.usesRandom = true
+  if (stream.some((token, i) => stream[i + 1]?.text === '(' &&
+    (token.text === 'random' || composeLengthAlias && token.text === 'rand' && stream[i + 2]?.text === ')'))) evaluate.usesRandom = true
   return evaluate
 }
 

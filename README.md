@@ -73,6 +73,17 @@ The Armillary ring and mark presets use `pdraw particle compose`. Repeat groups 
 
 Open [the full Armillary sample](examples/armillary-full.mcfunction) in the editor. Change `repeat 6 as ring` to adjust all four ring layers together (rails, marks, stars and tails), or edit `tailTurns` alone to change only the trails. [A shorter rails and marks sample](examples/armillary-compose.mcfunction) is also available. Use the sample function file for longer commands. Run the same source in a game build that supports these commands.
 
+Use a [grid with a `where` condition](examples/compose-grid-where.mcfunction) to keep only the points that satisfy a formula. Grid bounds and step determine its sample count, so use `render points` without `samples`. Equal bounds on an axis make a plane or line; a reachable upper bound is included, with X advancing first, then Y, then Z.
+
+```text
+draw grid from -4 0 -4 to 4 0 4 step 0.2
+  where (length(sample.pos) >= 2 && length(sample.pos) <= 4)
+  render points
+```
+
+Other point draws can use `where` and still specify `samples`. The condition runs once at creation, using `sample.pos` from the initial, local shape before offsets, transforms or guide placement. It can also read sample metadata, repeat aliases and static `let` values, but not time or nondeterministic random values. Selected points retain their original `sample.index`, `sample.ordinal`, `sample.u` and `sample.count`; their coordinates and appearance can still animate. Filtered ribbons are not supported because the remaining points might no longer be adjacent.
+
+
 Large compositions can use many `let` statements in an `.mcfunction` file. Each intermediate value is evaluated in declaration order. If the game reports a 64-entry formula or variable limit, update ParticleDrawing on both the server and the client.
 
 ## Split an emitter into phases
@@ -142,7 +153,7 @@ npm run --silent validate -- --command-file demo.mcfunction
 npm run --silent render -- --validate-only --command "/pdraw draw circle radius 3 count 96"
 ```
 
-Static validation uses the preview parser without opening a browser. It returns one JSON object. On success, `drawCount` counts standalone draw commands and draw statements in compose. `expandedPoints` includes `also` figures and compose repeats. It is `null` if a standalone draw needs a browser font or a point set that depends on a resource or scene state. `maxLifeSeconds` reports the longest declared draw lifetime, including defaults. It is `null` for an empty draw set or an unlimited lifetime, which also sets `unboundedLife`.
+Static validation uses the preview parser without opening a browser. It returns one JSON object. On success, `drawCount` counts standalone draw commands and draw statements in compose. `expandedPoints` includes `also` figures and compose repeats, counting only the points kept by `where`. It is `null` if a standalone draw needs a browser font or a point set that depends on a resource or scene state. `maxLifeSeconds` reports the longest declared draw lifetime, including defaults. It is `null` for an empty draw set or an unlimited lifetime, which also sets `unboundedLife`.
 
 On failure, the CLI exits with status 1. A command diagnostic gives the 1-based `line` and `column` plus an `excerpt` with a caret. Rendering prints command diagnostics to stderr. Use rendering to verify assets and frame-time behavior.
 
@@ -154,7 +165,7 @@ On failure, the CLI exits with status 1. A command diagnostic gives the 1-based 
 - Use `pdraw particle emitter impulse group debris segment 0 0 0 4 0 0 radius 1 inner 0.1 speed 0.3 0.2 radial 0.08` to add velocity once to live particles near a segment in each emitter's local coordinates. Replace `group debris` with an emitter name to target a single emitter. The existing motion rules still govern later ticks.
 - Use `pdraw particle pointset query_segment seeds 0 0 0 4 0 0 radius 1 into storage demo:query hits` to select the original zero-based indices within distance 1 of the closed segment in point-set coordinates. The query preserves order and duplicates. Minecraft writes a list of `{index: ...}` compounds to the storage path. The preview reports the match count and tracks writes from queries in the current script.
 - Emitter declarations accept assignment blocks such as `spawn { pos.x = u * 4; color.a = 0.8 }`. Point-set definitions and morph targets accept ordered coordinates such as `points 2 0 0 0 4 0 0`.
-- Ordinary draw groups support up to 1,000,000 members. Programmed groups, point sets, and recipe text sampling support up to 65,536. Each compose command supports up to 1,048,576 samples across its draws and repeats. Ordinary emitter previews allow up to 65,536 live particles and birth attempts per tick, or 8,192 with trails or subemitters, and show a warning when the effect may exceed those limits. Compose and block-form bursts use their declared sample counts.
+- Ordinary draw groups support up to 1,000,000 members. Programmed groups, point sets, and recipe text sampling support up to 65,536. Each compose command supports up to 1,048,576 candidate samples across its draws and repeats, before `where`. Ordinary emitter previews allow up to 65,536 live particles and birth attempts per tick, or 8,192 with trails or subemitters, and show a warning when the effect may exceed those limits. Compose and block-form bursts use their declared sample counts.
 - The texture browser supports Minecraft 26.3 vanilla particle textures and custom resource packs. The app downloads the vanilla client on demand and caches it locally. Imported ZIP, JAR, PNG, and OBJ files are available for the current browser session.
 - Use `texture particledrawing:builtin/soft_dot_hd` for a smooth, 128 × 128 version of the soft dot with the same default world size. `style soft_dot` keeps its original pixel texture.
 - `depth_fade` smooths point and ribbon fragments near opaque particles in the preview, including their Bloom contribution. The preview grid is a visual guide. Minecraft additionally supplies terrain depth in-game.

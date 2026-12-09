@@ -68,7 +68,7 @@ export function formulaDraftCompletion(source: string, target: FormulaInspection
       if (prior[i - 1]?.text !== '.') break
     }
     const namespace = parts.join('.')
-    const members = formulaMemberNames(namespace, names, context)
+    const members = formulaMemberNames(namespace, names, context, target.label)
     return finish(from, to, fragment, members, namespace)
   }
   if (!fragment && (!explicit || current && current.to > caret)) return
@@ -81,7 +81,7 @@ function validString(token: string) {
   try { JSON.parse(token); return true } catch { return false }
 }
 
-function formulaMemberNames(namespace: string, names: readonly string[], context: FormulaInspection['completion']): readonly string[] {
+function formulaMemberNames(namespace: string, names: readonly string[], context: FormulaInspection['completion'], label?: string): readonly string[] {
   if (namespace === 'math') return formulaMathMembers(context?.hintContext)
   const root = namespace.split('.')[0]
   if (!names.includes(root)) return []
@@ -91,6 +91,7 @@ function formulaMemberNames(namespace: string, names: readonly string[], context
     case 'particle': return ['ageTicks', 'lifeTicks', 'progress', 'scale', 'glow', 'light']
     case 'path': return ['u']
     case 'sample':
+      if (context?.hintContext === 'compose' && label === 'where') return [...indexedSampleMembers, 'pos']
       if (context?.hintContext === 'compose' || context?.hintContext === 'draw') return indexedSampleMembers
       if (names.includes('t') && !names.includes('i')) return ['u']
       return names.includes('particle') ? [...indexedSampleMembers, ...sampleMembers] : indexedSampleMembers
@@ -99,6 +100,7 @@ function formulaMemberNames(namespace: string, names: readonly string[], context
       return vectorMembers
     case 'initial': case 'seed': case 'world': return ['pos']
     case 'field': return ['acceleration']
+    case 'sample.pos': return label === 'where' ? ['x', 'y', 'z', ...formulaMethods] : []
     case 'sample.uv': return ['u', 'v']
     default: return []
   }
