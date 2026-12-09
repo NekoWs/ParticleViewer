@@ -1,17 +1,26 @@
 import { textureCandidates } from '../assets/texture-reference.ts'
 import { inheritedEmitterCompletion } from './emitter-completion.ts'
 import { expressionDraftNames } from './expression.ts'
-import { formulaCompletionNames, formulaComponents, formulaMethods, formulaTokens, type FormulaInspection } from './formula.ts'
+import { formulaCompletionNames, formulaComponents, formulaMathMembers, formulaMethods, formulaTokens,
+  type FormulaInspection } from './formula.ts'
 import { type CommandIssue, type CompletionKind, type HintContext, type NameCatalog } from './input.ts'
 import { formulaAt, parseSingle, splitCommands } from './parse.ts'
 
-export type Candidate = { label: string; insert: string; kind: CompletionKind; frames?: number; hintContext?: HintContext }
+export type Candidate = { label: string; insert: string; kind: CompletionKind; frames?: number; hintContext?: HintContext; replacement?: string }
 export type CommandCompletion = { from: number; to: number; options: Candidate[] }
 
 const formulaIdentifier = /^[A-Za-z_]\w*$/
 const vectorMembers = [...Object.keys(formulaComponents), ...formulaMethods]
 const sampleMembers = ['localIndex', 'normal', 'uv', 'hasUv', 'face', 'area']
 const indexedMembers = ['index', 'u', 'count']
+const indexedSampleMembers = [...indexedMembers, 'ordinal']
+const oldInputs: Readonly<Record<string, string>> = {
+  i: 'sample.ordinal', n: 'sample.count', u: 'sample.u', t: 'time.ms', dt: 'time.deltaTicks',
+  age: 'particle.ageTicks', life: 'particle.lifeTicks', progress: 'particle.progress',
+  scale: 'particle.scale', glow: 'particle.glow', light: 'particle.light',
+  PI: 'math.pi', E: 'math.e', TAU: 'math.tau', HALF_PI: 'math.halfPi', QUARTER_PI: 'math.quarterPi',
+  DEG2RAD: 'math.deg2rad', RAD2DEG: 'math.rad2deg',
+}
 
 export function formulaDraftCompletion(source: string, target: FormulaInspection, draft: string, caret: number,
   explicit = false): CommandCompletion | undefined {
@@ -23,13 +32,21 @@ export function formulaDraftCompletion(source: string, target: FormulaInspection
       current?.text.startsWith('"') && (current.to > caret || !validString(current.text))) return
 
   const before = draft.slice(0, caret)
+  const locals = new Set([
+    ...(target.curveContext?.bindings ?? []).map(([name]) => name),
+    ...target.curveContext?.unavailable ?? [],
+    ...context?.repeatAliases ?? [],
+    ...target.assigned ? expressionDraftNames(draft, caret) : [],
+  ])
   const placeholder = /\{([A-Za-z0-9_.:-]*)$/.exec(before)
   const finish = (from: number, to: number, fragment: string, names: readonly string[], namespace = '') => {
     const prefix = fragment.toLowerCase()
     const options = [...new Set(names)].filter(name => name.toLowerCase().startsWith(prefix) &&
       (name !== fragment || to > caret))
       .map(insert => ({ label: namespace ? namespace + '.' + insert : insert, insert, kind: 'formula' as const,
-        hintContext: context?.hintContext }))
+        hintContext: context?.hintContext,
+        replacement: namespace || target.completion && context !== target.completion || locals.has(insert)
+          ? undefined : deprecatedReplacement(insert, context) }))
     return options.length ? { from, to, options } : undefined
   }
   if (placeholder && context?.placeholders.length) {
@@ -65,15 +82,18 @@ function validString(token: string) {
 }
 
 function formulaMemberNames(namespace: string, names: readonly string[], context: FormulaInspection['completion']): readonly string[] {
+  if (namespace === 'math') return formulaMathMembers(context?.hintContext)
   const root = namespace.split('.')[0]
   if (!names.includes(root)) return []
   if (context?.repeatAliases?.includes(namespace)) return indexedMembers
   switch (namespace) {
-    case 'time': return ['ms', 's']
+    case 'time': return ['ms', 's', ...(names.includes('dt') ? ['deltaTicks'] : [])]
+    case 'particle': return ['ageTicks', 'lifeTicks', 'progress', 'scale', 'glow', 'light']
     case 'path': return ['u']
     case 'sample':
-      if (context?.hintContext === 'compose' || context?.hintContext === 'draw') return indexedMembers
-      return context?.hintContext === 'phased' ? [...indexedMembers, ...sampleMembers] : sampleMembers
+      if (context?.hintContext === 'compose' || context?.hintContext === 'draw') return indexedSampleMembers
+      if (names.includes('t') && !names.includes('i')) return ['u']
+      return names.includes('particle') ? [...indexedSampleMembers, ...sampleMembers] : indexedSampleMembers
     case 'pos': case 'color': case 'velocity': case 'acceleration':
     case 'initial.pos': case 'seed.pos': case 'world.pos': case 'field.acceleration': case 'sample.normal':
       return vectorMembers
@@ -82,6 +102,14 @@ function formulaMemberNames(namespace: string, names: readonly string[], context
     case 'sample.uv': return ['u', 'v']
     default: return []
   }
+}
+
+function deprecatedReplacement(name: string, context: FormulaInspection['completion']) {
+  if (!Object.hasOwn(oldInputs, name)) return undefined
+  const replacement = oldInputs[name]
+  const split = replacement.indexOf('.')
+  return formulaMemberNames(replacement.slice(0, split), context?.names ?? [], context).includes(replacement.slice(split + 1))
+    ? replacement : undefined
 }
 
 export function commandCompletion(source: string, caret: number, textures: ReadonlyMap<string, number> = new Map()): CommandCompletion | undefined {

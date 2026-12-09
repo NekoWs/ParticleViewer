@@ -26,7 +26,8 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
       const { look } = figure
       let color = look.gradient ? mixColor(...look.gradient, point.u) : look.color ?? WHITE
       if (look.colorFormula) {
-        const rgb = evaluateFormula(look.colorFormula, { i, n: all.length, u: progress(i, all.length) }, 'vector')
+        const n = all.length, u = progress(i, n)
+        const rgb = evaluateFormula(look.colorFormula, { i, n, u, sample: { index: i, ordinal: i, count: n, u } }, 'vector')
         if (rgb.some(n => n < 0 || n > 1)) throw new CommandIssue('issue.formulaColor', look.colorFormula.offset ?? figure.offset)
         color = [...rgb, color[3]]
       }

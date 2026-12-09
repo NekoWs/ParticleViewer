@@ -1,4 +1,4 @@
-import { compileFormula, formulaTokens, readFormulaText, type Formula, type FormulaToken, type Value, type Variables } from './formula.ts'
+import { compileFormula, formulaTokens, readFormulaText, reservedFormulaConstant, type Formula, type FormulaToken, type Value, type Variables } from './formula.ts'
 import { CommandIssue, type CommandInput, type Vec3 } from './input.ts'
 import type { RGBA } from './appearance.ts'
 
@@ -22,12 +22,16 @@ const binary: Record<string, (a: number, b: number) => number> = {
   '/=': (a, b) => a / b, '%=': (a, b) => a % b, '^=': (a, b) => a ** b,
 }
 
-const expressionInputs = ['i', 'n', 't', 'pos', 'color', 'scale', 'velocity', 'glow', 'light']
+const expressionInputs = ['i', 'n', 't', 'pos', 'color', 'scale', 'velocity', 'glow', 'light',
+  'sample', 'time']
 
 export function readExpression(input: CommandInput, variables: Iterable<string> = []): ExpressionProgram {
   const text = readFormulaText(input, 'arg.formula', new Set([...expressionInputs, ...variables]))
   const offset = (i: number) => text.offsets[i] ?? text.from
   const tokens = text.tokens.filter(token => !token.text.startsWith('//') && !token.text.startsWith('/*'))
+  const uses = (root: string) => tokens.some((token, i) => token.text === root && tokens[i + 1]?.text === '.')
+  const readsSample = uses('sample')
+  const readsTime = uses('time')
   const statements: Assignment[] = []
   for (const { tokens: statement } of expressionStatements(text.value, tokens)) {
     statements.push(compile(statement, text.value, offset))
@@ -52,6 +56,16 @@ export function readExpression(input: CommandInput, variables: Iterable<string> 
     const position: Vec3 = [0, 0, 0]
     const color: RGBA = [1, 1, 1, 1]
     const scope: Variables = { ...variables, pos: position, color, scale: 1, velocity: [0, 0, 0], glow: 0, light: 0 }
+    if (readsSample) scope.sample = {
+      get index() { return Number(scope.i) },
+      get ordinal() { return Number(scope.i) },
+      get count() { return Number(scope.n) },
+      get u() { return Number(scope.i) / Math.max(1, Number(scope.n) - 1) },
+    }
+    if (readsTime) scope.time = {
+      get ms() { return Number(scope.t) },
+      get s() { return Number(scope.t) / 1000 },
+    }
     for (const { targets, program, operator, from } of statements) {
       const evaluate = (formula: Formula) => {
         try { return formula(scope) } catch { throw new CommandIssue('issue.formulaResult', from, { label: 'arg.scalar' }) }
@@ -93,7 +107,7 @@ export function expressionDraftNames(source: string, from: number) {
     const op = statement.findIndex(token => assignment.test(token.text))
     if (op < 1 || op === statement.length - 1) continue
     const { targets } = assignmentTargets(statement.slice(0, op))
-    for (const name of targets) if (/^[A-Za-z_]\w*$/.test(name) && !forbidden.has(name)) names.add(name)
+    for (const name of targets) if (/^[A-Za-z_]\w*$/.test(name) && !forbidden.has(name) && !reservedFormulaConstant(name)) names.add(name)
   }
   return [...names]
 }
@@ -118,7 +132,7 @@ function compile(tokens: FormulaToken[], source: string, offset: (position: numb
   if (opIndex < 1 || !rhs.length) throw new CommandIssue('issue.formula', offset(first.from), { token: first.text })
   const { targets, unpack } = assignmentTargets(tokens.slice(0, opIndex))
   for (const name of targets) {
-    if (!/^(?:[A-Za-z_]\w*|pos\.[xyz]|color\.[rgba])$/.test(name) || forbidden.has(name) || unpack && Object.hasOwn(targetGroups, name)) {
+    if (!/^(?:[A-Za-z_]\w*|pos\.[xyz]|color\.[rgba])$/.test(name) || forbidden.has(name) || reservedFormulaConstant(name) || unpack && Object.hasOwn(targetGroups, name)) {
       throw new CommandIssue('issue.output', offset(first.from), { token: name })
     }
   }

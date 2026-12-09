@@ -1,7 +1,7 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram } from '../command/compose.ts'
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
-import { evaluateFormula, type Formula, type Variables } from '../command/formula.ts'
+import { evaluateFormula, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
 import { CommandIssue, MAX_COMPOSE_SAMPLES, MAX_PARTICLES, MAX_RECIPE_SEEDS, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
 import type { PointCloud, PointResolver } from '../command/morph.ts'
@@ -11,7 +11,7 @@ import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './mode
 import type { ForceQuery } from './fields.ts'
 import type { Phase } from '../command/emitter-block.ts'
 
-type Seed = { pos: Vec3; u: number; i: number; n: number; asset?: NonNullable<PointCloud['metadata']>[number] }
+type Seed = { pos: Vec3; u: number; i: number; n: number; localIndex: number; asset?: NonNullable<PointCloud['metadata']>[number] }
 type PositionWrites = readonly [boolean, boolean, boolean]
 type Particle = {
   seed: Seed; born: number; serial: number; initial: Vec3; anchor: Vec3
@@ -105,7 +105,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const plainLook = look.glow ? { ...look, glow: false } : look
   const childLook = look.glow === false ? look : { ...look, glow: false }
   const anchorAt = (state: State) => add(command.origin, command.orbit
-    ? evaluateFormula(command.orbit, withLets(command, { ...state.variables, t: state.tick * 50, dt: 1 }), 'vector') : zero)
+    ? evaluateFormula(command.orbit, withLets(command, emitterClock(state.tick, state.variables)), 'vector') : zero)
 
   function step(state: State): State {
     const tick = state.tick + 1
@@ -113,7 +113,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     const samples = cached?.length === seeds.count * COMPOSE_SAMPLE_STRIDE ? cached : undefined
     let variables = state.variables
     if (command.updates.size) {
-      const updates = withLets(command, { ...variables, t: tick * 50, dt: 1 })
+      const updates = withLets(command, emitterClock(tick, variables))
       variables = { ...variables }
       for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar')
     }
@@ -139,7 +139,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       const particle = { ...old }
       if (curve?.live) {
         const u = old.seed.u
-        const at = (time: number) => evaluateFormula(curve.formula, { u, t: time * 50 }, 'vector')
+        const at = (time: number) => evaluateFormula(curve.formula, curveScope(u, time * 50), 'vector')
         particle.position = add(old.position, subtract(at(tick), at(tick - 1)))
       }
       if (command.phased?.tick.writes.size) {
@@ -450,7 +450,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
       count,
       get(i) {
         const index = Math.round(progress(i % samples, samples) * (points.length - 1))
-        return { i, n: count, u: progress(i, count), pos: points[index].pos }
+        return { i, n: count, u: progress(i, count), pos: points[index].pos, localIndex: i }
       },
     }
   }
@@ -470,7 +470,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
   let params: number[] | undefined
   if (sample.kind === 'curve' && sample.gap !== undefined) {
     const { formula, gap } = sample
-    const position = (u: number) => evaluateFormula(formula, { u, t: 0 }, 'vector')
+    const position = (u: number) => evaluateFormula(formula, curveScope(u, 0), 'vector')
     const initialCount = Math.min(33, count)
     params = Array.from({ length: initialCount }, (_, i) => progress(i, initialCount))
     let i = 0
@@ -494,9 +494,11 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
         pos = add(sample.from, [Math.floor(i / (y * z)) * sample.step, Math.floor(i / z) % y * sample.step, i % z * sample.step])
       } else if (sample.kind === 'text') pos = text![i]
       else if (local) pos = local[Math.floor(i / repeatEach)]
-      else if (sample.kind === 'curve') pos = evaluateFormula(sample.formula, { u, t: 0 }, 'vector')
+      else if (sample.kind === 'curve') pos = evaluateFormula(sample.formula, curveScope(u, 0), 'vector')
       const asset = local?.metadata?.[Math.floor(i / repeatEach)]
-      return { i, n: count, u: asset?.u ?? u, pos, asset }
+      const localIndex = sample.kind === 'text' ||
+        sample.kind === 'asset' && sample.target.kind !== 'mesh' && sample.target.kind !== 'image' ? -1 : i
+      return { i, n: count, u: asset?.u ?? u, pos, asset, localIndex }
     },
   }
 }
@@ -536,7 +538,7 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
 function phaseValues(phase: Phase, vars: Variables) {
   if (!phase.lets.size) return vars
   const scoped = { ...vars }
-  for (const [key, formula] of phase.lets) scoped[key] = evaluateFormula(formula, scoped, 'value')
+  for (const [key, formula] of phase.lets) setFormulaVariable(scoped, key, evaluateFormula(formula, scoped, 'value'))
   return scoped
 }
 
@@ -557,8 +559,24 @@ function display(command: EmitterCommand, state: State, particle: Particle, tick
 }
 
 function withLets(command: EmitterCommand, vars: Variables) {
-  for (const [key, fn] of command.lets) vars[key] = fn(vars)
+  for (const [key, fn] of command.lets) setFormulaVariable(vars, key, fn(vars))
   return vars
+}
+
+function emitterClock(tick: number, variables: Variables): Variables {
+  const t = tick * 50
+  const scope: Variables = { t, dt: 1, time: formulaTime(t) }
+  assignFormulaVariables(scope, variables)
+  return scope
+}
+
+function curveScope(u: number, t: number): Variables {
+  return { u, t, sample: { u }, time: formulaTime(t) }
+}
+
+function assignFormulaVariables(scope: Variables, source: Variables | undefined) {
+  if (!source) return
+  for (const key in source) if (Object.hasOwn(source, key)) setFormulaVariable(scope, key, source[key])
 }
 
 const samplePosition: Formula = vars => vars.pos
@@ -596,18 +614,25 @@ function applyCachedSample(particle: Particle, samples: Float64Array) {
 function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery, exactTick = state.tick) {
   const { i, n, u, pos, asset } = p.seed
   const position = add(p.anchor, p.position)
-  return withLets(command, {
-    ...state.variables, ...p.constants, ...p.values, i: command.phased ? p.serial : i, n, u,
-    t: exactTick * 50, dt: 1, age, life: command.life,
-    ...(command.phased ? { time: { ms: exactTick * 50, s: exactTick / 20 } } : {}),
-    progress: command.life > 0 ? age / command.life : 0, pos: p.position, initial: { pos: p.initial },
+  const ordinal = p.serial
+  const t = exactTick * 50
+  const progress = command.life > 0 ? age / command.life : 0
+  const scope: Variables = {
+    i: command.phased ? ordinal : i, n, u, t, dt: 1, age, life: command.life, progress,
+    time: formulaTime(t),
+    particle: { ageTicks: age, lifeTicks: command.life, progress, scale: p.scale, glow: p.glow, light: p.light },
+    pos: p.position, initial: { pos: p.initial },
     seed: { pos }, velocity: p.velocity, acceleration: p.acceleration, color: p.color, scale: p.scale,
     glow: p.glow, light: p.light, sx: pos[0], sy: pos[1], sz: pos[2], world: { pos: position },
     field: { acceleration: fieldQuery?.(position, state.tick) ?? zero },
-    sample: { localIndex: i, ...(command.phased ? { index: p.serial, u, count: n } : {}),
+    sample: { localIndex: i, index: command.phased ? ordinal : p.seed.localIndex, ordinal, u, count: n,
       normal: asset?.normal ?? zero, uv: { u: asset?.uv?.[0] ?? 0, v: asset?.uv?.[1] ?? 0 },
       hasUv: Boolean(asset?.uv), face: asset?.face ?? -1, area: asset?.area ?? 0 },
-  })
+  }
+  assignFormulaVariables(scope, state.variables)
+  assignFormulaVariables(scope, p.constants)
+  assignFormulaVariables(scope, p.values)
+  return withLets(command, scope)
 }
 
 function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Variables, extendedColor = false) {

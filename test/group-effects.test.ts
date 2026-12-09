@@ -125,3 +125,10 @@ test('a delayed group expression holds its final output while lifetime curves ke
   assert.deepEqual(model.frame(9.5).points[0].position, [6, 0, 0])
   assert.ok(model.frame(6.5).points[0].color[3] > model.frame(9.5).points[0].color[3])
 })
+
+test('group expressions expose qualified sample and millisecond clock reads and protect constants', () => {
+  const base = '/pdraw draw line from ~ ~ ~ to ~1 ~ ~ count 2 life 30 then expression 8 '
+  const demo = view(base + '"pos=vec3(sample.index + sample.count, sample.u, time.ms / 1000 + time.s)"')
+  assert.deepEqual(demo.frame(4).points.map(point => point.position), [[2, 0, .4], [3, 1, .4]])
+  for (const name of ['PI', 'E', 'TAU']) assert.equal(parseCommand(base + '"' + name + '=2"').issue?.key, 'issue.output')
+})

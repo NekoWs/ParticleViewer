@@ -1,6 +1,6 @@
 import { blockLookWords } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
-import type { EmitterCommand } from './emitter.ts'
+import { validateEmitterName, type EmitterCommand } from './emitter.ts'
 import type { Formula, FormulaInspection } from './formula.ts'
 import { MAX_EMISSION_RATE, MAX_TICK, type CommandInput, type Vec3 } from './input.ts'
 
@@ -20,8 +20,7 @@ export type PhasedEmitter = {
 const phases = ['emit', 'life', 'init', 'state', 'tick', 'frame', 'look'] as const
 const visual = ['pos', 'pos.x', 'pos.y', 'pos.z', 'color', 'color.r', 'color.g', 'color.b', 'color.a', 'scale']
 const inputs = ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
-  'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'sample', 'world', 'field', 'time', 'rand01']
-const identifier = /^(?!__proto__$|constructor$|prototype$)[A-Za-z_]\w*$/
+  'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'sample', 'world', 'field', 'time', 'particle', 'rand01']
 
 export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, command: EmitterCommand, origin: Vec3): EmitterCommand {
   input.hintContext = 'phased'
@@ -99,7 +98,8 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
       } else {
         const key = block.word('arg.output', 'variable')
         if (declarations) {
-          if (!identifier.test(key) || stateInputs.has(key)) input.fail('issue.name', { token: key })
+          declarationName('state', key)
+          if (init.includes(key)) input.fail('issue.duplicate', { label: key })
         } else if (!outputs.includes(key)) input.fail('issue.output', { token: key })
         if (!declarations && outputs === visual && [...seen].some(output => output === key ||
           (key !== 'color.a' && output !== 'color.a' && (key.startsWith(output + '.') || output.startsWith(key + '.'))))) {
@@ -116,11 +116,16 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
   function addLet(phase: Phase, names: Set<string>) {
     block.expect('let')
     const key = block.word('let', 'variable')
-    if (!identifier.test(key) || names.has(key) ||
-        (phase === phased.init && state.includes(key))) input.fail('issue.name', { token: key })
+    declarationName('let', key)
+    if (phase.lets.has(key) || phase === phased.init && state.includes(key)) input.fail('issue.duplicate', { label: key })
     block.symbol('=')
     phase.lets.set(key, block.formula(names, key))
     names.add(key)
+  }
+
+  function declarationName(label: 'let' | 'state', key: string) {
+    validateEmitterName(input, label, key)
+    if (key === 'let') input.fail('issue.reservedFormulaName', { label, token: key })
   }
 
   function readPaint() {

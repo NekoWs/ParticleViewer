@@ -4,6 +4,7 @@ import { acceptCompletion, autocompletion, completionKeymap, currentCompletions,
 import type { Candidate, CommandCompletion } from '../command/completion.ts'
 import { commandHintAt, completionHint, hintText } from '../command/hints.ts'
 import { icon } from './layout.ts'
+import { t } from '../i18n/locale.ts'
 
 type CommandOption = Completion & { candidate: Candidate }
 const completionIcons = { keyword: 'terminal', formula: 'chart', number: 'hash', texture: 'texture', value: 'code' } as const
@@ -69,7 +70,8 @@ export function editorAutocomplete(lookup: (source: string, caret: number, expli
       const completions: CommandOption[] = result.options.map(item => {
         const hint = completionHint(item)
         return {
-          label: item.label, detail: item.frames === undefined ? undefined : options?.describeFrames(item.frames),
+          label: item.label, detail: item.replacement ? t('editor.deprecatedFormulaAlias', { replacement: item.replacement })
+            : item.frames === undefined ? undefined : options?.describeFrames(item.frames),
           candidate: item, info: hint ? () => hintContent(hint.label, hintText(hint)) : undefined,
           apply: options ? (view, completion, from, to) => options.apply(view, from, to, item, completion) : item.insert,
         }

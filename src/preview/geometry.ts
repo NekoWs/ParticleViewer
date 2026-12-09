@@ -216,8 +216,7 @@ export function sampleFigure(
         const u = progress(i, p.count)
         let pos: Vec3
         if (f.formula) {
-          const vars: Variables = { i, n: p.count, u }
-          if (f.shape === 'curve') vars.sample = { index: i, count: p.count, u }
+          const vars: Variables = { i, n: p.count, u, sample: { index: i, ordinal: i, count: p.count, u } }
           pos = evaluateFormula(f.formula, vars, 'vector')
         } else pos = plane((u - .5) * p.width, Math.sin(u * tau * p.cycles) * p.height)
         place(pos, u)

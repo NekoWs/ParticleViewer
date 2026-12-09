@@ -115,7 +115,7 @@ const fields = new Set([...flags, ...curves, ...Object.keys(numeric), ...Object.
 const emitterFields = new Set([...fields, 'uv_grid'])
 const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 'through_blocks',
   ...curves, 'light_curve', ...Object.keys(sceneMaterial)])
-export const drawingVariables = new Set(['i', 'n', 'u'])
+export const drawingVariables = new Set(['i', 'n', 'u', 'sample'])
 
 export function readLook(input: CommandInput, warnings: Set<string>, context: 'draw' | 'beam' | 'emitter' = 'draw',
   names?: ReadonlySet<string>, completionNames?: ReadonlySet<string>): Look {

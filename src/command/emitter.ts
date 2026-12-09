@@ -1,6 +1,7 @@
 import { hasSceneMaterial, readLook, type Look } from './appearance.ts'
 import type { Figure } from './draw.ts'
-import { readAssignmentBlock, readFormula, type Formula, type FormulaInspection } from './formula.ts'
+import { readAssignmentBlock, readFormula, reservedFormulaConstant, validFormulaIdentifier,
+  type Formula, type FormulaInspection } from './formula.ts'
 import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_RECIPE_SEEDS, MAX_TICK, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
 import { parsePhasedEmitter, type PhasedEmitter } from './emitter-block.ts'
@@ -50,7 +51,7 @@ const outputFields = ['pos', 'velocity', 'acceleration', 'color', 'scale', 'glow
   ...['pos', 'velocity', 'acceleration'].flatMap(field => ['x', 'y', 'z'].map(axis => field + '.' + axis)),
   'color.r', 'color.g', 'color.b', 'color.a']
 const particleInputs = ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
-  'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'sample', 'world', 'field']
+  'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'sample', 'world', 'field', 'time', 'particle']
 const selectorInputs = new Set([...particleInputs, 'nearestEntity', 'neighbor', 'event'])
 export { MAX_EMISSION_RATE }
 const aliases: Record<string, string> = {
@@ -130,21 +131,23 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       case 'sample': command.sample = readSample(input, warnings); break
       case 'let': {
         const names = formulaNames()
-        const add = (key: string, formula: Formula) => {
-          once(key)
+        const add = (key: string, formula: Formula, at = formula.offset) => {
+          validateEmitterName(input, 'let', key, at)
+          once('declaration.' + key)
           const inspection = input.formulas.at(-1)!
           curveScopes.push({ inspection, field, earlierLets: new Map(command.lets) })
           command.lets.set(key, formula)
           names.add(key)
         }
-        if (!readAssignmentBlock(input, 'arg.name', [], names, (key, formula) => {
-          if (!/^[A-Za-z_]\w*$/.test(key)) input.fail('issue.name', { token: key }, formula.offset)
-          add(key, formula)
-        })) add(input.name(), readParticleFormula(names))
+        if (!readAssignmentBlock(input, 'arg.name', [], names, add)) {
+          const key = input.name()
+          const at = input.last
+          add(key, readParticleFormula(names), at)
+        }
         break
       }
       case 'update': {
-        const names = new Set(['t', 'dt', ...command.variables.keys(), ...command.lets.keys()])
+        const names = new Set(['t', 'dt', 'time', ...command.variables.keys(), ...command.lets.keys()])
         const add = (key: string, formula: Formula) => {
           once('update ' + key)
           command.updates.set(key, formula)
@@ -219,7 +222,8 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         const kind = input.choice(['variable', 'state', 'group', 'select', 'change', 'environment', 'probe', 'on'] as const)
         if (kind === 'variable' || kind === 'state') {
           const key = input.name()
-          once(key)
+          validateEmitterName(input, kind, key)
+          once('declaration.' + key)
           if (kind === 'state') command.state.set(key, input.number(key))
           else command.variables.set(key, input.number(key))
         } else if (kind === 'group') {
@@ -351,13 +355,19 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
   }
 }
 
+export function validateEmitterName(input: CommandInput, label: string, token: string, offset = input.last) {
+  if (!validFormulaIdentifier(token)) input.fail('issue.formulaIdentifier', { token }, offset)
+  if (reservedFormulaConstant(token) || token.startsWith('__pd') || label === 'state' && outputs.test(token)) {
+    input.fail('issue.reservedFormulaName', { label, token }, offset)
+  }
+}
+
 function emitterCurveScope(command: EmitterCommand, particle: boolean): NonNullable<FormulaInspection['curveContext']> {
   const bindings: [string, Formula][] = []
-  const builtin = particle ? particleInputs : ['t', 'dt']
+  const builtin = particle ? particleInputs : ['t', 'dt', 'time']
   const values = new Map([...command.variables, ...(particle ? command.state : [])])
   const unavailable = particle ? [] : particleInputs.filter(name => !builtin.includes(name) && !values.has(name))
   for (const [name, value] of values) {
-    if (builtin.includes(name)) continue
     const state = particle && command.state.has(name)
     const mutable = state ? command.birth.has(name) || command.motion.has(name) || command.change.has(name) : command.updates.has(name)
     if (mutable) unavailable.push(name)
@@ -510,7 +520,7 @@ function readSample(input: CommandInput, warnings: Set<string>): Sample {
       return { kind, count, text, height }
     }
     case 'curve': {
-      const formula = readFormula(input, 'arg.formula', new Set(['u', 't']))
+      const formula = readFormula(input, 'arg.formula', new Set(['u', 't', 'sample', 'time']))
       let count = 128
       let gap: number | undefined
       if (input.take('count')) count = input.integer('count', 1, MAX_RECIPE_SEEDS)

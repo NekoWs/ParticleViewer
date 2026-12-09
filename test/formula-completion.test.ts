@@ -65,12 +65,14 @@ test('legacy formula programs complete prior draft locals and skip comments and 
   assert.equal(draw('pos=vec3(1 // si|', true), undefined)
   assert.equal(draw('pos=vec3(1 + |'), undefined)
   assert.ok(draw('pos=vec3(1 + |', true)?.options.some(option => option.label === 'PI'))
+  assert.equal(draw('pos=vec3(sample.ind|')?.options[0].label, 'sample.index')
 
   const emitter = editor('/pdraw particle emitter demo with variable phaseAdvance 1 let radius "u" spawn set y "radius"', '"radius"')
   assert.equal(emitter('phaseA|')?.options[0].label, 'phaseAdvance')
   assert.equal(emitter('radi|')?.options[0].label, 'radius')
   assert.equal(emitter('sample.local|')?.options[0].label, 'sample.localIndex')
-  assert.equal(emitter('sample.ind|'), undefined)
+  assert.equal(emitter('sample.ind|')?.options[0].label, 'sample.index')
+  assert.equal(emitter('sample.ord|')?.options[0].label, 'sample.ordinal')
 })
 
 test('placeholder completions replace raw names and braces without using expanded offsets', () => {

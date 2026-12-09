@@ -92,7 +92,9 @@ pdraw particle emitter sparks at ~ ~ ~ {
 }
 ```
 
-`init` saves particle-specific constants once, `tick` commits state updates together from their previous values, and `frame` controls the visual output at the requested time without writing state. `time.s` and `time.ms` are measured from the start of the emitter; use `age` for each particle's elapsed ticks. `rand01(channel)` takes a nonnegative integer literal and produces a stable value per particle and channel. Replace the burst with `emit stream rate N max N` for continuous spawning with a live-particle cap. The flat emitter command still works.
+`init` saves particle-specific constants once, `tick` commits state updates together from their previous values, and `frame` controls the visual output at the requested time without writing state. `time.s` and `time.ms` are measured from the start of the emitter; use `particle.ageTicks` for each particle's elapsed ticks. `rand01(channel)` takes a nonnegative integer literal and produces a stable value per particle and channel. Replace the burst with `emit stream rate N max N` for continuous spawning with a live-particle cap. The flat emitter command still works.
+
+Bare built-in reads such as `i`, `t`, and `age` are **deprecated and will be removed at Release**; use qualified fields in new commands. In flat emitters, `sample.ordinal` is the sequence number and `sample.index` remains the seed-local index. This does not deprecate user locals with those names. Fixed constants such as `PI` and `E` cannot be redefined; new formulas can use `math.pi` and other qualified constants.
 
 ## Share and embed a scene
 

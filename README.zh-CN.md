@@ -92,7 +92,9 @@ pdraw particle emitter sparks at ~ ~ ~ {
 }
 ```
 
-`init` 在每个粒子出生时保存常量，`tick` 用旧值计算并同时提交状态，`frame` 按当前时间计算外观、不写状态。`time.s`、`time.ms` 从发射器启动算起，单粒子已存活的刻数用 `age`。`rand01(通道)` 接受非负整数字面量，同一粒子、同一通道的值不变。想持续发射就改用 `emit stream rate N max N`，其中 `max` 是同时存活的粒子上限。旧版平铺发射器命令仍然可用。
+`init` 在每个粒子出生时保存常量，`tick` 用旧值计算并同时提交状态，`frame` 按当前时间计算外观、不写状态。`time.s`、`time.ms` 从发射器启动算起，单粒子已存活的刻数用 `particle.ageTicks`。`rand01(通道)` 接受非负整数字面量，同一粒子、同一通道的值不变。想持续发射就改用 `emit stream rate N max N`，其中 `max` 是同时存活的粒子上限。旧版平铺发射器命令仍然可用。
+
+内置裸读值（如 `i`、`t`、`age`）**已废弃，将在 Release 移除**；新命令使用带前缀的字段。平铺发射器的顺序编号用 `sample.ordinal`，其 `sample.index` 仍表示种子局部编号。同名局部变量不受兼容别名影响；`PI`、`E` 等固定常量名不可重新定义，新公式可写 `math.pi` 等。
 
 ## 分享和嵌入场景
 

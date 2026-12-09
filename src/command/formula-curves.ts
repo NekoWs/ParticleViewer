@@ -1,4 +1,5 @@
-import { type Formula, type FormulaInspection, type Value, type Variables, formulaComponents, formulaInputs } from './formula.ts'
+import { type Formula, type FormulaInspection, type Value, type Variables, formulaComponents, formulaInputs,
+  formulaTime, setFormulaBuiltin, setFormulaVariable } from './formula.ts'
 
 export type CurveSeries = { name: string; group: string; values: (number | null)[] }
 export type CurveSamples = { x: number[]; series: CurveSeries[]; dependencies: CurveSeries[]; failures: number; invalid: string[] }
@@ -10,10 +11,12 @@ const baseline: Variables = {
   x: 0, y: 0, z: 0, dt: 1, age: 0, life: 100, progress: 0, sx: 0, sy: 0, sz: 0,
   pos: vector, velocity: vector, acceleration: vector, color: [1, 1, 1, 1], scale: 1, glow: 0, light: 0,
   initial: { pos: vector }, seed: { pos: vector }, world: { pos: vector }, field: { acceleration: vector },
-  sample: { index: 0, count: 1, u: 0, localIndex: 0, normal: vector, uv: { u: 0, v: 0 }, hasUv: false, face: -1, area: 0 },
-  time: { ms: 0, s: 0 }, path: { u: 0 },
+  sample: { ordinal: 0, index: 0, count: 1, u: 0, localIndex: 0, normal: vector,
+    uv: { u: 0, v: 0 }, hasUv: false, face: -1, area: 0 },
+  time: formulaTime(0), particle: { ageTicks: 0, lifeTicks: 100, progress: 0, scale: 1, glow: 0, light: 0 },
+  path: { u: 0 },
 }
-const order = ['t', 'u', 'sample.u', 'i', 'sample.index', 'age', 'n', 'sample.count']
+const order = ['t', 'u', 'sample.u', 'i', 'sample.ordinal', 'sample.index', 'age', 'particle.ageTicks', 'n', 'sample.count']
 const root = (name: string) => name.split('.')[0]
 const axisName = (name: string) => name === 'time.ms' || name === 'time.s' ? 't' : name
 
@@ -26,7 +29,7 @@ function resolveInputs(formula: FormulaInspection, inputs: readonly string[]) {
   const context = formula.curveContext
   const pending = new Set(inputs)
   const bindings = context?.bindings ?? []
-  const steps: (readonly [string, Formula])[] = []
+  const steps: (readonly [string, Formula, builtin?: true])[] = []
   function addPath() {
     const path = context?.path
     if (!path || !pending.delete('path.u')) return
@@ -35,7 +38,7 @@ function resolveInputs(formula: FormulaInspection, inputs: readonly string[]) {
       const from = Number(start(scope))
       const to = end ? Number(end(scope)) : from
       return { u: from + (to - from) * Number((scope.sample as Variables).u) }
-    }])
+    }, true])
     pending.add('sample.u')
     for (const input of [...(start.inputs ?? []), ...(end?.inputs ?? [])]) pending.add(input)
   }
@@ -43,7 +46,9 @@ function resolveInputs(formula: FormulaInspection, inputs: readonly string[]) {
     if (context?.path?.afterBindings === i) addPath()
     if (!i) break
     const binding = bindings[i - 1]
-    const matched = [...pending].filter(name => root(name) === binding[0])
+    const matched = [...pending].filter(name => root(name) === binding[0] &&
+      !(name.includes('.') && (context?.copies?.has(binding[0]) && /\.(index|count|u)$/.test(name) ||
+        ['sample', 'time', 'particle', 'path'].includes(binding[0]) && defaultValue(name.split('.')) !== undefined)))
     if (!matched.length) continue
     for (const name of matched) pending.delete(name)
     steps.push(binding)
@@ -63,10 +68,13 @@ export function formulaParameters(formula: FormulaInspection, time: number, memb
     age: { name: 'age', ...index }, progress: { name: 'progress', ...normalized },
     'sample.u': { name: 'sample.u', ...normalized },
     'sample.index': { name: 'sample.index', ...index },
+    'sample.ordinal': { name: 'sample.ordinal', ...index },
     'sample.localIndex': { name: 'sample.localIndex', ...index },
     'sample.count': { name: 'sample.count', ...total, value: formula.sampleCount ?? count },
     'sample.uv.u': { name: 'sample.uv.u', ...normalized },
     'sample.uv.v': { name: 'sample.uv.v', ...normalized },
+    'particle.ageTicks': { name: 'particle.ageTicks', ...index },
+    'particle.lifeTicks': { name: 'particle.lifeTicks', ...total, value: formula.curveContext?.life ?? 100 },
   }
   const references = inspectionInputs(formula)
   const context = formula.curveContext
@@ -110,7 +118,7 @@ export function formulaParameters(formula: FormulaInspection, time: number, memb
   if (!inputs.has('n') && axes.some(name => name === 'u' || name === 'i' || name === 'sample.localIndex')) {
     parameters.push(defaults.n)
   }
-  if (!inputs.has('sample.count') && axes.some(name => name === 'sample.u' || name === 'sample.index')) {
+  if (!inputs.has('sample.count') && axes.some(name => name === 'sample.u' || name === 'sample.index' || name === 'sample.ordinal')) {
     parameters.push(defaults['sample.count'])
   }
   return { axes: [...axes, ...derived.keys()], parameters, derived, unavailable }
@@ -180,10 +188,12 @@ export function sampleFormula(formula: FormulaInspection, axis: string, start: n
       : fixed['sample.index'] ?? sampleU * (sampleCount - 1)
     const scope: Variables = { ...base }
     if (axisPath) setParameter(scope, axisPath, at)
-    Object.assign(scope, { t, i, n, u, time: { ms: t, s: t / 1000 } })
+    Object.assign(scope, { t, i, n, u, time: formulaTime(t, Number((scope.time as Variables).deltaTicks)) })
     scope.sample = {
       ...scope.sample as Variables,
       index: sampleIndex, count: sampleCount, u: sampleU,
+      ordinal: driver === 'sample.ordinal' ? Math.round(at) : fixed['sample.ordinal'] ??
+        (formula.completion?.hintContext === 'compose' ? sampleIndex : i),
       localIndex: driver === 'sample.localIndex' ? Math.round(at) : fixed['sample.localIndex'] ?? i,
     }
     for (const [name, copy] of context?.copies ?? []) {
@@ -193,11 +203,20 @@ export function sampleFormula(formula: FormulaInspection, axis: string, start: n
       const ordinal = driver === indexName ? Math.round(at)
         : driver === uName ? Math.round(position * span) : fixed[indexName] ?? Math.round(position * span)
       scope[name] = { index: ordinal, u: ordinal / span, count: copy.count }
+      scope[indexName] = ordinal
+      scope[uName] = ordinal / span
+      scope[name + '.count'] = copy.count
     }
     for (const name of context?.unavailable ?? []) delete scope[name]
     if (sweep) x[index] = NaN
     try {
-      for (const [name, evaluate] of steps) scope[name] = evaluate(scope)
+      for (const [name, evaluate, builtin] of steps) {
+        const value = evaluate(scope)
+        if (builtin) {
+          scope['path.u'] = (value as Variables).u
+          setFormulaBuiltin(scope, name, value)
+        } else setFormulaVariable(scope, name, value)
+      }
       if (sweep) {
         const value = scopeValue(scope, axis.split('.'))
         x[index] = typeof value === 'number' ? value : NaN
@@ -234,6 +253,8 @@ export function sampleFormula(formula: FormulaInspection, axis: string, start: n
 }
 
 function scopeValue(scope: Variables, path: string[]) {
+  const exact = path.join('.')
+  if (Object.hasOwn(scope, exact)) return scope[exact]
   let value: Value | undefined = scope
   for (const name of path) {
     if (Array.isArray(value) && Object.hasOwn(formulaComponents, name)) value = value[formulaComponents[name]]
