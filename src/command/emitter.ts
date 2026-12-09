@@ -1,7 +1,7 @@
 import { hasSceneMaterial, readLook, type Look } from './appearance.ts'
 import type { Figure } from './draw.ts'
 import { readAssignmentBlock, readFormula, type Formula, type FormulaInspection } from './formula.ts'
-import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
+import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_RECIPE_SEEDS, MAX_TICK, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
 import { parsePhasedEmitter, type PhasedEmitter } from './emitter-block.ts'
 
@@ -17,6 +17,7 @@ export type Sample =
 export interface EmitterCommand {
   kind: 'emitter'; name: string; origin: Vec3; sample: Sample; look: Look; dryrun: boolean
   parent?: string
+  compose?: true
   phased?: PhasedEmitter
   life: number; rate: number; interval: number; maximum: number; from: number; until: number
   action?: 'start' | 'burst'; mode: string; follow: boolean; strand: number; edgePairs: boolean
@@ -207,7 +208,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         if (input.take('off')) command.subemit = undefined
         else {
           input.expect('count')
-          const count = input.integer('count', 1, 1024)
+          const count = input.integer('count', 1, 4096)
           const lifetime = input.take('life') ? input.integer('life', 1, 1000000) : 12
           const speed = input.take('speed') ? input.number('speed', 0, 64) : .12
           const scale = input.take('scale') ? input.number('scale', .001, 64) : .6
@@ -241,7 +242,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
         break
       }
       case 'strand':
-        command.strand = input.take('all') ? -1 : input.integer(field, 0, MAX_PARTICLES)
+        command.strand = input.take('all') ? -1 : input.integer(field, 0, MAX_EMISSION_RATE)
         command.edgePairs = input.take('edge_pairs')
         break
       case 'without': {
@@ -313,6 +314,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     command.sample.kind === 'curve')) {
     input.fail('issue.option', { label: 'uv_grid' })
   }
+  validateEmitterCapacity(command, input.last)
   validateUvGridMode(command, input.last)
   validateStrandLaunch(command, input.last)
   const { sample: { count } } = command
@@ -461,6 +463,19 @@ export function validateEmitterReplacement(selector: Formula, targets: readonly 
   }
 }
 
+export function validateEmitterCapacity(command: EmitterCommand, offset: number,
+  count = command.sample.kind === 'asset' || command.sample.kind === 'curve' && command.sample.gap !== undefined
+    ? undefined : command.sample.count) {
+  if (command.mode === 'gpu' && count !== undefined && count > MAX_RECIPE_SEEDS) {
+    throw new CommandIssue('issue.particleLimit', offset)
+  }
+  if (command.mode !== 'synced') return
+  const max = 256
+  for (const [label, value] of [['rate', command.rate], ['max', command.maximum]] as const) {
+    if ((value < 0 ? count ?? 0 : value) > max) throw new CommandIssue('issue.range', offset, { label, min: 1, max })
+  }
+}
+
 function readSample(input: CommandInput, warnings: Set<string>): Sample {
   const start = input.skip()
   const kind = input.choice(['count', 'range', 'grid', 'text', 'curve', 'pointset', 'mesh', 'image'])
@@ -489,7 +504,7 @@ function readSample(input: CommandInput, warnings: Set<string>): Sample {
     }
     case 'text': {
       const text = input.value('arg.text')
-      const count = input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : 1024
+      const count = input.take('count') ? input.integer('count', 1, MAX_RECIPE_SEEDS) : 1024
       const height = input.take('height') ? input.number('height', Number.MIN_VALUE) : 2
       warnings.add('warning.textFont')
       return { kind, count, text, height }
@@ -498,11 +513,11 @@ function readSample(input: CommandInput, warnings: Set<string>): Sample {
       const formula = readFormula(input, 'arg.formula', new Set(['u', 't']))
       let count = 128
       let gap: number | undefined
-      if (input.take('count')) count = input.integer('count', 1, MAX_PARTICLES)
+      if (input.take('count')) count = input.integer('count', 1, MAX_RECIPE_SEEDS)
       else if (input.take('adaptive')) {
         input.expect('max_gap')
         gap = input.number('max_gap', Number.MIN_VALUE)
-        count = input.take('limit') ? input.integer('limit', 2, MAX_PARTICLES) : 1600
+        count = input.take('limit') ? input.integer('limit', 2, MAX_RECIPE_SEEDS) : 1600
       }
       const live = input.take('live')
       const duration = input.take('duration') ? input.integer('duration', 1, 1000000) : 80
@@ -514,7 +529,7 @@ function readSample(input: CommandInput, warnings: Set<string>): Sample {
       input.cursor = start
       input.spans.pop()
       const target = readPointTarget(input, false)
-      const repeatEach = target.kind === 'pointset' && input.take('repeat_each') ? input.integer('repeat_each', 1, MAX_PARTICLES) : undefined
+      const repeatEach = target.kind === 'pointset' && input.take('repeat_each') ? input.integer('repeat_each', 1, MAX_RECIPE_SEEDS) : undefined
       return { kind: 'asset', target, repeatEach, count: target.kind === 'mesh' ? target.count ?? 256 : 1 }
     }
   }

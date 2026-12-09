@@ -1,6 +1,6 @@
 import { strFromU8 } from 'fflate'
 import { bitmap, type ParticleAssets } from './particle-assets.ts'
-import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import { CommandIssue, MAX_RECIPE_SEEDS, type Vec3 } from '../command/input.ts'
 import type { PointCloud, PointResolver, PointTarget } from '../command/morph.ts'
 import { add, multiply, progress, subtract } from '../preview/geometry.ts'
 
@@ -68,7 +68,7 @@ export function imageSample({ width, height, data }: Pick<ImageData, 'width' | '
       const position = (row * width + col) * 4
       const alpha = data[position + 3] / 255
       if (alpha <= target.alpha) continue
-      if (samples.length >= MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', 0)
+      if (samples.length >= MAX_RECIPE_SEEDS) throw new CommandIssue('issue.particleLimit', 0)
       const x = (col - (width - 1) / 2) * target.spacing
       const y = ((height - 1) / 2 - row) * target.spacing
       samples.push(target.plane === 'xy' ? [x, y, 0] : target.plane === 'xz' ? [x, 0, y] : [0, x, y])

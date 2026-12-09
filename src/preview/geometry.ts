@@ -1,5 +1,5 @@
 import type { Figure } from '../command/draw.ts'
-import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import { CommandIssue, MAX_POINTSET_POINTS, type Vec3 } from '../command/input.ts'
 import { evaluateFormula, type Variables } from '../command/formula.ts'
 import { mix } from '../command/appearance.ts'
 import type { PointResolver } from '../command/morph.ts'
@@ -94,7 +94,7 @@ export function sampleFigure(
   }
   switch (f.shape) {
     case 'pointset': {
-      const named = resolve?.({ kind: 'pointset', name: f.pointset ?? '' }, MAX_PARTICLES)
+      const named = resolve?.({ kind: 'pointset', name: f.pointset ?? '' }, MAX_POINTSET_POINTS)
       if (!named?.length) throw new CommandIssue('issue.pointSource', f.offset, { token: f.pointset ?? 'pointset' })
       named.forEach((point, i) => place(point, progress(i, named.length)))
       break
@@ -188,9 +188,10 @@ export function sampleFigure(
       const total = (nx + 1) * (ny + 1) * (nz + 1)
       if (!f.hollow && total > limit) throw new CommandIssue('issue.particleLimit', f.offset)
       for (let x = 0; x <= nx; x++) {
-        for (let y = 0; y <= ny; y++) {
-          const interior = f.hollow && x > 0 && x < nx && y > 0 && y < ny
-          if (interior && f.shape === 'rect') continue
+        const interiorColumn = f.hollow && x > 0 && x < nx
+        const yStride = interiorColumn && f.shape === 'rect' ? Math.max(1, ny) : 1
+        for (let y = 0; y <= ny; y += yStride) {
+          const interior = interiorColumn && y > 0 && y < ny
           const a = x * step - width / 2
           const b = y * step - height / 2
           for (let z = 0; z <= nz; z += interior && nz ? nz : 1) {

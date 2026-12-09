@@ -27,8 +27,8 @@ export function parseCommand(source: string): ParseResult {
   const templateParameters = new Map<string, ProgramTemplate['parameters']>()
   for (const chunk of chunks) {
     const parsed = parseSingle(chunk.source, undefined, templateParameters)
-    spans.push(...parsed.spans.map(span => ({ ...span, from: span.from + chunk.start, to: span.to + chunk.start })))
-    formulas.push(...parsed.formulas.map(formula => ({ ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start })))
+    for (const span of parsed.spans) spans.push({ ...span, from: span.from + chunk.start, to: span.to + chunk.start })
+    for (const formula of parsed.formulas) formulas.push({ ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start })
     parsed.warnings.forEach(warning => warnings.add(warning))
     if (parsed.issue) {
       const issue = new CommandIssue(parsed.issue.key, parsed.issue.offset + chunk.start, parsed.issue.args, parsed.issue.kind)

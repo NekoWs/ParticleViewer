@@ -1,6 +1,6 @@
 import { gunzipSync, strFromU8 } from 'fflate'
 import unifontChunks from '../assets/unifont_all-17.0.04.json' with { type: 'json' }
-import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import { MAX_COMPOSE_SAMPLES, type Vec3 } from '../command/input.ts'
 
 const glyphHeight = 16
 const lineAdvance = 18
@@ -33,7 +33,7 @@ function layoutGlyph(code: number, font: Map<number, Glyph>): Glyph {
 
 export function composeTextPoints(text: string, height: number, count: number): Vec3[] {
   if (!text || text.length > 512 || !Number.isFinite(height) || height <= 0 ||
-    !Number.isInteger(count) || count < 1 || count > MAX_PARTICLES) return []
+    !Number.isInteger(count) || count < 1 || count > MAX_COMPOSE_SAMPLES) return []
   const font = glyphs()
   const lines = text.split(/\r\n|\r|\n/).map(line => {
     const glyphs = Array.from(line, char => layoutGlyph(char.codePointAt(0)!, font))

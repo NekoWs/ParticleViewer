@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parseCommand } from '../src/command/parse.ts'
+import { MAX_COMPOSE_SAMPLES } from '../src/command/input.ts'
 import { composeTextPoints } from '../src/preview/compose-text.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 
@@ -32,7 +33,11 @@ test('compose text rejects empty rasters and invalid sampling sizes', () => {
     assert.deepEqual(composeTextPoints(text, 2, 10), [])
   }
   for (const height of [0, -1, Infinity, NaN]) assert.deepEqual(composeTextPoints('A', height, 10), [])
-  for (const count of [0, -1, 1.5, 8193]) assert.deepEqual(composeTextPoints('A', 2, count), [])
+  for (const count of [0, -1, 1.5, MAX_COMPOSE_SAMPLES + 1]) assert.deepEqual(composeTextPoints('A', 2, count), [])
+})
+
+test('compose text samples above the recipe seed limit', () => {
+  assert.equal(composeTextPoints('A', 2, 65_537).length, 65_537)
 })
 
 test('compose text keeps cardinal facings on exact axes at large sizes', () => {

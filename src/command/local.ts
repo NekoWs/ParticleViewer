@@ -1,7 +1,7 @@
 import { readActions, readFigures, type Action, type Figure, type ProgramTemplate } from './draw.ts'
 import { readFormula, type Formula } from './formula.ts'
 import { readMorph, readPointTarget, type MorphOptions, type PointTarget } from './morph.ts'
-import { CommandInput, type Vec3 } from './input.ts'
+import { CommandInput, MAX_TEMPLATE_PARAMETERS, type Vec3 } from './input.ts'
 import { readField, type FieldOp } from './fields.ts'
 import { readRuntime, type Runtime } from './runtime.ts'
 import { annotateEmitterOverrides, parseEmitter, readEmitterMode, readEmitterReplacement, readParticleOperation,
@@ -229,6 +229,7 @@ function readProgram(input: CommandInput): ProgramOp {
     do {
       const key = input.name()
       if (Object.hasOwn(parameters, key)) input.fail('issue.duplicate', { label: key })
+      if (Object.keys(parameters).length >= MAX_TEMPLATE_PARAMETERS) input.fail('issue.programLimit')
       parameters[key] = input.value('arg.scalar')
     } while (!input.done && input.peek() !== 'then')
   }
@@ -272,6 +273,7 @@ function readParams(input: CommandInput, keyword: string) {
   while (input.take(keyword)) {
     const key = input.name()
     if (Object.hasOwn(parameters, key)) input.fail('issue.duplicate', { label: key })
+    if (Object.keys(parameters).length >= MAX_TEMPLATE_PARAMETERS) input.fail('issue.programLimit')
     parameters[key] = input.value('arg.scalar')
   }
   return parameters

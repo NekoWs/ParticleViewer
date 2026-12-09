@@ -1,6 +1,6 @@
 import { resourceId } from '../assets/texture-reference.ts'
 import { readCoverage, type Coverage } from './coverage.ts'
-import type { CommandInput, Vec3 } from './input.ts'
+import { MAX_POINTSET_POINTS, type CommandInput, type Vec3 } from './input.ts'
 
 export type NumberParam = { value?: number; min?: number; max?: number; required: boolean }
 export type Definition = { emitter: string; params: Map<string, NumberParam>; depends: string[] }
@@ -93,7 +93,7 @@ function instance(input: CommandInput): Instantiate {
       const name = input.name()
       result.parameters.set(name, input.number(name))
     } else if (key === 'tag') result.tags.add(input.name())
-    else if (key === 'bind_limit') result.limit = input.integer('bind_limit', 1, 4096)
+    else if (key === 'bind_limit') result.limit = input.integer('bind_limit', 1, MAX_POINTSET_POINTS)
     else if (key === 'priority') input.integer('priority', -1024, 1024)
     else if (key === 'policy') input.choice(['retain', 'stop', 'remove', 'restart'] as const)
     else if (key === 'visibility') input.choice(['all', 'dimension'] as const)
@@ -108,7 +108,7 @@ function instanceControl(input: CommandInput): Runtime {
   const op = input.choice(['list', 'inspect', 'rename', 'stop', 'remove', 'members'] as const)
   if (op === 'list') {
     const tag = input.take('tag') ? input.name() : undefined
-    const limit = input.take('limit') ? input.integer('limit', 1, 1000) : 20
+    const limit = input.take('limit') ? input.integer('limit', 1, MAX_POINTSET_POINTS) : 20
     return { op, tag, limit }
   }
   const name = input.name()

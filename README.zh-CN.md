@@ -152,7 +152,7 @@ npm run --silent render -- --validate-only --command "/pdraw draw circle radius 
 - `pdraw particle emitter impulse group debris segment 0 0 0 4 0 0 radius 1 inner 0.1 speed 0.3 0.2 radial 0.08` 在各发射器的局部坐标中，为线段附近的存活粒子一次性增加速度。将 `group debris` 换成发射器名可选中单个发射器。之后各刻仍按原有运动规则推进。
 - `pdraw particle pointset query_segment seeds 0 0 0 4 0 0 radius 1 into storage demo:query hits` 在点集局部坐标中查询到闭线段距离不超过 1 的点，保留其顺序、重复点和从零开始的原始索引。游戏内将 `{index: ...}` 复合标签列表写入命令存储路径。预览会显示匹配数量，并跟踪当前脚本中查询命令的写入结果。
 - 发射器声明支持 `spawn { pos.x = u * 4; color.a = 0.8 }` 等赋值块。定义点集和指定形变目标时，可以用 `points 2 0 0 0 4 0 0` 按顺序填写各点坐标。
-- 普通绘制组最多支持 100 万个成员，带编排的组和文字采样最多支持 8,192 个。浏览器预览中，每个发射器的存活粒子数与单刻出生尝试上限均为 65,536，使用拖尾或子发射器时为 8,192。
+- 普通绘制组最多支持 100 万个成员，带编排的组、点集和配方文字采样最多支持 65,536 个。每条 Compose 命令的绘制和重复合计最多支持 1,048,576 个采样。浏览器预览中，普通发射器的存活粒子数与单刻出生尝试上限均为 65,536，使用拖尾或子发射器时为 8,192。可能超过上限时会显示提示。Compose 和块式爆发按声明的样本数预览。
 - 贴图库支持 Minecraft 26.3 原版粒子贴图和自定义资源包。应用按需下载原版客户端并在本地缓存，导入的 ZIP、JAR、PNG 和 OBJ 在当前浏览器会话中可用。
 - `/pdraw animation`、实体绑定、世界碰撞与探测、服务器持久化和部分运行时分支依赖游戏或服务器。场景光照、遮挡、折射和字体渲染可能与 Minecraft 有差异。
 

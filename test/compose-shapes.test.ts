@@ -34,6 +34,13 @@ test('compose draws legacy primitives with its sample count, origin, and local o
   assert.deepEqual(normalized, [[12, 18, 30], [8, 20, 30], [12, 22, 30]])
 })
 
+test('dense hollow rectangles preserve their boundary sample order', () => {
+  const source = compose('draw rect width 2 height 2 density 65537 axis xy hollow true render points samples 5', '0.0 0 0.0')
+  const edge = 1 + 1 / 32768
+  assert.deepEqual(frame(source).points.map(point => point.position),
+    [[-1, -1, 0], [-1, edge, 0], [1 / 32768, -1, 0], [edge, -1, 0], [edge, edge, 0]])
+})
+
 test('compose reports the unsupported count token after a figure', () => {
   for (const geometry of ['cuboid size 2', 'sphere radius 2', 'sphere radius 2 offset local.x (0)']) {
     const source = `pdraw particle compose shapes at ~ ~ ~ { draw ${geometry} count 8 render points samples 3 }`

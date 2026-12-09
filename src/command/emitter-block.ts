@@ -2,7 +2,7 @@ import { blockLookWords } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import type { EmitterCommand } from './emitter.ts'
 import type { Formula, FormulaInspection } from './formula.ts'
-import { MAX_EMISSION_RATE, MAX_PARTICLES, MAX_TICK, type CommandInput, type Vec3 } from './input.ts'
+import { MAX_EMISSION_RATE, MAX_TICK, type CommandInput, type Vec3 } from './input.ts'
 
 export type Phase = {
   lets: Map<string, Formula>
@@ -47,7 +47,7 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
         const kind = block.choice(['burst', 'stream'])
         if (kind === 'burst') {
           block.expect('count')
-          const count = block.integer('count', 1, MAX_PARTICLES)
+          const count = block.integer('count', 1, MAX_EMISSION_RATE)
           Object.assign(command, { sample: { kind: 'count', count }, rate: count, maximum: count, action: kind })
         } else {
           block.expect('rate')

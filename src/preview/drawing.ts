@@ -1,7 +1,7 @@
 import { clamp01, curveAt, easeAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
 import { expandActions, type Action, type DrawCommand, type Figure, type ProgramTemplate } from '../command/draw.ts'
 import { evaluateFormula, type Variables } from '../command/formula.ts'
-import { CommandIssue, MAX_DRAW_MEMBERS, MAX_PARTICLES, MAX_TICK, type Vec3 } from '../command/input.ts'
+import { CommandIssue, MAX_DRAW_MEMBERS, MAX_PARTICLES, MAX_PROGRAM_MEMBERS, MAX_TICK, type Vec3 } from '../command/input.ts'
 import type { PointResolver } from '../command/morph.ts'
 import { add, beamOrientation, mixPosition, multiply, progress, sampleFigure, subtract, type SamplePoint } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
@@ -12,7 +12,7 @@ type DrawPoint = SamplePoint & { born: number; color: RGBA }
 const zero: Vec3 = [0, 0, 0]
 
 export function drawing(command: DrawCommand, resolve?: PointResolver, templates?: ReadonlyMap<string, ProgramTemplate>): Preview & { actions: Action[] } {
-  const limit = command.actions.length ? MAX_PARTICLES : MAX_DRAW_MEMBERS
+  const limit = command.actions.length ? MAX_PROGRAM_MEMBERS : MAX_DRAW_MEMBERS
   let count = 0
   const figures = command.figures.map(original => {
     const delta = original.shape === 'beam' ? subtract(original.end, original.origin) : undefined
@@ -39,7 +39,7 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
     if (action.type !== 'morph' || action.options.target.kind === 'formula' || action.targetPoints) return action
     const { target, offset } = action.options
     const targetPoints = pointSource(target, count, resolve)
-    if (targetPoints.length > MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', offset)
+    if (targetPoints.length > MAX_PROGRAM_MEMBERS) throw new CommandIssue('issue.particleLimit', offset)
     if (!targetPoints.length) throw new CommandIssue('issue.pointSource', offset,
       { token: 'asset' in target ? target.asset : 'name' in target ? target.name : target.kind })
     return { ...action, targetPoints }
@@ -91,7 +91,9 @@ export function drawing(command: DrawCommand, resolve?: PointResolver, templates
   const duration = Math.min(MAX_TICK, Math.max(1, capped ? Math.max(100, lastBirth + 100, ready + lastAction + 40) : trailsEnd))
   const warnings = [...(capped ? ['warning.unbounded'] : []), ...(command.dryrun ? ['warning.dryrun'] : [])]
   const bounds = figures.flatMap(({ points }) => points.map(point => point.pos))
-  for (const morph of morphs.values()) bounds.push(...morph.bounds)
+  for (const morph of morphs.values()) {
+    for (const point of morph.bounds) bounds.push(point)
+  }
   for (const expression of expressions) {
     for (const tick of [expression.tick, expression.tick + Math.min(expression.duration || 40, duration)]) {
       const { anchor } = groupTimeline(actions, tick, programPivot)

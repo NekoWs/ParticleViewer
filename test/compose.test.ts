@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
+import { MAX_COMPOSE_SAMPLES } from '../src/command/input.ts'
 import { useComposeSampleCache } from '../src/command/compose.ts'
 import { copyCommands, compileFormulaDraft, formulaAt, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
@@ -169,7 +170,7 @@ test('compose stays one logical command in editor and preserves separators when 
 
 test('compose rejects unsupported combinations and caps the entire expansion before playback', () => {
   const wrap = (body: string) => 'pdraw particle compose demo at ~ ~ ~ { ' + body + ' }'
-  const range = parseCommand(wrap('repeat 2 as ring { draw circle radius (2) render points samples 4097; }')).issue
+  const range = parseCommand(wrap(`repeat 2 as ring { draw circle radius (2) render points samples ${MAX_COMPOSE_SAMPLES / 2 + 1}; }`)).issue
   assert.equal(range?.key, 'issue.range')
   assert.equal(parseCommand(wrap('draw line radial from 0 to 1 render ribbon samples 5;')).issue?.key, 'issue.expected')
   assert.equal(parseCommand(wrap('draw curve (vec3(0)) render points samples 1 seam duplicate;')).issue?.key, 'issue.option')
@@ -180,6 +181,26 @@ test('compose rejects unsupported combinations and caps the entire expansion bef
   assert.equal(dryrun.frame(0).count, 0)
 })
 
+
+test('compose counts every declared draw and permits the expanded sampling boundary', () => {
+  const prefix = 'pdraw particle compose large at ~ ~ ~ { '
+  const dot = 'draw dot render points samples 1; '
+  const manyDraws = read(prefix + dot.repeat(33) + '}')
+  assert.equal(manyDraws.kind, 'compose')
+  assert.equal(manyDraws.emitters.length, 33)
+  const expanded = read(prefix + `repeat 2 as row { draw dot render points samples ${MAX_COMPOSE_SAMPLES / 2}; } }`)
+  assert.equal(expanded.kind, 'compose')
+  assert.equal(expanded.emitters[0].sample.count, MAX_COMPOSE_SAMPLES)
+})
+
+test('compose previews every sample beyond the ordinary emitter capacity', () => {
+  const source = 'pdraw particle compose dense at 0 0 0 { life 2; draw curve vec3(sample.index, 0, 0) render points samples 65537; }'
+  const preview = createPreview(read(source))
+  const frame = preview.frame(0)
+  assert.equal(frame.count, 65_537)
+  assert.deepEqual(frame.points.at(-1)?.position, [65_536.5, 0, .5])
+  assert.ok(!preview.warnings.includes('warning.emitterCapacity'))
+})
 
 test('phase moves one attachment along a guide without changing its siblings', () => {
   const command = read(`pdraw particle compose orbit at ~ ~ ~ {

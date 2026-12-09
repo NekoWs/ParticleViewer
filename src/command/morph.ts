@@ -1,5 +1,5 @@
 import { readFormula, type Formula } from './formula.ts'
-import { MAX_PARTICLES, type CommandInput, type Vec3 } from './input.ts'
+import { MAX_POINTSET_POINTS, MAX_PROGRAM_MEMBERS, MAX_RECIPE_SEEDS, type CommandInput, type Vec3 } from './input.ts'
 import type { RGBA } from './appearance.ts'
 
 export type PointTarget =
@@ -30,14 +30,14 @@ const fields = ['yaw', 'pitch', 'size', 'control1', 'control2', 'ticks', 'stagge
 export function readPointTarget(input: CommandInput, allowAll: boolean): PointTarget {
   const kind = input.choice(['formula', 'points', 'text', 'image', 'mesh', 'group', 'pointset'])
   switch (kind) {
-    case 'formula': return { kind, count: allowAll && input.take('all') ? undefined : input.integer('count', 1, MAX_PARTICLES),
+    case 'formula': return { kind, count: allowAll && input.take('all') ? undefined : input.integer('count', 1, MAX_POINTSET_POINTS),
       position: readFormula(input, 'arg.formula', slotVars) }
-    case 'points': return { kind, points: Array.from({ length: input.integer('count', 1, MAX_PARTICLES) }, () => input.vector('point')) }
+    case 'points': return { kind, points: Array.from({ length: input.integer('count', 1, MAX_POINTSET_POINTS) }, () => input.vector('point')) }
     case 'text': {
       const text = input.value('arg.text')
       if (!text.trim() || text.length > 512) input.fail('issue.geometry', { token: 'text' })
       const height = input.take('size') ? input.number('size', .001, 1e6) : 2
-      return { kind, text, height, count: input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : undefined }
+      return { kind, text, height, count: input.take('count') ? input.integer('count', 1, MAX_POINTSET_POINTS) : undefined }
     }
     case 'group':
     case 'pointset': return { kind, name: input.name(kind) }
@@ -46,12 +46,12 @@ export function readPointTarget(input: CommandInput, allowAll: boolean): PointTa
       const resource = input.choice(['file', 'resource']) === 'resource'
       const asset = input.value('arg.path')
       if (kind === 'mesh') {
-        const count = input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : undefined
+        const count = input.take('count') ? input.integer('count', 1, MAX_RECIPE_SEEDS) : undefined
         return { kind, resource, asset, count, seed: input.take('seed') ? input.integer('seed', -2147483648) : 0 }
       }
       const spacing = input.take('pixel_spacing') ? input.number('pixel_spacing', Number.MIN_VALUE) : .05
       const alpha = input.take('alpha') ? input.number('alpha', 0, 1) : 0
-      const stride = input.take('stride') ? input.integer('stride', 1, 256) : 1
+      const stride = input.take('stride') ? input.integer('stride', 1, MAX_RECIPE_SEEDS) : 1
       const plane = input.take('plane') ? input.choice(['xy', 'xz', 'yz'] as const) : 'xy'
       return { kind, resource, asset, spacing, alpha, stride, plane }
     }
@@ -64,7 +64,7 @@ export function readMorph(input: CommandInput): MorphOptions {
   if (input.take('target')) target = readPointTarget(input, true)
   else {
     input.expect('slots')
-    const count = input.take('all') ? undefined : input.integer('slots', 1, MAX_PARTICLES)
+    const count = input.take('all') ? undefined : input.integer('slots', 1, MAX_PROGRAM_MEMBERS)
     target = { kind: 'formula', count, position: readFormula(input, 'arg.formula', slotVars) }
   }
   const options: MorphOptions = {

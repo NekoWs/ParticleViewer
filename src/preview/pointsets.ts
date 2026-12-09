@@ -1,5 +1,5 @@
 import { evaluateFormula } from '../command/formula.ts'
-import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import { CommandIssue, MAX_POINTSET_POINTS, type Vec3 } from '../command/input.ts'
 import type { LocalOperation } from '../command/local.ts'
 import type { PointResolver, PointTarget } from '../command/morph.ts'
 import { add, multiply, progress, subtract, textPoints } from './geometry.ts'
@@ -129,7 +129,7 @@ export function pointSetOperation(command: Exclude<PointOperation, { op: 'query_
       case 'shuffle': result = shuffle(points, command.seed); break
     }
   }
-  if (result.length > MAX_PARTICLES || !sets.has(command.name) && sets.size >= 1_000_000 ||
+  if (result.length > MAX_POINTSET_POINTS || !sets.has(command.name) && sets.size >= 1_000_000 ||
     result.some(point => !point.every(Number.isFinite))) throw new CommandIssue('issue.particleLimit', command.offset)
   if (!command.dryrun) sets.set(command.name, result)
   return result

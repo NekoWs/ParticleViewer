@@ -1,7 +1,7 @@
 import { color, drawingVariables, ease, readLook, type Look, type RGBA } from './appearance.ts'
 import { BlockInput } from './block.ts'
 import { colorFormula, compileFormula, formulaTokens, readFormula, type Formula } from './formula.ts'
-import { decimal, CommandInput, CommandIssue, MAX_DRAW_MEMBERS, MAX_PARTICLES, MAX_TICK, type Vec3 } from './input.ts'
+import { decimal, CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, MAX_DRAW_MEMBERS, MAX_PROGRAM_CALL_DEPTH, MAX_PROGRAM_EXPANSION, MAX_PROGRAM_MEMBERS, MAX_PROGRAM_REPEAT, MAX_RECIPE_SEEDS, MAX_TICK, type Vec3 } from './input.ts'
 import { readExpression, type ExpressionProgram } from './expression.ts'
 import { readMorph, type MorphOptions } from './morph.ts'
 
@@ -46,6 +46,8 @@ export interface DrawCommand {
 const planeFigures = new Set<Shape>(['circle', 'disc', 'triangle', 'hexagram', 'rect', 'sin', 'path'])
 const curveVariables = new Set([...drawingVariables, 'sample'])
 const curveTerminators = new Set(['look', 'life', 'stagger', 'enter', 'also', 'then', 'dryrun'])
+const MAX_INITIAL_VARIABLES = 8192
+const MAX_PROGRAM_VISITS = 262_144
 const MAX_ACTION_TICK = Math.floor(MAX_TICK / 50)
 const geometry: Partial<Record<Shape, [string, number, ('count' | 'signed')?][]>> = {
   field: [['count', 1, 'count']], line: [['count', 24, 'count']],
@@ -117,8 +119,10 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
   for (const [key, fallback, type] of geometry[shape] ?? []) {
     if (cubeSize !== undefined && ['width', 'height', 'depth'].includes(key)) data[key] = cubeSize
     else if (local && key === 'count' || !required(key)) data[key] = fallback
-    else if (type === 'count') data[key] = input.integer(key, key === 'density' ? 2 : 1, key === 'count' ? MAX_DRAW_MEMBERS : MAX_PARTICLES)
-    else data[key] = input.number(key, type === 'signed' ? -Infinity : 0)
+    else if (type === 'count') {
+      const limit = local ? MAX_COMPOSE_SAMPLES : key === 'count' ? MAX_DRAW_MEMBERS : MAX_PROGRAM_MEMBERS
+      data[key] = input.integer(key, key === 'density' ? 2 : 1, limit)
+    } else data[key] = input.number(key, type === 'signed' ? -Infinity : 0)
   }
   if ((shape === 'cuboid' || shape === 'rect') && Math.max(data.width, data.height, data.depth ?? 0) === 0) {
     input.fail('issue.geometry', { token: shape })
@@ -130,7 +134,7 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     else if (!input.take('text') && input.peek()) input.want('text')
     text = input.value('arg.text')
     data.height = input.take('size') ? input.number('size', Number.MIN_VALUE) : 2
-    data.count = !local && input.take('count') ? input.integer('count', 1, MAX_PARTICLES) : 1024
+    data.count = !local && input.take('count') ? input.integer('count', 1, MAX_RECIPE_SEEDS) : 1024
     const directions = ['north', 'south', 'east', 'west']
     facing = input.take('facing') ? input.choice(local ? directions : ['source', ...directions]) : quick && !local ? 'source' : 'south'
     if (!local) warnings.add('warning.textFont')
@@ -296,11 +300,13 @@ export function readActions(input: CommandInput, depth = 0, inheritedVariables: 
         break
       }
       case 'repeat': {
-        const times = input.integer('repeat', 1, 256)
+        const times = input.integer('repeat', 1, MAX_PROGRAM_REPEAT)
         const from = input.skip()
         const before = input.substitutions
         input.substitutions = { ...before, r: '0' }
-        try { readActions(input, depth + 1, variables) } finally { input.substitutions = before }
+        try {
+          if (!readActions(input, depth + 1, variables).length) input.want('then')
+        } finally { input.substitutions = before }
         const body = input.source.slice(from, input.skip())
         input.expect('end')
         actions.push({ ...instant, type, times, body, offset })
@@ -359,8 +365,9 @@ function readCondition(input: CommandInput) {
 
 export function expandActions(actions: Action[], members: number, templates: ReadonlyMap<string, ProgramTemplate> = new Map()) {
   let tick = 0
-  let count = 0
+  let visited = 0
   const output: Action[] = []
+  const initialVariables = new Set<string>()
   walk(actions, Object.create(null) as Record<string, string>, 0)
   return output
 
@@ -378,12 +385,14 @@ export function expandActions(actions: Action[], members: number, templates: Rea
 
   function walk(nodes: Action[], parameters: Record<string, string>, depth: number) {
     for (const action of nodes) {
-      if (++count > 4096) throw new CommandIssue('issue.programLimit', 'offset' in action ? action.offset : 0)
+      if (++visited > MAX_PROGRAM_VISITS) {
+        throw new CommandIssue('issue.programWork', 'offset' in action ? action.offset : 0, { max: MAX_PROGRAM_VISITS })
+      }
       switch (action.type) {
         case 'repeat':
           for (let i = 0; i < action.times; i++) {
             const values = { ...parameters, r: String(i) }
-            walk(readBody(action.body, values, action.offset), values, depth)
+            walk(readBody(action.body, values, action.offset), values, depth + 1)
           }
           break
         case 'if': {
@@ -396,7 +405,7 @@ export function expandActions(actions: Action[], members: number, templates: Rea
         case 'call': {
           const template = templates.get(action.name)
           if (!template) throw new CommandIssue('issue.localName', action.offset, { name: action.name })
-          if (depth >= 4) throw new CommandIssue('issue.programLimit', action.offset)
+          if (depth >= MAX_PROGRAM_CALL_DEPTH) throw new CommandIssue('issue.programLimit', action.offset)
           for (const name of Object.keys(action.arguments)) {
             if (!Object.hasOwn(template.parameters, name)) throw new CommandIssue('issue.localName', action.offset, { name })
           }
@@ -405,7 +414,12 @@ export function expandActions(actions: Action[], members: number, templates: Rea
           break
         }
         default:
+          if (output.length >= MAX_PROGRAM_EXPANSION) throw new CommandIssue('issue.programLimit', 'offset' in action ? action.offset : 0)
           if (tick + action.duration > MAX_ACTION_TICK) throw new CommandIssue('issue.timeLimit', 'offset' in action ? action.offset : 0)
+          if (action.type === 'variable' && action.mode === 'set') {
+            initialVariables.add(action.name)
+            if (initialVariables.size > MAX_INITIAL_VARIABLES) throw new CommandIssue('issue.programLimit', action.offset)
+          }
           output.push({ ...action, tick })
           if (action.type === 'delay') tick += action.duration
       }

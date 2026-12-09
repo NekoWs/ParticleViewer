@@ -1,8 +1,8 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram } from '../command/compose.ts'
-import { MAX_EMISSION_RATE, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
+import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, type Formula, type Variables } from '../command/formula.ts'
-import { CommandIssue, MAX_PARTICLES, type Vec3 } from '../command/input.ts'
+import { CommandIssue, MAX_COMPOSE_SAMPLES, MAX_PARTICLES, MAX_RECIPE_SEEDS, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
 import type { PointCloud, PointResolver } from '../command/morph.ts'
 import { composeTextPoints } from './compose-text.ts'
@@ -39,12 +39,14 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   }
   const curve = sample.kind === 'curve' ? sample : undefined
   const seeds = makeSeedReader(sample, resolve)
+  validateEmitterCapacity(command, 0, seeds.count)
   validateStrandLaunch(command, 0, seeds.count)
   const rate = command.rate < 0 ? Math.min(seeds.count, MAX_EMISSION_RATE) : command.rate
   const maximum = command.maximum < 0 ? seeds.count : command.maximum
   const strand = command.strand < 0 ? seeds.count : command.strand
   const trail = look.trail ?? 0
-  const capacity = trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
+  const fullBurst = command.compose || command.phased && command.action === 'burst'
+  const capacity = fullBurst ? seeds.count : trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
   const limit = Math.min(maximum, capacity)
   const attempts = Math.min(curve ? seeds.count : rate, capacity)
   if (command.replacement && (curve || command.simulationRange || command.from !== 0 || command.until !== 1 ||
@@ -443,7 +445,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
     const { figure, count, samples } = sample
     const geometry = figure.shape === 'beam' ? { ...figure, shape: 'line' as const, data: { count: samples } }
       : 'count' in figure.data ? { ...figure, data: { ...figure.data, count: samples } } : figure
-    const points = sampleFigure(geometry, zero, resolve, MAX_PARTICLES, composeTextPoints)
+    const points = sampleFigure(geometry, zero, resolve, MAX_COMPOSE_SAMPLES, composeTextPoints)
     return {
       count,
       get(i) {
@@ -463,7 +465,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
         : 'asset' in sample.target ? sample.target.asset : sample.target.kind })
     }
     count = local.length * repeatEach
-    if (sample.target.kind === 'pointset' && count > MAX_PARTICLES) throw new CommandIssue('issue.particleLimit', 0)
+    if (count > MAX_RECIPE_SEEDS) throw new CommandIssue('issue.particleLimit', 0)
   }
   let params: number[] | undefined
   if (sample.kind === 'curve' && sample.gap !== undefined) {

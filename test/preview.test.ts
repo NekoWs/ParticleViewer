@@ -92,7 +92,7 @@ test('repeat_each expands pointset seeds consecutively before resolving rate all
   assert.deepEqual(frame.points.map(point => point.position), [[0, 0, 0], [0, 1, 0], [0, 2, 0], [5, 3, 0], [5, 4, 0], [5, 5, 0]])
   assert.ok(frame.points.every(point => point.scale === 6))
   assert.equal(parseCommand(emitter + '0 burst').issue?.key, 'issue.range')
-  assert.throws(() => preview(setup + emitter + '8192 burst'), { key: 'issue.particleLimit' })
+  assert.throws(() => preview(setup + emitter + '65536 burst'), { key: 'issue.particleLimit' })
 })
 
 test('strand launches use a burst or a single batch and restrict instanced rendering', () => {

@@ -3,7 +3,7 @@ import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
 import { evaluateFormula, type Formula, type FormulaInspection, type Value, type Variables } from './formula.ts'
-import { CommandInput, CommandIssue, MAX_PARTICLES, type Vec3 } from './input.ts'
+import { CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, type Vec3 } from './input.ts'
 
 type Plane = 'xz' | 'xy' | 'yz'
 type Axis = 'x' | 'y' | 'z'
@@ -22,7 +22,6 @@ type Frame = { radial: Vec3; normal: Vec3; tangent: Vec3 }
 export type ComposeCommand = { kind: 'compose'; name: string; dryrun: boolean; emitters: EmitterCommand[] }
 
 const MAX_DEPTH = 12
-const MAX_DRAWS = 32
 const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'world', 'field']
 type SampleProgram = (index: number, time: number) => Variables
@@ -66,7 +65,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
   const untilBreak = tokens.formula.bind(tokens)
   const parens = tokens.parens.bind(tokens)
   const once = (seen: Set<string>, key: string, at: number) => setOnce(input, seen, key, at)
-  let life = 80, drawings = 0
+  let life = 80
   const root = block(new Set(rootNames), 0)
   attachCurveContexts(root, input.formulas, life)
   const dryrun = input.finish()
@@ -98,7 +97,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
             take('count')
             path = guide ?? input.fail('issue.expected', { label: 'path circle' }, at)
           }
-          const count = integer('count', 1, MAX_PARTICLES)
+          const count = integer('count', 1, MAX_COMPOSE_SAMPLES)
           take('as')
           const id = bindName(allNames)
           const withAlias = new Set([...allNames, id])
@@ -118,7 +117,6 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           do {
             const axis = choose(['rotate_x', 'rotate_y', 'rotate_z']).at(-1) as Axis
             item.rotations.push({ axis, angle: parens(allNames) })
-            if (item.rotations.length > 16) input.fail('issue.range', { label: 'transform', min: 1, max: 16 }, at)
             if (!accept(',')) break
             take('then')
           } while (true)
@@ -129,7 +127,6 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           item.guide = guide = circle(allNames)
           break
         case 'draw': {
-          if (++drawings > MAX_DRAWS) input.fail('issue.range', { label: 'draw', min: 1, max: MAX_DRAWS }, at)
           const firstFormula = input.formulas.length
           const primitive = choose(shapes)
           if (primitive === 'line') input.suggest(['radial', 'from'])
@@ -173,7 +170,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           take('render')
           const ribbon = choose(['ribbon', 'points']) === 'ribbon'
           take('samples')
-          const samples = integer('samples', ribbon ? 2 : 1, MAX_PARTICLES)
+          const samples = integer('samples', ribbon ? 2 : 1, MAX_COMPOSE_SAMPLES)
           if (matches('seam')) {
             take('seam'); take('duplicate')
             if (shape.kind !== 'circle') input.fail('issue.option', { label: 'seam duplicate' })
@@ -294,13 +291,13 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
 
   function collect(item: Scope, outer: Scope[], count: number) {
     const product = count * (item.copy?.count ?? 1)
-    if (product > MAX_PARTICLES) input.fail('issue.range', { label: 'copies', min: 1, max: MAX_PARTICLES })
+    if (product > MAX_COMPOSE_SAMPLES) input.fail('issue.range', { label: 'copies', min: 1, max: MAX_COMPOSE_SAMPLES })
     const chain = [...outer, item]
     for (const child of item.children) {
       if (!('shape' in child)) collect(child, chain, product)
       else {
         total += product * child.samples
-        if (total > MAX_PARTICLES) input.fail('issue.range', { label: 'samples', min: 1, max: MAX_PARTICLES }, child.at)
+        if (total > MAX_COMPOSE_SAMPLES) input.fail('issue.range', { label: 'samples', min: 1, max: MAX_COMPOSE_SAMPLES }, child.at)
         const emitterName = emitters.length ? name + '.' + (emitters.length + 1) : name
         emitters.push(lower(child, chain, emitterName, origin, product * child.samples, life, dryrun, warnings))
       }
@@ -566,7 +563,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const otherRoots = new Set(rootNames.filter(name => name !== 'i' && name !== 't' && name !== 'time' && name !== 'sample'))
   if (draw.shape.kind !== 'figure' && sourceFormulas.every(formula =>
     !formula?.inputs?.some(input => otherRoots.has(input.split('.')[0])))) sampleOnlyPrograms.set(lets, sampleProgram)
-  return { ...base, origin, look: inheritedLook, dryrun, action: 'burst',
+  return { ...base, origin, look: inheritedLook, dryrun, compose: true, action: 'burst',
     mode: hasSceneMaterial(inheritedLook) ? 'standard' : 'instanced', life,
     sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
     lets, birth: motion, motion }

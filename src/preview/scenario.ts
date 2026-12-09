@@ -17,6 +17,7 @@ import { LocalRuntime } from './runtime.ts'
 
 const origin: Vec3 = [0, 0, 0]
 const SCENE_REWIND_PARTICLE_BUDGET = 40 * MAX_PARTICLES
+const MAX_SYNCED_SOURCES = 8192
 type Group = { command: DrawCommand; preview?: Preview; draft?: MorphOptions; offset: number }
 type Instance = { command: EmitterCommand; operations: ParticleOperation[]; stopped?: boolean }
 type EmitterEntry = { declaration: EmitterCommand; instances: Instance[]; offset: number }
@@ -123,6 +124,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
 
   function installEmitter(command: EmitterCommand) {
     const origin = resolveAnchor(command, new Set([command.name]))
+    if (command.action && command.mode === 'synced') validateSyncedSources(command.name)
     const replacement = prepareReplacement({ ...command, origin }, true)
     if (command.dryrun) {
       if (command.action && !command.replacement) emission(command, resolver)
@@ -135,6 +137,18 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     if (!command.action) notify('notice.emitterDefined', { name: command.name })
   }
 
+  function validateSyncedSources(replacedName?: string) {
+    let active = 0
+    for (const [name, emitter] of emitters) {
+      if (name === replacedName) continue
+      for (const instance of emitter.instances) {
+        if (!instance.stopped && instance.command.mode === 'synced' && ++active >= MAX_SYNCED_SOURCES) {
+          throw new CommandIssue('issue.syncedSources', 0, { max: MAX_SYNCED_SOURCES })
+        }
+      }
+    }
+  }
+
   function prepareReplacement(command: EmitterCommand, installing = false) {
     const operation = command.replacement
     if (!operation) return
@@ -143,6 +157,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     validateEmitterReplacement(operation.where, targets.map(([, entry]) => entry.declaration))
     const replacesOwnEmitter = installing && targets.some(([name, entry]) => name === command.name && entry.instances.length)
     const instances = targets.flatMap(([, entry]) => entry.instances)
+    if (instances.length > 65_536) throw new CommandIssue('issue.particleLimit', 0)
     if (replacesOwnEmitter || instances.some(({ command }) => command.mode === 'gpu' || command.mode === 'synced')) {
       throw new CommandIssue('issue.option', 0, { label: 'replace' })
     }
@@ -184,7 +199,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
           notify('notice.named', { name: command.name })
         } else if (command.op === 'define') {
           const { field } = command
-          if (!fields.has(field.name) && fields.size >= 32) throw new CommandIssue('issue.fieldLimit', command.offset)
+          if (!fields.has(field.name) && fields.size >= 256) throw new CommandIssue('issue.fieldLimit', command.offset)
           if (!command.dryrun) fields.set(field.name, field)
           notify('notice.named', { name: field.name })
         }
@@ -352,6 +367,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
       }
       const instance = { ...emitter.declaration, action: op, mode: command.mode ?? 'standard', replacement: command.replacement }
       validateUvGridMode(instance, command.offset)
+      if (instance.mode === 'synced') validateSyncedSources()
       const replacement = prepareReplacement({ ...instance, origin: resolveAnchor(instance, new Set([name])) })
       if (dryrun) {
         if (!replacement) emission(instance, resolver)

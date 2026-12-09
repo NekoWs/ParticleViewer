@@ -24,6 +24,14 @@ export class CommandIssue extends Error {
 }
 
 export const MAX_PARTICLES = 8192
+export const MAX_COMPOSE_SAMPLES = 1_048_576
+export const MAX_RECIPE_SEEDS = 65_536
+export const MAX_POINTSET_POINTS = 65_536
+export const MAX_PROGRAM_MEMBERS = 65_536
+export const MAX_PROGRAM_REPEAT = 65_536
+export const MAX_PROGRAM_EXPANSION = 65_536
+export const MAX_PROGRAM_CALL_DEPTH = 32
+export const MAX_TEMPLATE_PARAMETERS = 128
 export const MAX_EMISSION_RATE = 1_048_576
 export const MAX_DRAW_MEMBERS = 1_000_000
 export const MAX_TICK = 2147483647

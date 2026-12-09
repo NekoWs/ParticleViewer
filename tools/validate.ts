@@ -1,4 +1,4 @@
-import { CommandIssue, MAX_DRAW_MEMBERS, MAX_PARTICLES, type Vec3 } from '../src/command/input.ts'
+import { CommandIssue, MAX_DRAW_MEMBERS, MAX_PROGRAM_MEMBERS, type Vec3 } from '../src/command/input.ts'
 import type { LocalOperation } from '../src/command/local.ts'
 import type { PointResolver } from '../src/command/morph.ts'
 import type { ParsedCommand } from '../src/command/parse.ts'
@@ -34,7 +34,7 @@ export function drawStats(parsed: ParsedCommand) {
       }
       if (command.kind !== 'draw') continue
       drawCount++
-      const limit = command.actions.length ? MAX_PARTICLES : MAX_DRAW_MEMBERS
+      const limit = command.actions.length ? MAX_PROGRAM_MEMBERS : MAX_DRAW_MEMBERS
       let count = 0
       for (const figure of command.figures) {
         let points: number | undefined

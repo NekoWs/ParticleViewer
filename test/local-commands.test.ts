@@ -171,15 +171,43 @@ test('assignment blocks retain template placeholders and quoted delimiters when 
 })
 
 test('draw capacity counts all figures and keeps the lower ceiling for programmed groups and text', () => {
-  const draw = 'pdraw draw field as dense count 8193'
-  assert.equal(preview(draw).frame(0).count, 8193)
+  const draw = 'pdraw draw field as dense count 65537'
+  assert.equal(preview(draw).frame(0).count, 65537)
   assert.equal(preview('pdraw draw sphere count 130000 life 1', 'pdraw draw dot life 1').frame(0).count, 130001)
   assert.equal(parseCommand('pdraw draw field count 1000000').issue, undefined)
   assert.equal(parseCommand('pdraw draw field count 1000001').issue?.key, 'issue.range')
-  assert.equal(parseCommand('pdraw draw text text A count 8193').issue?.key, 'issue.range')
+  assert.equal(parseCommand('pdraw draw text text A count 65537').issue?.key, 'issue.range')
   assert.throws(() => preview(draw + ' then delay 1'), { key: 'issue.particleLimit' })
   assert.throws(() => preview(draw, 'pdraw particle group dense program then delay 1'), { key: 'issue.particleLimit' })
   assert.throws(() => preview('pdraw draw field count 2 also field count 999999'), { key: 'issue.particleLimit' })
+})
+
+test('program expansion counts visited nodes even when no actions are produced', () => {
+  const repeat = 'pdraw draw dot then repeat 5 then repeat 65536 then if n > 1 then delay 0 end end end'
+  assert.throws(() => preview(repeat), { key: 'issue.programWork' })
+  assert.equal(parseCommand('pdraw draw dot then repeat 65536 end').issue?.key, 'issue.expected')
+})
+
+test('maximum-size inline point sets parse and render in command sequences', () => {
+  const define = 'pdraw particle pointset define dense points 65536 ' + '0 0 0 '.repeat(65_536)
+  assert.equal(preview(define, 'pdraw draw pointset dense').frame(0).count, 65_536)
+  assert.equal(parseCommand(define.replace('65536', '65537')).issue?.key, 'issue.range')
+})
+
+test('GPU and synchronized launch modes enforce their respective count boundaries', () => {
+  const prefix = 'pdraw particle emitter dense sample count '
+  assert.ok(parseCommand(prefix + '65536 burst gpu').command)
+  assert.equal(parseCommand(prefix + '65537 burst gpu').issue?.key, 'issue.particleLimit')
+  assert.ok(parseCommand(prefix + '256 rate all max all start synced').command)
+  assert.equal(parseCommand(prefix + '257 rate all max all start synced').issue?.key, 'issue.range')
+})
+
+test('phased bursts preview all samples beyond the ordinary emitter capacity', () => {
+  const source = 'pdraw particle emitter dense at 0.0 0 0.0 { emit burst count 65537; life 2 ticks; init { pos.x = i; } }'
+  const frame = preview(source).frame(0)
+  assert.equal(frame.count, 65_537)
+  assert.deepEqual(frame.points.at(-1)?.position, [65_536, 0, 0])
+  assert.equal(parseCommand(source.replace('65537', '1048577')).issue?.key, 'issue.range')
 })
 
 test('emitters follow the new rate and maximum ranges and preview more than 8192 live particles', () => {
