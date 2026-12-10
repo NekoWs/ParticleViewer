@@ -114,7 +114,10 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const maximum = command.maximum < 0 ? seeds.count : command.maximum
   const strand = command.strand < 0 ? seeds.count : command.strand
   const trail = look.trail ?? 0
-  const fullBurst = command.compose || command.phased && command.action === 'burst'
+  // The whole candidate set has one birth tick even when most candidates fail the filter.
+  const fullInstancedBurst = command.action === 'burst' && command.mode === 'instanced' && !curve && !trail && !subemit &&
+    rate >= seeds.count && maximum >= seeds.count
+  const fullBurst = command.compose || command.phased && command.action === 'burst' || fullInstancedBurst
   const capacity = fullBurst ? seeds.count : trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
   const limit = Math.min(maximum, capacity)
   const attempts = Math.min(curve ? seeds.count : rate, capacity)
