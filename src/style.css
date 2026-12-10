@@ -635,6 +635,24 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .view-mode { gap: 8px; color: #daddE7; font-size: .78rem; font-weight: 590; }
 .camera-dot { width: 6px; height: 6px; transform: rotate(45deg); border: 1px solid #b7bece; }
 .particle-count { color: #aaafbf; font: .74rem var(--mono); padding-left: 14px; font-variant-numeric: tabular-nums; }
+.particle-output-status {
+  max-width: min(60vw, 400px);
+  color: #e9c486;
+  font: .74rem var(--mono);
+  pointer-events: auto;
+}
+.particle-output-status summary { cursor: pointer; }
+.particle-output-status ul {
+  max-height: min(35vh, 260px);
+  margin: 5px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #191c26f5;
+  list-style: none;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.particle-output-status li + li { margin-top: 5px; }
 .viewport-empty {
   position: absolute;
   inset: 0;

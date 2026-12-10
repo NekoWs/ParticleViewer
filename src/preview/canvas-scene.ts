@@ -2,26 +2,30 @@ import { Euler, Matrix3, Quaternion, Vector3, type PerspectiveCamera } from 'thr
 import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts'
 import { clamp01, hidesTrailHead, mix, mixColor, type Look } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
+import { CanvasBloom } from './canvas-bloom.ts'
 import { CanvasSprites, tintColor, type CanvasContext, type SpriteImage } from './canvas-sprites.ts'
 import type { Frame, Point, Segment } from './model.ts'
 import type { PreviewRenderer, SceneCanvas, SceneGrid, SceneSize } from './render-surface.ts'
-import { particleDimensions } from './sprites.ts'
+import { MIN_PARTICLE_ALPHA, particleDimensions } from './sprites.ts'
 import { trailSegments } from './trails.ts'
 
 type Pixel = { x: number; y: number }
 type Projected = Pixel & { depth: number }
-type Sprite = Projected & { point: Point; texture: TextureSample; width: number; height: number }
+type Sprite = Projected & { point: Point; texture: TextureSample; width: number; height: number; shade: number }
 type Strand = { depth: number; segment: Segment; texture: TextureSample; corners: [Pixel, Pixel, Pixel, Pixel] }
 type ProjectedItem = Sprite | Strand
 type Appearance = { age: number; life: number; texture: TextureSample }
 
 const center = (a: Pixel, b: Pixel): Pixel => ({ x: (a.x + b.x) * .5, y: (a.y + b.y) * .5 })
 const startingLook = (item: ProjectedItem) => 'point' in item ? item.point.look : item.segment.from.look
+const emission = (point: Point) => point.look.emission ?? 0
+const gain = (point: Point, exposure: number) => exposure ? emission(point) / exposure : point.look.glow ? 1 : .92
 const rotateZ = new Vector3(0, 0, 1)
 const degrees = Math.PI / 180
 
 export class CanvasSceneRenderer implements PreviewRenderer {
-  private readonly context: CanvasContext
+  private context: CanvasContext
+  private bloom?: CanvasBloom
   private readonly sprites = new CanvasSprites()
   private readonly appearances = new Map<Look, Appearance>()
   private readonly white: TextureSample['image']
@@ -63,6 +67,7 @@ export class CanvasSceneRenderer implements PreviewRenderer {
 
   dispose() {
     this.canvas.width = this.canvas.height = 1
+    this.bloom = undefined
   }
 
   draw(frame: Frame, camera: PerspectiveCamera, target: Vector3, grid?: SceneGrid) {
@@ -102,12 +107,31 @@ export class CanvasSceneRenderer implements PreviewRenderer {
     items.sort((a, b) =>
       Number(Boolean(startingLook(a).through_blocks)) - Number(Boolean(startingLook(b).through_blocks)) || b.depth - a.depth)
 
+    let exposure = 0
     for (const item of items) {
-      context.globalCompositeOperation = startingLook(item).additive ? 'lighter' : 'source-over'
-      if ('point' in item) this.drawSprite(item)
-      else this.drawStrand(item)
+      this.paint(item, 0)
+      exposure = Math.max(exposure, itemEmission(item))
+    }
+    if (exposure > 0) {
+      this.bloom ??= new CanvasBloom()
+      exposure = Math.max(1, exposure)
+      this.context = this.bloom.begin(width, height)
+      try {
+        for (const item of items) {
+          if (!startingLook(item).additive || itemEmission(item) > 0) this.paint(item, exposure)
+        }
+      } finally {
+        this.context = context
+      }
+      this.bloom.composite(context, exposure)
     }
     this.appearances.clear()
+  }
+
+  private paint(item: ProjectedItem, exposure: number) {
+    this.context.globalCompositeOperation = startingLook(item).additive ? 'lighter' : 'source-over'
+    if ('point' in item) this.drawSprite(item, exposure)
+    else this.drawStrand(item, exposure)
   }
 
   private texture({ look, age = 0, life = -1 }: Point) {
@@ -141,16 +165,37 @@ export class CanvasSceneRenderer implements PreviewRenderer {
     const radius = Math.hypot(width, height) * .5 * factor
     if (!Number.isFinite(radius) || radius <= 0 || screen.x + radius < 0 || screen.x - radius > this.width ||
       screen.y + radius < 0 || screen.y - radius > this.height) return
-    return { ...screen, point, texture, width: width * factor, height: height * factor }
+    // Model proxies represent the near surface for compositing a core inside the model.
+    const cube = look.model === 'particledrawing:builtin/cube'
+    const octahedron = look.model === 'particledrawing:builtin/octahedron'
+    const nearFace = cube ? height / (2 * Math.sqrt(3)) : octahedron ? height * .5 : 0
+    const size = cube ? factor / Math.sqrt(3) : factor
+    const shade = cube || octahedron ? this.modelShade(point, cube, camera) : 1
+    return { ...screen, depth: Math.max(camera.near, screen.depth - nearFace),
+      point, texture, width: width * size, height: height * size, shade }
   }
 
-  private drawSprite({ x, y, width, height, point, texture }: Sprite) {
+  private modelShade(point: Point, cube: boolean, camera: PerspectiveCamera) {
+    const [pitch, yaw, roll] = point.look.spin ?? [0, 0, 0]
+    const rotation = this.rotation.setFromEuler(this.euler.set((point.pitch ?? pitch) * degrees, (point.yaw ?? yaw) * degrees,
+      roll * degrees, point.look.spin_space === 'world' ? 'ZYX' : 'XYZ'))
+    const view = camera.matrixWorldInverse.elements
+    const normal = this.vector.set(view[2], view[6], view[10]).applyQuaternion(rotation.invert())
+    const { x, y, z } = normal
+    if (!cube) normal.set(x < 0 ? -1 : 1, y < 0 ? -1 : 1, z < 0 ? -1 : 1).normalize()
+    else if (Math.abs(x) >= Math.max(Math.abs(y), Math.abs(z))) normal.set(Math.sign(x), 0, 0)
+    else if (Math.abs(y) >= Math.abs(z)) normal.set(0, Math.sign(y), 0)
+    else normal.set(0, 0, Math.sign(z))
+    normal.applyQuaternion(rotation.invert())
+    return Math.max(.32, Math.min(1, .70 + .28 * normal.y + .10 * normal.x))
+  }
+
+  private drawSprite({ x, y, width, height, point, texture, shade }: Sprite, exposure: number) {
     const { look, color, velocity } = point
     const alpha = clamp01(color[3])
-    const cutoff = look.emission || look.depth_fade ? .003 : texture.image.alphaCutoff ?? .1
-    if (alpha < cutoff) return
+    if (alpha <= MIN_PARTICLE_ALPHA) return
     const { context } = this
-    const light = look.glow ? 1 : .92
+    const light = gain(point, exposure) * shade
     context.globalAlpha = alpha
     const cube = look.model === 'particledrawing:builtin/cube'
     const diamond = look.model === 'particledrawing:builtin/octahedron'
@@ -235,16 +280,16 @@ export class CanvasSceneRenderer implements PreviewRenderer {
     ] }
   }
 
-  private drawStrand({ corners: [a, b, c, d], segment, texture }: Strand) {
+  private drawStrand({ corners: [a, b, c, d], segment, texture }: Strand, exposure: number) {
     const { from, to } = segment
     const { context } = this
-    const light = from.look.glow ? 1 : .92
+    const light = gain(from, exposure)
     if (texture.image === this.white) {
       context.globalAlpha = 1
       const start = center(a, b), end = center(c, d)
       const gradient = context.createLinearGradient(start.x, start.y, end.x, end.y)
       gradient.addColorStop(0, tintColor(from.color, light, from.color[3]))
-      gradient.addColorStop(1, tintColor(to.color, to.look.glow ? 1 : .92, to.color[3]))
+      gradient.addColorStop(1, tintColor(to.color, gain(to, exposure), to.color[3]))
       context.fillStyle = gradient
       context.beginPath()
       context.moveTo(a.x, a.y)
@@ -274,7 +319,7 @@ export class CanvasSceneRenderer implements PreviewRenderer {
     if (left === right || top === bottom) return
     const sample = { ...texture, uv: [Math.min(left, right), top, Math.max(left, right), bottom] as TextureSample['uv'] }
     const tint = mixColor(from.color, to.color, .5)
-    const sprite = this.sprites.sample(sample, tint, light)
+    const sprite = this.sprites.sample(sample, tint, (light + gain(to, exposure)) / 2)
     context.globalAlpha = clamp01(tint[3])
     context.imageSmoothingEnabled = sprite.smooth
     if (left > right) this.paintQuad(sprite, d, b, c, a)
@@ -344,4 +389,11 @@ export class CanvasSceneRenderer implements PreviewRenderer {
     lines(x, z, target.x, false)
     context.globalAlpha = 1
   }
+}
+
+function itemEmission(item: ProjectedItem) {
+  if ('point' in item) return emission(item.point)
+  const { segment } = item
+  return Math.max(emission(segment.from), emission(segment.to),
+    ...('edge' in segment ? segment.edge.map(emission) : []))
 }

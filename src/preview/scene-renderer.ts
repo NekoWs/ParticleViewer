@@ -3,6 +3,7 @@ import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { MAX_PARTICLES } from '../command/input.ts'
 import { Bloom } from './bloom.ts'
 import type { Frame } from './model.ts'
+import { ParticleOrder } from './particle-order.ts'
 import type { PreviewRenderer, SceneGrid, SceneSize } from './render-surface.ts'
 import { Sprites, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
 import { Strands } from './strands.ts'
@@ -77,11 +78,13 @@ export class SceneRenderer implements PreviewRenderer {
     uniforms: { focus: { value: new THREE.Vector2() }, extent: { value: 36 }, opacity: { value: 1 } },
   }))
 
-  constructor(renderer: THREE.WebGLRenderer, assets: ParticleAssets, batchSize = MAX_PARTICLES, depthWriteCutouts = false) {
+  constructor(renderer: THREE.WebGLRenderer, assets: ParticleAssets, batchSize = MAX_PARTICLES, depthWriteCutouts = false, oit = false) {
     this.renderer = renderer
     renderer.setClearColor(0x10131c, 0)
+    // PD writes command RGB and texture RGB directly to its UNORM framebuffer.
+    // The particle shaders use the same display values without an sRGB transfer.
     renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.transparency = new Transparency(renderer)
+    this.transparency = new Transparency(renderer, oit)
     this.sprites = new Sprites(this.scene, assets, this.transparency, batchSize, this.sceneDepth, depthWriteCutouts)
     this.strands = new Strands(this.scene, assets, this.transparency, batchSize, this.sceneDepth)
     this.bloom = new Bloom(renderer)
@@ -127,13 +130,15 @@ export class SceneRenderer implements PreviewRenderer {
     }
     this.grid.material.uniforms.focus.value.set(target.x, target.z)
     camera.updateMatrixWorld()
-    this.sprites.write(frame.points, camera)
-    this.strands.write(frame.segments, frame.trails ?? [], camera.position)
+    const order = new ParticleOrder()
+    this.sprites.write(frame.points, camera, order)
+    this.strands.write(frame.segments, frame.trails ?? [], camera.position, order, camera.matrixWorldInverse)
+    order.flush()
     const grid = this.grid.visible
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
     const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission
     const sceneMaterials = this.sprites.hasSceneMaterials || this.strands.hasSceneMaterials
-    const captureDepth = sceneMaterials && (this.sprites.hasOpaque || this.strands.hasOpaque)
+    const captureDepth = (sceneMaterials || compositeEmission) && (this.sprites.hasOpaque || this.strands.hasOpaque)
     this.sceneDepth.sceneDepthReady.value = captureDepth
     if (compositeTransparency || compositeEmission || captureDepth) {
       this.backdrop.visible = false
@@ -150,14 +155,14 @@ export class SceneRenderer implements PreviewRenderer {
       this.particles('emission')
       this.bloom.collect(this.scene, camera, halfResolutionBloom)
     }
-    this.particles(compositeTransparency ? 'hidden' : sceneMaterials ? 'before-scene-materials' : 'normal')
+    this.particles(compositeTransparency ? 'hidden' : 'normal')
     // Additive light needs the backdrop in the same framebuffer as the particles.
     this.backdrop.visible = true
     this.grid.visible = grid
     this.renderer.render(this.scene, camera)
     if (compositeTransparency) this.transparency.composite()
-    const through = (compositeTransparency || sceneMaterials) && (this.sprites.hasThroughBlocks || this.strands.hasThroughBlocks)
-    if (sceneMaterials || through) {
+    const through = compositeTransparency && (this.sprites.hasThroughBlocks || this.strands.hasThroughBlocks)
+    if (compositeTransparency && (sceneMaterials || through)) {
       this.backdrop.visible = false
       this.grid.visible = false
       const autoClear = this.renderer.autoClear

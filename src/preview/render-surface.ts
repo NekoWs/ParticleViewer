@@ -15,7 +15,7 @@ export interface PreviewRenderer {
   dispose(): void
 }
 
-type RenderOptions = { cpu?: boolean; batchSize?: number; depthWriteCutouts?: boolean }
+type RenderOptions = { cpu?: boolean; batchSize?: number; depthWriteCutouts?: boolean; oit?: boolean }
 
 export function renderSurface<C extends SceneCanvas>(createCanvas: () => C, assets: ParticleAssets, options: RenderOptions = {}) {
   let canvas = createCanvas()
@@ -28,7 +28,7 @@ export function renderSurface<C extends SceneCanvas>(createCanvas: () => C, asse
       context = canvas.getContext('webgl2', attributes) as WebGL2RenderingContext | null
       if (context && !context.isContextLost()) {
         renderer = new WebGLRenderer({ canvas, context, ...attributes })
-        const scene: PreviewRenderer = new SceneRenderer(renderer, assets, options.batchSize, options.depthWriteCutouts)
+        const scene: PreviewRenderer = new SceneRenderer(renderer, assets, options.batchSize, options.depthWriteCutouts, options.oit)
         return { canvas, scene, mode: 'webgl' } as const
       }
     } catch {

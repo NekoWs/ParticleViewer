@@ -5,6 +5,7 @@ import { gridSeedPositions } from '../command/grid-seeds.ts'
 import type { Vec3 } from '../command/input.ts'
 import { add, progress } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Point, type Preview } from './model.ts'
+import { ParticleOutput, validPosition } from './particle-output.ts'
 
 const axes = ['x', 'y', 'z'] as const
 const zeroVelocity: Vec3 = [0, 0, 0]
@@ -117,7 +118,7 @@ export function independentGridEmission(command: EmitterCommand, duration: numbe
     // The sparse bounds probe has its own serials, even when it skips seeds.
     position[axis] = initialize(position, index, i)
     const world = add(origin, position)
-    bounds.push(world, world, world, world, world)
+    if (validPosition(world)) bounds.push(world, world, world, world, world)
   }
 
   let count = 0
@@ -136,27 +137,18 @@ export function independentGridEmission(command: EmitterCommand, duration: numbe
   type Keyframe = { positions: Float64Array; velocities?: Float64Array }
   const birth: Keyframe = { positions: initial }
   const keyframes = new Map<number, Keyframe>()
-  let validatedThrough = 0
-  function evaluateTick(age: number, target?: Keyframe, previous?: Keyframe) {
+  function evaluateTick(age: number, target: Keyframe, previous?: Keyframe) {
     setClock(age)
     for (let i = 0; i < count; i++) {
       for (const column of columns) scratch[column.slot] = column.values[i]
       if (previous) scratch[positionSlot] = previous.positions[i]
       for (const { slot, program } of animated) scratch[slot] = program.evaluate(scratch) as number
       const value = outputAt()
-      if (target?.velocities && previous) {
+      if (target.velocities && previous) {
         const velocity = value + 0 // Generic integration adds the zero acceleration before moving.
         target.velocities[i] = velocity
         target.positions[i] = previous.positions[i] + velocity
-      } else if (target) target.positions[i] = value
-    }
-  }
-
-  function validateThrough(age: number) {
-    // Validate newly skipped ages so a seek still reports the first invalid formula result.
-    while (animates && validatedThrough < age) {
-      evaluateTick(validatedThrough + 1)
-      validatedThrough++
+      } else target.positions[i] = value
     }
   }
 
@@ -180,10 +172,8 @@ export function independentGridEmission(command: EmitterCommand, duration: numbe
       }
       return remember(age, frame)
     }
-    validateThrough(age - 1)
     const frame = { positions: new Float64Array(count) }
     evaluateTick(age, frame)
-    validatedThrough = Math.max(validatedThrough, age)
     return remember(age, frame)
   }
 
@@ -198,29 +188,31 @@ export function independentGridEmission(command: EmitterCommand, duration: numbe
   return {
     duration, anchor: origin, bounds, warnings, textures: look.texture ? [look.texture] : [],
     frame(tick) {
-      if (tick < 0 || !count) return EMPTY_FRAME
-      if (tick >= life) {
-        if (integratesVelocity) at(life - 1)
-        else validateThrough(life - 1)
-        return EMPTY_FRAME
-      }
+      if (tick < 0 || tick >= life || !count) return EMPTY_FRAME
       const whole = Math.floor(tick)
       const fraction = tick - whole
       const from = animates ? at(whole) : birth
       const to = animates && fraction > 0 && whole + 1 < life && tick < duration - 1 ? at(whole + 1) : from
-      const points: Point[] = new Array(count)
+      const points: Point[] = []
+      const output = new ParticleOutput(command.name)
       for (let i = 0; i < count; i++) {
         const offset = i * 3
         const position: Vec3 = [positions[offset], positions[offset + 1], positions[offset + 2]]
         const start = origin[axis] + from.positions[i]
-        position[axis] = to === from ? start : mix(start, origin[axis] + to.positions[i], fraction)
+        position[axis] = start
+        if (!output.position(position)) continue
+        if (to !== from) {
+          position[axis] = origin[axis] + to.positions[i]
+          position[axis] = validPosition(position) ? mix(start, position[axis], fraction) : start
+        }
         const velocity: Vec3 = from.velocities ? [0, 0, 0] : zeroVelocity
         if (from.velocities) velocity[axis] = from.velocities[i]
         const point: Point = { position, color, look, scale, velocity, age: tick, life }
         if (ordinals) point.uvGridIndex = ordinals[i]
-        points[i] = point
+        output.finish(point)
+        points.push(point)
       }
-      return { points, segments: [], count }
+      return output.attach({ points, segments: [], count: points.length })
     },
   }
 }

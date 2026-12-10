@@ -1,4 +1,4 @@
-import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
+import { clamp01, curveAt, mix, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram, composeSelectedSamples } from '../command/compose.ts'
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, FormulaSlotLayout, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
@@ -10,6 +10,7 @@ import { composeTextPoints } from './compose-text.ts'
 import { independentGridEmission } from './grid-emission.ts'
 import { add, multiply, progress, sampleFigure, subtract, textPoints } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
+import { finiteAppearance, FLOAT_MAX, ParticleOutput, validPosition } from './particle-output.ts'
 import type { ForceQuery } from './fields.ts'
 import type { Phase } from '../command/emitter-block.ts'
 
@@ -179,12 +180,15 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   // These lowered compose programs only read their sample index and time from the emitter.
   const sampleProgram = !operations.length && !phased && !command.filter && !command.kill && !look.colorFormula &&
     command.birth === command.motion ? composeSampleProgram(command) : undefined
+  const sampledColor = command.birth.has('color')
+  const sampledAlpha = command.birth.has('color.a')
+  const sampledScale = command.birth.has('scale')
   const canUseCache = Boolean(sampleProgram && !usesRandom)
   const glowLook = Boolean(look.glow) ? look : { ...look, glow: true }
   const plainLook = look.glow ? { ...look, glow: false } : look
   const childLook = look.glow === false ? look : { ...look, glow: false }
   const anchorAt = (state: State) => add(command.origin, command.orbit
-    ? evaluateFormula(command.orbit, withLets(command, emitterClock(command, state.tick, state.variables)), 'vector') : zero)
+    ? evaluateFormula(command.orbit, withLets(command, emitterClock(command, state.tick, state.variables)), 'vector', 'finite') : zero)
 
   function step(state: State): State {
     const tick = state.tick + 1
@@ -194,7 +198,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     if (command.updates.size) {
       const updates = withLets(command, emitterClock(command, tick, variables))
       variables = { ...variables }
-      for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar')
+      for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar', 'finite')
     }
     const children = state.children.filter(child => tick - child.born < childLife)
     const childTails = childLinger ? state.children.filter(child => tick - child.born >= childLife &&
@@ -225,7 +229,8 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         particle.values = evaluateState(command.phased.tick.writes, vars, particle.values)
       }
       if (sampleProgram) {
-        if (!samples || !applyCachedSample(particle, samples)) applySample(particle, sampleProgram(particle.seed.i, tick * 50))
+        if (samples) applyCachedSample(particle, samples, sampledColor, sampledAlpha, sampledScale)
+        else applySample(particle, sampleProgram(particle.seed.i, tick * 50))
       }
       else if (hasMotionRules && !command.phased) {
         const vars = particleVars(command, next, particle, age, fieldQuery)
@@ -254,7 +259,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     for (let i = 0; emits && i < attempts && next.particles.length < limit; i++) {
       if ((command.action === 'burst' || curve) && next.cursor >= seeds.count) break
       const seed = seeds.get(next.cursor % seeds.count)
-      const particle = birth(command, next, seed, anchor, next.cursor++, fieldQuery, sampleProgram, samples)
+      const particle = birth(command, next, seed, anchor, next.cursor++, fieldQuery, sampleProgram, Boolean(samples))
+      if (samples) {
+        applyCachedSample(particle, samples, sampledColor, sampledAlpha, sampledScale)
+        particle.initial = particle.position
+      }
       if (sampleProgram) {
         // The generic birth predicate evaluates lets again even when it has no filter.
         if (usesRandom) sampleProgram(seed.i, tick * 50)
@@ -293,12 +302,15 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         if (remaining <= 0) break
         const random = mulberry(31 * parent.serial + tick + 1)
         const position = add(parent.anchor, parent.position)
-        const color: RGBA = [parent.color[0], parent.color[1], parent.color[2], 1]
+        const color: RGBA = [
+          finiteAppearance(parent.color[0], 1), finiteAppearance(parent.color[1], 1), finiteAppearance(parent.color[2], 1), 1,
+        ]
+        const scale = finiteAppearance(parent.scale, FLOAT_MAX) * subemit.scale
         for (let i = 0; i < subemit.count && remaining > 0; i++, remaining--) {
           const y = random() * 2 - 1, angle = random() * Math.PI * 2
           const ring = Math.sqrt(1 - y * y)
           const velocity = multiply([ring * Math.cos(angle), y, ring * Math.sin(angle)], subemit.speed)
-          next.children.push({ born: tick, position, color, velocity, scale: parent.scale * subemit.scale })
+          next.children.push({ born: tick, position, color, velocity, scale })
         }
       }
     }
@@ -384,7 +396,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     const age = Math.min(40, command.life > 0 ? command.life : 40)
     return [atBirth, ...[age / 4, age / 2, age * .75, age].map(tick => add(atBirth,
       add(multiply(particle.velocity, tick), multiply(particle.acceleration, tick * (tick + 1) / 2))))]
-  }).flat()
+  }).flat().filter(validPosition)
   let sampleState = first.tick === 0 ? at(0) : before()
   if (command.replacement && sampleState.particles.length !== seeds.count) {
     throw new CommandIssue('issue.option', 0, { label: 'replace' })
@@ -397,9 +409,13 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       while (sampleState.tick < lastSample) {
         sampleState = step(sampleState)
         if ((sampleState.tick - first.tick) % 4 !== 0 && sampleState.tick !== lastSample) continue
-        for (const p of sampleState.particles) bounds.push(add(p.anchor, p.position))
+        for (const p of sampleState.particles) {
+          const position = add(p.anchor, p.position)
+          if (validPosition(position)) bounds.push(position)
+        }
         for (const { particle, ended } of sampleState.detached) {
-          if (ended > sampleState.tick - 4) bounds.push(add(particle.anchor, particle.position))
+          const position = add(particle.anchor, particle.position)
+          if (ended > sampleState.tick - 4 && validPosition(position)) bounds.push(position)
         }
       }
     } catch (error) {
@@ -416,7 +432,8 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       const fraction = tick - baseTick
       const points: Point[] = []
       const keyed = strand ? new Map<number, Point>() : undefined
-      const frame: Frame = { points, segments: [], count: a.particles.length }
+      const frame: Frame = { points, segments: [], count: 0 }
+      const output = new ParticleOutput(command.name)
       let advancedIndex = 0
       let curveAge = NaN
       let red = 1, green = 1, blue = 1, alpha = 1, size = 1
@@ -438,22 +455,31 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
           alpha = curveAt(look.alpha_curve, age)
           size = curveAt(look.size_curve, age)
         }
-        const color: RGBA = b === p ? [...p.color] : mixColor(p.color, b.color, fraction)
+        const color = output.color(p.color, b === p ? undefined : b.color, fraction)
         color[0] = clamp01(color[0] * red)
         color[1] = clamp01(color[1] * green)
         color[2] = clamp01(color[2] * blue)
         color[3] = clamp01(color[3] * alpha)
         const position = add(p.anchor, p.position)
-        if (b !== p) {
-          for (let axis = 0; axis < 3; axis++) position[axis] = mix(position[axis], b.anchor[axis] + b.position[axis], fraction)
+        const valid = output.position(position)
+        let history = p.history
+        if (valid && b !== p) {
+          const next = add(b.anchor, b.position)
+          if (validPosition(next)) {
+            for (let axis = 0; axis < 3; axis++) position[axis] = mix(position[axis], next[axis], fraction)
+            history = b.history ?? history
+          }
         }
         const view: Point = {
           position, color,
-          look: p.glow ? glowLook : plainLook,
-          scale: mix(p.scale, b.scale, fraction) * size, velocity: p.velocity,
+          look: finiteAppearance(p.glow, 1) ? glowLook : plainLook,
+          scale: output.scale(output.scale(p.scale, b === p ? undefined : b.scale, fraction) * size), velocity: p.velocity,
           age, life: curve ? curve.duration - p.born : command.life,
         }
-        const history = b.history ?? p.history
+        output.finish(view)
+        if (!valid) continue
+        frame.count++
+        history = usableHistory(history)
         if (look.uv_grid) view.uvGridIndex = p.seed.i
         if (history && history.length > 1) (frame.trails ??= []).push({ point: view, history, partial: fraction || 1, opacity: 1 })
         if (keyed) keyed.set(p.serial, view)
@@ -480,8 +506,10 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         const alive = age < childLife
         const visualAge = alive ? age : childLife - 1
         const position = add(child.position, multiply(child.velocity, visualAge))
-        const point: Point = { position, color: child.color, velocity: child.velocity, scale: child.scale,
+        const point: Point = { position, color: output.color(child.color), velocity: child.velocity, scale: output.scale(child.scale),
           age: visualAge, life: childLife, look: childLook }
+        output.finish(point)
+        if (!output.position(position)) continue
         if (alive) {
           points.push(point)
           frame.count++
@@ -490,24 +518,35 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         if (historyLength > 0) {
           const history = [position]
           for (let i = 1; i <= historyLength; i++) {
-            history.push(add(child.position, multiply(child.velocity, Math.ceil(visualAge) - i)))
+            const pastPosition = add(child.position, multiply(child.velocity, Math.ceil(visualAge) - i))
+            if (!validPosition(pastPosition)) break
+            history.push(pastPosition)
           }
-          (frame.trails ??= []).push({ point, history, partial: visualAge % 1 || 1,
+          if (history.length > 1) (frame.trails ??= []).push({ point, history, partial: visualAge % 1 || 1,
             opacity: alive ? 1 : 1 - (age - childLife) / childLinger })
         }
       }
       for (const { particle, ended } of a.detached) {
         const age = ended - 1 - particle.born
-        const color = particle.color.map((value, index) => clamp01(value * curveAt(
+        const color = output.color(particle.color).map((value, index) => clamp01(value * curveAt(
           [look.red_curve, look.green_curve, look.blue_curve, look.alpha_curve][index], age))) as RGBA
         const point: Point = { position: add(particle.anchor, particle.position), color, age, life: command.life,
-          scale: particle.scale * curveAt(look.size_curve, age), look: { ...look, glow: Boolean(particle.glow) } }
+          scale: output.scale(output.scale(particle.scale) * curveAt(look.size_curve, age)),
+          look: { ...look, glow: Boolean(finiteAppearance(particle.glow, 1)) } }
+        output.finish(point)
+        const history = usableHistory(particle.history)
+        if (!output.position(point.position) || !history || history.length < 2) continue
         const trails = frame.trails ??= []
-        trails.push({ point, history: particle.history!, partial: 1, opacity: 1 - (tick - ended) / linger })
+        trails.push({ point, history, partial: 1, opacity: 1 - (tick - ended) / linger })
       }
-      return frame
+      return output.attach(frame)
     },
   }
+}
+
+function usableHistory(history?: Vec3[]) {
+  const invalid = history?.findIndex(position => !validPosition(position)) ?? -1
+  return invalid < 0 ? history : history?.slice(0, invalid)
 }
 
 function motionPositionWrites(rules?: ReadonlyMap<string, Formula>): PositionWrites {
@@ -619,7 +658,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
 }
 
 function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, serial: number,
-  fieldQuery: ForceQuery | undefined, sampleProgram: ReturnType<typeof composeSampleProgram>, samples?: Float64Array): Particle {
+  fieldQuery: ForceQuery | undefined, sampleProgram: ReturnType<typeof composeSampleProgram>, cached = false): Particle {
   const p: Particle = {
     seed, born: state.tick, serial, initial: seed.pos, anchor, position: seed.pos, velocity: zero,
     acceleration: zero, color: command.look.color ?? seed.asset?.color ?? WHITE, scale: command.look.scale ?? 1,
@@ -635,13 +674,15 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
     p.values = evaluateState(initialState, particleVars(command, state, p, 0, fieldQuery))
   }
   if (sampleProgram) {
-    if (!samples || !applyCachedSample(p, samples)) applySample(p, sampleProgram(seed.i, state.tick * 50))
+    if (!cached) applySample(p, sampleProgram(seed.i, state.tick * 50))
   }
   else if (command.look.colorFormula || command.birth.size || command.lets.size) {
     const vars = particleVars(command, state, p, 0, fieldQuery)
     if (command.look.colorFormula) {
       const rgb = evaluateFormula(command.look.colorFormula, vars, 'vector')
-      if (rgb.some(n => n < 0 || n > 1)) throw new CommandIssue('issue.formulaColor', command.look.colorFormula.offset ?? 0)
+      if (rgb.some(n => Number.isFinite(n) && (n < 0 || n > 1))) {
+        throw new CommandIssue('issue.formulaColor', command.look.colorFormula.offset ?? 0)
+      }
       p.color = [...rgb, p.color[3]]
     }
     applyWrites(p, command.birth, vars)
@@ -695,7 +736,8 @@ function curveEvaluator(formula: Formula) {
   const layout = new FormulaSlotLayout(new Set(['u', 't', 'sample.u', 'time.ms', 'time.s', 'time.deltaTicks']))
   const evaluate = layout.bind(formula)
   const frame = layout.frame()
-  const run = (u: number, t: number) => evaluateFormula(evaluate, layout.attach({ u, t, sample: { u }, time: formulaTime(t) }, frame), 'vector')
+  const run = (u: number, t: number) =>
+    evaluateFormula(evaluate, layout.attach({ u, t, sample: { u }, time: formulaTime(t) }, frame), 'vector', 'finite')
   curvePrograms.set(formula, run)
   return run
 }
@@ -706,6 +748,7 @@ function assignFormulaVariables(scope: Variables, source: Variables | undefined)
 }
 
 const samplePosition: Formula = vars => vars.pos
+const storedColor = (value: number) => Number.isFinite(value) ? clamp01(value) : value
 
 function applySample(particle: Particle, values: Variables) {
   particle.position = evaluateFormula(samplePosition, values, 'vector')
@@ -713,28 +756,26 @@ function applySample(particle: Particle, values: Variables) {
   const rgb = values.color as Vec3 | undefined
   const alpha = values.alpha as number | undefined
   if (rgb) {
-    particle.color = [clamp01(rgb[0]), clamp01(rgb[1]), clamp01(rgb[2]), alpha === undefined ? particle.color[3] : clamp01(alpha)]
+    particle.color = [storedColor(rgb[0]), storedColor(rgb[1]), storedColor(rgb[2]), alpha === undefined ? particle.color[3] : storedColor(alpha)]
   } else if (alpha !== undefined) {
     const [r, g, b] = particle.color
-    particle.color = [r, g, b, clamp01(alpha)]
+    particle.color = [r, g, b, storedColor(alpha)]
   }
 }
 
-function applyCachedSample(particle: Particle, samples: Float64Array) {
+function applyCachedSample(particle: Particle, samples: Float64Array, color: boolean, opacity: boolean, size: boolean) {
   const offset = (particle.seed.cacheIndex ?? particle.seed.i) * COMPOSE_SAMPLE_STRIDE
   const x = samples[offset], y = samples[offset + 1], z = samples[offset + 2]
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false
   const r = samples[offset + 3], g = samples[offset + 4], b = samples[offset + 5]
   const alpha = samples[offset + 6], scale = samples[offset + 7]
   particle.position = [x, y, z]
-  if (!Number.isNaN(scale)) particle.scale = scale
-  if (!Number.isNaN(r)) {
-    particle.color = [clamp01(r), clamp01(g), clamp01(b), Number.isNaN(alpha) ? particle.color[3] : clamp01(alpha)]
-  } else if (!Number.isNaN(alpha)) {
+  if (size) particle.scale = scale
+  if (color) {
+    particle.color = [storedColor(r), storedColor(g), storedColor(b), opacity ? storedColor(alpha) : particle.color[3]]
+  } else if (opacity) {
     const [red, green, blue] = particle.color
-    particle.color = [red, green, blue, clamp01(alpha)]
+    particle.color = [red, green, blue, storedColor(alpha)]
   }
-  return true
 }
 
 function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery,
@@ -746,14 +787,19 @@ function particleVars(command: EmitterCommand, state: State, p: Particle, age: n
   const ordinal = p.serial
   const t = exactTick * 50
   const progress = command.life > 0 ? age / command.life : 0
+  // Keep the raw channels for diagnostics while exposing the values committed by the game to the next formula pass.
+  const color = p.color.every(Number.isFinite) ? p.color : p.color.map(value => finiteAppearance(value, 1))
+  const scale = finiteAppearance(p.scale, FLOAT_MAX)
+  const glow = finiteAppearance(p.glow, 1)
+  const light = finiteAppearance(p.light, 15)
   const scope: Variables = {
     i: command.phased ? ordinal : i, n, u, t, dt: 1, age, life: command.life, progress,
-    pos: p.position, velocity: p.velocity, acceleration: p.acceleration, color: p.color, scale: p.scale,
-    glow: p.glow, light: p.light, sx: pos[0], sy: pos[1], sz: pos[2],
+    pos: p.position, velocity: p.velocity, acceleration: p.acceleration, color, scale,
+    glow, light, sx: pos[0], sy: pos[1], sz: pos[2],
   }
   if (!roots || roots.has('time')) scope.time = formulaTime(t)
   if (!roots || roots.has('particle')) scope.particle = {
-    ageTicks: age, lifeTicks: command.life, progress, scale: p.scale, glow: p.glow, light: p.light,
+    ageTicks: age, lifeTicks: command.life, progress, scale, glow, light,
   }
   if (!roots || roots.has('initial')) scope.initial = { pos: p.initial }
   if (!roots || roots.has('seed')) scope.seed = { pos }
@@ -786,12 +832,12 @@ function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Vari
       particle[key] = evaluateFormula(fn, vars, 'scalar')
     } else if (key === 'color') {
       const color: RGBA = [...particle.color]
-      if (component) color[axes.get(component)!] = clamp01(evaluateFormula(fn, vars, 'scalar'))
+      if (component) color[axes.get(component)!] = storedColor(evaluateFormula(fn, vars, 'scalar'))
       else if (extendedColor) {
         const rgba = evaluateFormula(fn, vars, 'rgba')
-        color.splice(0, 3, ...rgba.slice(0, 3).map(clamp01))
-        if (rgba.length === 4 && !rules.has('color.a')) color[3] = clamp01(rgba[3])
-      } else color.splice(0, 3, ...evaluateFormula(fn, vars, 'vector').map(clamp01))
+        color.splice(0, 3, ...rgba.slice(0, 3).map(storedColor))
+        if (rgba.length === 4 && !rules.has('color.a')) color[3] = storedColor(rgba[3])
+      } else color.splice(0, 3, ...evaluateFormula(fn, vars, 'vector').map(storedColor))
       particle.color = color
     } else if (key === 'pos' || key === 'velocity' || key === 'acceleration') {
       const target = key === 'pos' ? 'position' : key === 'velocity' ? 'velocity' : 'acceleration'

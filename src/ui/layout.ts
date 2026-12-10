@@ -137,6 +137,10 @@ export function mountLayout(root: HTMLElement) {
           <div class="viewport-info">
             <div class="view-mode"><span class="camera-dot"></span><span id="viewport-mode" data-i18n="viewport.perspective"></span></div>
             <div id="particle-count" class="particle-count"></div>
+            <details id="particle-output-status" class="particle-output-status" hidden>
+              <summary id="particle-output-count" aria-live="polite"></summary>
+              <ul id="particle-output-fields"></ul>
+            </details>
             <div id="texture-state" class="texture-state" role="status"></div>
           </div>
           <div class="viewport-empty" id="viewport-empty"><i data-icon="orbit"></i><span id="viewport-message"></span></div>

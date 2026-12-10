@@ -5,6 +5,7 @@ import { parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import { filmstripCanvas, sceneCanvas } from '../src/preview/export-canvas.ts'
 import { TICKS_PER_SECOND, type Preview } from '../src/preview/model.ts'
+import { ParticleOutputReport, type ParticleDiagnostics } from '../src/preview/particle-output.ts'
 import { Viewport } from '../src/preview/viewport.ts'
 import { formatDiagnostic } from './command-diagnostic.ts'
 
@@ -14,6 +15,7 @@ declare global {
       prepare(source: string, grid: boolean): Promise<{ seconds: number }>
       image(seconds: number): string
       filmstrip(times: number[], columns: number): string
+      nonFinite(): ParticleDiagnostics | undefined
     }
   }
 }
@@ -28,10 +30,14 @@ let viewport: Viewport
 let model: Preview
 let sourceCanvas: HTMLCanvasElement
 let sourceText: string
+let report = new ParticleOutputReport()
+const renderedTimes = new Set<number>()
 
 const explain = (error: CommandIssue) => new Error(formatDiagnostic(error, sourceText))
 
 async function prepare(source: string, grid: boolean) {
+  report = new ParticleOutputReport()
+  renderedTimes.clear()
   sourceText = source
   const parsed = parseCommand(source)
   if (parsed.issue) throw explain(parsed.issue)
@@ -61,7 +67,14 @@ async function prepare(source: string, grid: boolean) {
 
 function frameAt(seconds: number) {
   const tick = seconds * TICKS_PER_SECOND
-  try { viewport.setFrame(model.frame(tick)) }
+  try {
+    const frame = model.frame(tick)
+    if (frame.nonFinite && !renderedTimes.has(tick)) {
+      renderedTimes.add(tick)
+      report.merge(frame.nonFinite)
+    }
+    viewport.setFrame(frame)
+  }
   catch (error) { throw error instanceof CommandIssue ? explain(error) : error }
   viewport.render(0)
   output.draw(sourceCanvas)
@@ -81,4 +94,5 @@ window.particleRender = {
   prepare,
   image: seconds => frameAt(seconds).toDataURL('image/png'),
   filmstrip,
+  nonFinite: () => report.result,
 }

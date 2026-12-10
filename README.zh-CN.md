@@ -31,7 +31,7 @@ MP4 由 [Mediabunny](https://github.com/Vanilagy/mediabunny) 生成，其源代�
 
 需要 Node.js 22.18 或更高版本、npm，以及支持 WebGL 2 或 Canvas 2D 的浏览器。
 
-WebGL 2 无法初始化时，编辑器、共享预览和导出会自动使用 Canvas 2D。此模式支持相机控制、播放和粒子贴图动画。Canvas 2D 按深度排序绘制，用平面精灵表示立方体和八面体。立方体面 UV 网格、泛光、折射和逐像素深度淡出需要 WebGL 2。密集场景可能渲染得更慢。
+WebGL 2 无法初始化时，编辑器、共享预览和导出会自动使用 Canvas 2D。此模式支持相机控制、播放、粒子贴图动画与泛光。Canvas 2D 按投影后的相机深度排序，用平面精灵表示立方体和八面体。逐像素深度测试和深度淡出使用 WebGL 2。密集场景在 Canvas 2D 下可能渲染得更慢。
 
 ```sh
 git clone https://github.com/NekoWs/ParticleViewer.git
@@ -52,6 +52,16 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 每条命令可以用 `pdraw` 或 `/pdraw` 开头。行尾的 `\` 会把下一行接到当前命令，也可以直接换行书写同一条命令。「复制命令」会把每条命令整理成带前导斜杠的一行，只保留粘贴到游戏聊天框所需的分隔符。
 
 预览也识别数据包中的 `execute as @p run pdraw camera …`，镜头与粒子可使用同一命令原点的相对坐标。
+
+### 粒子颜色和透明度
+
+两种预览渲染器默认按相机深度从后往前绘制半透明粒子。`glow normal` 和 `glow none` 使用标准 Over 混合，`glow additive` 在对应深度做加法混合。不透明表面和半透明图层也会遮挡或衰减后方写入泛光缓冲的光。WebGL 仅剔除有效 Alpha 小于或等于 0.001 的半透明片元。在支持的设备上，可在预览地址加 `?transparency=oit` 启用加权 OIT。
+
+公式里的 `rgb()` 和 `look color` 的十六进制颜色都采用显示 RGB。没有贴图、世界雾和泛光时，全亮灰色 `rgb(0.1, 0.1, 0.1)` 的出屏值约为 26/255。
+
+数学函数保留原有结果。位置含非有限值的粒子仅在该帧隐藏，外观字段在提交渲染前钳制到合法区间，NaN 归零。预览状态显示当前帧的 NaN、无穷值数量及对应的图层和字段。
+
+帧缓冲回归使用同一份[渲染用例](test/fixtures/render-parity.mcfunction)检查 WebGL 和强制 Canvas 2D。这份命令也可在 ParticleDrawing 的 Minecraft 客户端运行。用 `node --test test/particle-render-parity.test.ts` 运行浏览器检查。
 
 ### 编辑器与播放操作
 
@@ -151,6 +161,8 @@ npm run --silent render -- --help
 
 用 `--stdin` 从管道读取命令，`--start` 指定起始时间。`--width` 和 `--height` 设置视频尺寸，`--fps` 设置帧率，`--bitrate` 以 Mbps 指定 MP4 的目标码率。可重复使用 `--asset` 载入本地 ZIP、JAR、PNG 或 OBJ。工具通过一行 JSON 返回输出路径和采样时间信息。
 
+采样时发现公式输出异常，JSON 会附带 `nonFinite`，按图层和字段统计 NaN、正负无穷值与浮点溢出。导出每个不同的采样时刻计一次。
+
 胶片条有三种取帧参数，每次选用一种。`--samples` 将范围均分成指定段数，每段取第一帧。`--interval` 从 `--start` 开始按固定间隔取帧，终点恰好落在间隔上时也会取一帧。`--times` 使用时间轴上的绝对秒数，按输入顺序排放，可填写范围的两个端点。范围长度由 `--seconds` 指定，最长到场景结束。用 `--columns` 设置每行列数。
 
 ## 命令行校验
@@ -161,6 +173,8 @@ npm run --silent render -- --validate-only --command "/pdraw draw circle radius 
 ```
 
 静态校验复用预览的命令解析器，无需启动浏览器。结果为一行 JSON。`drawCount` 统计独立 draw 命令和 compose 内的 draw 语句。`expandedPoints` 计入 `also` 图元和 compose 的重复展开；有 `where` 时只统计通过筛选的点。独立 draw 依赖浏览器字体，或依赖需要资源或场景状态的点集时，点数为 `null`。`maxLifeSeconds` 是包含默认值的最长声明寿命。没有 draw 或寿命无限时为 `null`，后者同时设置 `unboundedLife`。
+
+静态校验会取本地可求值公式的首个活跃帧，发现异常时返回 `nonFinite`。其他时刻可用截图或胶片条检查。
 
 校验失败时退出码为 1。命令错误包含从 1 开始的 `line` 和 `column`，以及带指针的 `excerpt`。渲染模式把命令错误输出到 stderr。资源和逐帧行为可通过渲染验证。
 

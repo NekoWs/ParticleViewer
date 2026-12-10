@@ -31,7 +31,7 @@ MP4 files are produced with [Mediabunny](https://github.com/Vanilagy/mediabunny)
 
 You need Node.js 22.18 or later, npm, and a browser with WebGL 2 or Canvas 2D support.
 
-If WebGL 2 cannot initialize, the editor, shared previews, and exports automatically use Canvas 2D. Camera controls, playback, and animated particle textures work in this mode. Canvas 2D depth-sorts draws and represents cube and octahedron models with flat sprites. Cube-face UV grids, bloom, refraction, and per-pixel depth fading require WebGL 2. Dense scenes may render more slowly.
+If WebGL 2 cannot initialize, the editor, shared previews, and exports automatically use Canvas 2D. Camera controls, playback, animated particle textures, and bloom work in this mode. Canvas 2D sorts projected draws by camera depth and represents cube and octahedron models with flat sprites. WebGL 2 provides per-pixel depth testing and depth fade. Dense scenes may render more slowly in Canvas 2D.
 
 ```sh
 git clone https://github.com/NekoWs/ParticleViewer.git
@@ -52,6 +52,16 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 Start each command with `pdraw` or `/pdraw`. A trailing `\` explicitly continues the command on the next line. You can also wrap a command across lines without the marker. **Copy command** puts each command on one line with a leading slash and keeps the separators required by Minecraft chat.
 
 The preview also reads `execute as @p run pdraw camera …` in data pack functions. The camera and particles can share the same origin through relative coordinates.
+
+### Particle color and transparency
+
+Both preview renderers sort translucent particles from back to front. `glow normal` and `glow none` use source-over blending, and `glow additive` adds light at its sorted depth. Opaque coverage and translucent layers also affect the light that reaches the bloom buffer. The WebGL renderer discards translucent fragments at an effective alpha of 0.001 or below. Add `?transparency=oit` to the viewer URL to enable the optional weighted WebGL path on supported hardware.
+
+`rgb()` in a formula and a hexadecimal color in `look color` both use display RGB values. An untextured, full-bright gray of `rgb(0.1, 0.1, 0.1)` displays near 26/255 before world fog or bloom.
+
+Formula functions retain their usual mathematical results. A non-finite position hides that particle for the current frame, and non-finite appearance components are bounded before rendering. NaN becomes zero. The preview status shows the current frame's NaN and infinity counts and the affected layers and fields.
+
+The framebuffer regression runs the same [rendering fixture](test/fixtures/render-parity.mcfunction) in WebGL and forced Canvas 2D. The fixture also runs in ParticleDrawing's Minecraft client. Run the browser checks with `node --test test/particle-render-parity.test.ts`.
 
 ### Editor and playback controls
 
@@ -151,6 +161,8 @@ npm run --silent render -- --help
 
 Use `--stdin` for piped input and `--start` to select the first timestamp. Set video dimensions with `--width` and `--height`, the frame rate with `--fps`, and the MP4 target bitrate in Mbps with `--bitrate`. Repeat `--asset` to load local ZIP, JAR, PNG, or OBJ files. The CLI writes one JSON result with the output paths and timing metadata.
 
+When a sampled formula produces a non-finite output, the JSON result includes `nonFinite` with counts for NaN, positive and negative infinity, and float overflow, grouped by layer and field. Rendering counts each distinct sampled timestamp once.
+
 Choose one filmstrip sampling option. `--samples` takes a frame at the start of each of the requested number of equally sized segments. `--interval` starts at `--start` and takes a frame at each step within the range, including the end if it falls on a step. `--times` takes absolute timeline timestamps in the order given and accepts both ends of the range. The range lasts `--seconds` and is capped at the scene end. Use `--columns` to wrap the frames into rows.
 
 ## Validate from the command line
@@ -161,6 +173,8 @@ npm run --silent render -- --validate-only --command "/pdraw draw circle radius 
 ```
 
 Static validation uses the preview parser without opening a browser. It returns one JSON object. On success, `drawCount` counts standalone draw commands and draw statements in compose. `expandedPoints` includes `also` figures and compose repeats, counting only the points kept by `where`. It is `null` if a standalone draw needs a browser font or a point set that depends on a resource or scene state. `maxLifeSeconds` reports the longest declared draw lifetime, including defaults. It is `null` for an empty draw set or an unlimited lifetime, which also sets `unboundedLife`.
+
+Static validation reports `nonFinite` for formula draws it can sample locally at their first active frame. Later frames can be checked by rendering an image or filmstrip.
 
 On failure, the CLI exits with status 1. A command diagnostic gives the 1-based `line` and `column` plus an `excerpt` with a caret. Rendering prints command diagnostics to stderr. Use rendering to verify assets and frame-time behavior.
 

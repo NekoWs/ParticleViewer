@@ -49,7 +49,7 @@ export function readExpression(input: CommandInput, variables: Iterable<string> 
   }
   return variables => {
     const { position, color, scope } = evaluateScope(variables)
-    return { position, color, scale: Math.max(0, Number(scope.scale)) }
+    return { position, color, scale: Number(scope.scale) }
   }
 
   function evaluateScope(variables: Variables) {
@@ -173,9 +173,11 @@ function unpackValues(tokens: FormulaToken[]) {
 function write(name: string, value: Value, operator: string, from: number, scope: Variables) {
   const [group, component] = name.split('.')
   const vector = component ? scope[group] as number[] : undefined
-  let next = typeof value === 'boolean' || typeof value === 'number' ? Number(value) : NaN
+  if (typeof value !== 'boolean' && typeof value !== 'number') {
+    throw new CommandIssue('issue.formulaResult', from, { label: 'arg.scalar' })
+  }
+  let next = Number(value)
   if (operator !== '=') next = binary[operator](Number(vector ? vector[components[component]] : scope[name]), next)
-  if (!Number.isFinite(next)) throw new CommandIssue('issue.formulaResult', from, { label: 'arg.scalar' })
   if (vector) vector[components[component]] = next
   else scope[name] = next
 }

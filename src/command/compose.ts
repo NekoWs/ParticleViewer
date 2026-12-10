@@ -38,7 +38,7 @@ export function composeSelectedSamples(command: EmitterCommand, position?: (inde
   return sampleSelections.get(command.lets)?.(position)
 }
 const sampleCaches = new WeakMap<Map<string, Formula>, (tick: number) => Float64Array | undefined>()
-// Each worker sample contains position, RGB, alpha and scale. NaN marks an absent appearance channel.
+// Each worker sample contains position, RGB, alpha and scale. The draw's writes identify the present channels.
 export const COMPOSE_SAMPLE_STRIDE = 8
 
 export function composeSampleProgram(command: EmitterCommand) {
@@ -710,7 +710,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
 function evaluateWhere(where: Formula, values: Variables): boolean {
   const result = evaluateFormula(where, values, 'value')
   if (typeof result === 'boolean') return result
-  if (typeof result === 'number') return result !== 0
+  if (typeof result === 'number' && Number.isFinite(result)) return result !== 0
   throw new CommandIssue('issue.formulaResult', where.offset ?? 0, { label: 'arg.boolean' })
 }
 

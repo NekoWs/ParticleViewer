@@ -12,7 +12,7 @@ export function tintColor(color: RGBA, light: number, alpha = 1) {
   return `rgba(${channel(color[0] * light)},${channel(color[1] * light)},${channel(color[2] * light)},${clamp01(alpha)})`
 }
 
-function scratchCanvas(width: number, height: number) {
+export function scratchCanvas(width: number, height: number) {
   if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(width, height)
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -37,11 +37,10 @@ export class CanvasSprites {
       context.putImageData(new ImageData(new Uint8ClampedArray(pixels!), image.width, image.height), 0, 0)
       this.sources.set(image, source)
     }
-    // Small color steps keep tint reuse effective for animated gradients.
-    const r = Math.round(clamp01(color[0] * light) * 63)
-    const g = Math.round(clamp01(color[1] * light) * 63)
-    const b = Math.round(clamp01(color[2] * light) * 63)
-    if (r === 63 && g === 63 && b === 63) return { source, x, y, width, height, smooth }
+    const r = channel(color[0] * light)
+    const g = channel(color[1] * light)
+    const b = channel(color[2] * light)
+    if (r === 255 && g === 255 && b === 255) return { source, x, y, width, height, smooth }
     const key = `${image.texture.id}/${uv}/${r},${g},${b}`
     const cached = this.tints.get(key)
     if (cached) return cached
@@ -54,9 +53,9 @@ export class CanvasSprites {
     context.drawImage(source, x, y, width, height, 0, 0, tw, th)
     const pixels = context.getImageData(0, 0, tw, th)
     for (let i = 0; i < pixels.data.length; i += 4) {
-      pixels.data[i] *= r / 63
-      pixels.data[i + 1] *= g / 63
-      pixels.data[i + 2] *= b / 63
+      pixels.data[i] *= r / 255
+      pixels.data[i + 1] *= g / 255
+      pixels.data[i + 2] *= b / 255
     }
     context.putImageData(pixels, 0, 0)
     if (this.tints.size >= 512 || this.tintPixels + tw * th > 2_097_152) {

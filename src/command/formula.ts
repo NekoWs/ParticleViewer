@@ -986,21 +986,28 @@ function interpretFormula(node: FormulaNode, vars: Variables): Value {
   }
 }
 
-export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector'): [number, number, number]
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector', range?: 'finite'): [number, number, number]
 export function evaluateFormula(formula: Formula, vars: Variables, type: 'rgba'): [number, number, number] | [number, number, number, number]
 export function evaluateFormula(formula: Formula, vars: Variables, type: 'value'): Value
 export function evaluateFormula(formula: Formula, vars: Variables, type: 'boolean'): boolean
-export function evaluateFormula(formula: Formula, vars: Variables, type: 'scalar'): number
-export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector' | 'rgba' | 'value' | 'boolean' | 'scalar'): Value {
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'scalar', range?: 'finite'): number
+export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector' | 'rgba' | 'value' | 'boolean' | 'scalar',
+  range?: 'finite'): Value {
   let result: Value | undefined
   try { result = formula(vars) } catch { /* Report runtime failures at the formula argument. */ }
-  const components = Array.isArray(result) && result.every(Number.isFinite) ? result.length : 0
+  // Particle outputs handle non-finite numbers after evaluation. Structural inputs can require a finite result.
+  const numeric = range === 'finite' ? Number.isFinite : isFormulaNumber
+  const components = Array.isArray(result) && result.every(numeric) ? result.length : 0
   const valid = type === 'vector' ? components === 3
     : type === 'rgba' ? components === 3 || components === 4
       : type === 'boolean' ? typeof result === 'boolean'
-        : type === 'value' ? Number.isFinite(result) || typeof result === 'boolean' || components >= 2 && components <= 4
-          : Number.isFinite(result)
+        : type === 'value' ? typeof result === 'number' || typeof result === 'boolean' || components >= 2 && components <= 4
+          : numeric(result)
   const label = type === 'rgba' ? 'vector' : type === 'value' ? 'formula' : type
   if (!valid) throw new CommandIssue('issue.formulaResult', formula.offset ?? 0, { label: 'arg.' + label })
   return result!
+}
+
+function isFormulaNumber(value: unknown): value is number {
+  return typeof value === 'number'
 }

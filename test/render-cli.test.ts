@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -54,4 +55,25 @@ test('CLI diagnostics locate the same token in validation and rendering', () => 
   assert.equal(render.status, 1)
   assert.equal(render.stdout, '')
   assert.equal(render.stderr.trim(), `Line 3:${error.column} ${error.message}\n${error.excerpt}`)
+})
+
+test('static validation reports non-finite formula components without rejecting the draw', () => {
+  const source = readFileSync(new URL('./fixtures/nonfinite-output.mcfunction', import.meta.url), 'utf8')
+  const result = runCli(source, '--validate-only')
+  assert.equal(result.status, 0, result.stderr)
+  const json = JSON.parse(result.stdout)
+  assert.equal(json.ok, true)
+  assert.equal(json.expandedPoints, 3)
+  assert.equal(json.nonFinite.nan, 5)
+  assert.equal(json.nonFinite.positiveInfinity, 4)
+  assert.equal(json.nonFinite.negativeInfinity, 2)
+  assert.ok(json.nonFinite.fields.some((value: { layer: string; field: string }) =>
+    value.layer === 'finite_output' && value.field === 'pos.x'))
+})
+
+test('static validation keeps browser-only text geometry deferred while probing outputs', () => {
+  const source = 'pdraw draw dot then morph target text "Hi"'
+  const result = runCli(source, '--validate-only')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(JSON.parse(result.stdout).nonFinite, undefined)
 })

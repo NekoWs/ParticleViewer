@@ -27,11 +27,13 @@ export class Viewport {
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   private axisRotation?: THREE.Quaternion
   private gridEnabled = true
+  private readonly oit = new URLSearchParams(location.search).get('transparency') === 'oit'
 
   constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets) {
     this.surface = renderSurface(createCanvas, assets, {
       batchSize: this.touch.matches ? 2048 : MAX_PARTICLES,
       depthWriteCutouts: this.touch.matches,
+      oit: this.oit,
     })
     const { canvas, mode } = this.surface
     this.host.dataset.renderer = mode
@@ -173,6 +175,7 @@ export class Viewport {
           if (!capture) {
             capture = renderSurface(createCanvas, this.assets, {
               cpu: this.mode === 'cpu',
+              oit: this.oit,
               batchSize: this.touch.matches ? 2048 : MAX_PARTICLES,
             })
             capture.scene.resize(size.width, size.height)

@@ -237,6 +237,7 @@ async function main() {
     console.log(JSON.stringify({
       width, height, start, duration,
       artifacts: artifacts.map(({ file: _, ...metadata }) => metadata),
+      nonFinite: await page.evaluate(() => window.particleRender.nonFinite()),
     }))
   } finally {
     await browser?.close().catch(() => {})

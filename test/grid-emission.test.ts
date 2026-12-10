@@ -60,7 +60,10 @@ test('independent grid bursts reproduce generic interpolation, while history-dep
   const feedback = emission(parse(source.replace('pos.y = p + sample.u', 'pos.y = pos.y + 1')))
   assert.equal(feedback.frame(4.5).points[0].position[1], 9.5)
   const invalid = emission(parse(source.replace('pos.y = p + sample.u', 'pos.y = age == 3 ? sqrt(-1) : p + sample.u')))
-  assert.throws(() => invalid.frame(6), { key: 'issue.formulaResult' })
+  assert.equal(invalid.frame(3).count, 0)
+  assert.equal(invalid.frame(3).nonFinite?.fields[0].field, 'pos.y')
+  assert.equal(invalid.frame(3).nonFinite?.nan, fast.frame(3).count)
+  assert.deepEqual(invalid.frame(6), fast.frame(6))
 
   const ordinal = parse(source.replace('to 1 0 1 step 1', 'to 60 0 1 step 1').replace('pos.y = p + sample.u', 'pos.y = sample.ordinal'))
   const fastOrdinal = emission(ordinal)
@@ -109,5 +112,10 @@ test('single-component velocity integration matches generic motion across seeks 
 
   const invalid = parseCommand(source.replace('velocity.y = kick', 'velocity.y = (age == 3 ? sqrt(-1) : kick)')).command
   assert.equal(invalid?.kind, 'emitter')
-  assert.throws(() => emission(invalid).frame(20), { key: 'issue.formulaResult' })
+  const invalidFast = emission(invalid)
+  const invalidGeneric = emission(invalid, undefined, () => [0, 0, 0])
+  assert.deepEqual(invalidFast.frame(3), invalidGeneric.frame(3))
+  assert.equal(invalidFast.frame(3).count, 0)
+  assert.ok(invalidFast.frame(3).nonFinite?.nan)
+  assert.equal(invalidFast.frame(20).count, 0)
 })

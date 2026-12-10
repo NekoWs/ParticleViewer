@@ -14,6 +14,7 @@ import { QueryStorage } from './query-storage.ts'
 import { forceFields } from './fields.ts'
 import { coverage } from './coverage.ts'
 import { LocalRuntime } from './runtime.ts'
+import { ParticleOutput, ParticleOutputReport } from './particle-output.ts'
 
 const origin: Vec3 = [0, 0, 0]
 const SCENE_REWIND_PARTICLE_BUDGET = 40 * MAX_PARTICLES
@@ -63,7 +64,8 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     offset = start
     try {
       if (command.kind === 'draw') {
-        const preview = drawing(command, resolver, programs)
+        const layer = command.name ?? (anonymous.length ? `draw.${anonymous.length + 1}` : 'draw')
+        const preview = drawing(command, resolver, programs, layer)
         if (command.dryrun) warnings.add('warning.dryrun')
         else if (command.name) named.set(command.name, { command: { ...command, actions: preview.actions }, preview, offset })
         else anonymous.push(preview)
@@ -90,7 +92,8 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     }
   }
   for (const source of runtimeSources) previews.push(emission(source.command, source.resolve ?? resolver, fieldQuery, [], rewindBudget))
-  const previewPoints = !previews.length && inspection ? inspection : []
+  const inspectionOutput = new ParticleOutput('pointset')
+  const previewPoints = !previews.length && inspection ? inspection.filter(point => inspectionOutput.position(point)) : []
   const fallback: Frame = {
     points: previewPoints.map(position => ({ position, color: [.55, .87, 1, 1], scale: 1, look: { size: [.07, .07], glow: true } })),
     segments: [], count: previewPoints.length,
@@ -105,9 +108,10 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     textures: [...new Set(previews.flatMap(model => model.textures ?? []))],
     notes: notes.slice(-5), queryStorage: storage.records, camera, reloadTextures,
     frame(tick) {
-      if (!previews.length) return fallback
+      if (!previews.length) return inspectionOutput.attach(fallback)
       if (previews.length === 1) return previews[0].frame(tick)
       const frame: Frame = { points: [], segments: [], count: 0 }
+      let report: ParticleOutputReport | undefined
       for (const preview of previews) {
         const result = preview.frame(tick)
         for (const point of result.points) frame.points.push(point)
@@ -117,7 +121,9 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
           for (const trail of result.trails) trails.push(trail)
         }
         frame.count += result.count
+        if (result.nonFinite) (report ??= new ParticleOutputReport()).merge(result.nonFinite)
       }
+      if (report?.result) frame.nonFinite = report.result
       return frame
     },
   }

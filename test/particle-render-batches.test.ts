@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DepthTexture, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, PerspectiveCamera, Scene, ShaderMaterial, Vector3, ZeroFactor } from 'three'
+import { DepthTexture, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, PerspectiveCamera, Scene, ShaderMaterial, Vector3, ZeroFactor } from 'three'
 import { ParticleAssets } from '../src/assets/particle-assets.ts'
 import { TextureAlpha } from '../src/assets/texture-alpha.ts'
 import { softDotHdTexture, textureCandidates } from '../src/assets/texture-reference.ts'
@@ -18,8 +18,10 @@ const point: Point = { position: [0, 0, -2], color: [1, 1, 1, 1], look: { additi
 
 test('additive particle materials preserve framebuffer coverage', () => {
   const { image } = assets.sample(undefined, 'soft_dot', 0, 1)
-  const { material } = particleMaterials(image, '', true, false, false, transparency)
+  const { material, emitter } = particleMaterials(image, '', true, false, false, transparency)
   assert.equal(material.blendSrcAlpha, ZeroFactor)
+  assert.equal(emitter.blendDst, OneFactor)
+  assert.equal(particleMaterials(image, '', false, false, false, transparency).emitter.blendDst, OneMinusSrcAlphaFactor)
 })
 
 test('HD soft dot uses linear filtering and retains the size of the original', () => {
@@ -58,7 +60,7 @@ test('depth fade separates scene materials from depth writers and through-block 
   assert.equal(visible()[0].geometry.getAttribute('effects').getW(0), 2)
   assert.equal(visible()[0].material.uniforms.sceneDepth, sceneDepth.sceneDepth)
   sprites.draw('emission')
-  assert.deepEqual(visible().map(({ material }) => Boolean(material.uniforms.sceneDepth)), [true, false])
+  assert.deepEqual(visible().map(({ material }) => Boolean(material.uniforms.sceneDepth)), [true, true, false])
 
   sprites.write([through], camera)
   assert.equal(sprites.hasSceneMaterials, false)

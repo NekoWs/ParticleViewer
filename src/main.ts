@@ -53,6 +53,8 @@ const bar = get('timeline')
 const docking = locationOptions.only ? undefined : dockWorkspace(get('workspace'))
 bar.hidden = !locationOptions.timeline
 const diagnostic = get('diagnostic-content')
+const outputStatus = get<HTMLDetailsElement>('particle-output-status')
+const outputFields = get('particle-output-fields')
 const playButton = get<HTMLButtonElement>('play')
 const replayButton = get<HTMLButtonElement>('replay')
 const stopButton = get<HTMLButtonElement>('stop')
@@ -95,6 +97,7 @@ let playShown: boolean | undefined
 let toastKey = ''
 let toastTimeout = 0
 let copiedTimeout = 0
+let previousOutputFields = ''
 const formulaView = formulaInspector(get('formula-dialog'))
 const colors = colorPicker(get('color-dialog'))
 const editor = makeEditor(get('editor'), initialCommand, (source, typing) => {
@@ -239,6 +242,7 @@ function updateFrame() {
   const now = timecode(player.frame)
   write('timecode', now)
   write('particle-count', t('viewport.particleCount', { count: number(frame.count) }))
+  refreshParticleOutput()
   const empty = get('viewport-empty')
   const unavailable = issue?.kind === 'unsupported' ? issue : undefined
   const hasParticles = frame.count > 0 || frame.segments.length > 0 || Boolean(frame.trails?.length)
@@ -257,6 +261,28 @@ function updateFrame() {
     playButton.setAttribute('aria-label', playButton.title)
   }
   for (const { button, by } of jumps) button.disabled = disabled || (by < 0 ? tick <= 0 : tick >= player.duration)
+}
+
+function refreshParticleOutput() {
+  const result = frame.nonFinite
+  outputStatus.hidden = !result
+  if (!result) return
+  const overflow = (value: number) => value ? t('viewport.particleOutputOverflow', { count: number(value) }) : ''
+  write('particle-output-count', t('viewport.particleOutput', {
+    nan: number(result.nan), inf: number(result.positiveInfinity + result.negativeInfinity),
+  }) + overflow(result.floatOverflow))
+  const fields = result.fields.map(value => t('viewport.particleOutputField', {
+    layer: value.layer, field: value.field, nan: number(value.nan),
+    plus: number(value.positiveInfinity), minus: number(value.negativeInfinity),
+  }) + overflow(value.floatOverflow))
+  const key = fields.join('\n')
+  if (key === previousOutputFields) return
+  previousOutputFields = key
+  outputFields.replaceChildren(...fields.map(value => {
+    const item = document.createElement('li')
+    item.textContent = value
+    return item
+  }))
 }
 
 function toast(key: string) {

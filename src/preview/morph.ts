@@ -4,6 +4,7 @@ import { CommandIssue, type Vec3 } from '../command/input.ts'
 import type { MorphOptions, PointResolver } from '../command/morph.ts'
 import { add, mixPosition, multiply, progress, subtract, tau } from './geometry.ts'
 import { allocateMorph, distanceSquared } from './morph-allocation.ts'
+import { validPosition } from './particle-output.ts'
 import { pointSource } from './pointsets.ts'
 
 export type Pose = { position: Vec3; velocity?: Vec3; yaw?: number; pitch?: number; size?: number }
@@ -37,14 +38,14 @@ function prepareSlots(options: MorphOptions, members: number, anchor: Vec3, sour
   const count = target.count ?? members
   return (ticks: number): Slot[] => Array.from({ length: count }, (_, i) => {
     const vars = { i, n: count, u: progress(i, count), t: ticks * 50 }
-    const position = evaluateFormula(target.position, vars, 'vector')
-    const size = options.size && evaluateFormula(options.size, vars, 'scalar')
+    const position = evaluateFormula(target.position, vars, 'vector', 'finite')
+    const size = options.size && evaluateFormula(options.size, vars, 'scalar', 'finite')
     if (size !== undefined && (size < 0 || size > 3.402823466e38)) throw new CommandIssue('issue.morphSize', options.size?.offset ?? options.offset)
     return { position, size,
-      yaw: options.yaw && evaluateFormula(options.yaw, vars, 'scalar'),
-      pitch: options.pitch && evaluateFormula(options.pitch, vars, 'scalar'),
-      control1: options.control1 && evaluateFormula(options.control1, vars, 'vector'),
-      control2: options.control2 && evaluateFormula(options.control2, vars, 'vector') }
+      yaw: options.yaw && evaluateFormula(options.yaw, vars, 'scalar', 'finite'),
+      pitch: options.pitch && evaluateFormula(options.pitch, vars, 'scalar', 'finite'),
+      control1: options.control1 && evaluateFormula(options.control1, vars, 'vector', 'finite'),
+      control2: options.control2 && evaluateFormula(options.control2, vars, 'vector', 'finite') }
   })
 }
 
@@ -54,15 +55,21 @@ export function makeMorph(options: MorphOptions, start: Pose[], anchor: Vec3, re
   const cells = slotsAt(0)
   const local = options.space === 'local'
   const origins = start.map(pose => local ? { ...pose, position: subtract(pose.position, anchor) } : pose)
-  const slots = allocateMorph(origins.map(pose => pose.position), cells.map(slot => slot.position), options.allocation)
-  const distances = origins.map(({ position }, i) => slots[i] < 0 ? 0 : Math.sqrt(distanceSquared(position, cells[slots[i]].position)))
+  const positions = origins.map(pose => pose.position)
+  const targets = cells.map(slot => slot.position)
+  const slots = options.allocation === 'index' ? allocateMorph(positions, targets, options.allocation)
+    : allocateMorph(positions.filter(validPosition), targets, options.allocation)
+  let nextSlot = 0
+  const assigned = Int32Array.from(positions, (position, i) => !validPosition(position) ? -1 :
+    slots[options.allocation === 'index' ? i : nextSlot++])
+  const distances = origins.map(({ position }, i) => assigned[i] < 0 ? 0 : Math.sqrt(distanceSquared(position, cells[assigned[i]].position)))
   const order = distances.map((_, i) => i).sort((a, b) => distances[b] - distances[a] || a - b)
   const delays = new Array<number>(order.length)
   for (let j = 0; j < order.length; j++) delays[order[j]] = options.stagger * j / Math.max(1, order.length - 1)
   const duration = (distance: number) => Math.max(1e-6, options.ticks, options.max_speed > 0 ? distance / options.max_speed : 0,
     options.max_accel > 0 ? 2 * Math.sqrt(distance / options.max_accel) : 0)
-  const tracks: Track[] = origins.map((origin, i) => ({ origin, pose: origin, slot: slots[i], delay: delays[i],
-    duration: duration(distances[i]), done: slots[i] < 0 }))
+  const tracks: Track[] = origins.map((origin, i) => ({ origin, pose: origin, slot: assigned[i], delay: delays[i],
+    duration: duration(distances[i]), done: assigned[i] < 0 }))
   const initial: Snapshot = { tick: 0, legTick: 0, tracks, slots: cells, remaining: options.loop }
   const analytic = !options.dynamic && !options.max_speed && !options.keep_velocity && !options.loop
   let before = initial

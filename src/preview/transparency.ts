@@ -51,10 +51,10 @@ export class Transparency {
   private material: THREE.ShaderMaterial
   private renderer: THREE.WebGLRenderer
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer, enabled: boolean) {
     this.renderer = renderer
     const gl = renderer.getContext() as WebGL2RenderingContext
-    this.supported = renderer.extensions.has('EXT_color_buffer_float') && gl.getParameter(gl.MAX_DRAW_BUFFERS) >= 2
+    this.supported = enabled && renderer.extensions.has('EXT_color_buffer_float') && gl.getParameter(gl.MAX_DRAW_BUFFERS) >= 2
     const target = (count = 1) => new THREE.WebGLRenderTarget(1, 1, {
       count, type: THREE.HalfFloatType, depthBuffer: false, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter,
     })

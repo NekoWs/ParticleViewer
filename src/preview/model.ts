@@ -3,6 +3,7 @@ import type { Vec3 } from '../command/input.ts'
 import type { MessageArgs } from '../command/input.ts'
 import type { CameraShot } from '../command/local.ts'
 import type { QueryStorageCompound } from './query-storage.ts'
+import type { ParticleDiagnostics } from './particle-output.ts'
 
 export type Point = {
   position: Vec3; color: RGBA; look: Look; scale: number; velocity?: Vec3
@@ -15,7 +16,7 @@ export type Segment = { from: Point; to: Point } & (
   | { before?: Vec3; after?: Vec3 }
 )
 export type Trail = { point: Point; history: Vec3[]; partial: number; opacity: number }
-export type Frame = { points: Point[]; segments: Segment[]; trails?: Trail[]; count: number }
+export type Frame = { points: Point[]; segments: Segment[]; trails?: Trail[]; count: number; nonFinite?: ParticleDiagnostics }
 export interface Preview {
   duration: number
   anchor: Vec3

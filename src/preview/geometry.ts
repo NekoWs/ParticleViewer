@@ -26,7 +26,7 @@ export function beamOrientation(vector: Vec3): Vec3 {
 }
 
 export function textPoints(text: string, height: number, count: number): Vec3[] {
-  if (!text.trim() || text.length > 512) return []
+  if (typeof document === 'undefined' || !text.trim() || text.length > 512) return []
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return []
@@ -82,7 +82,7 @@ export function sampleFigure(
   const place = (offset: Vec3, u: number, edge = 0) => {
     const pos = add(start, offset)
     if (points.length >= limit) throw new CommandIssue('issue.particleLimit', f.offset)
-    if (!pos.every(Number.isFinite)) throw new CommandIssue('issue.geometry', f.offset, { token: f.shape })
+    if (!f.formula && !pos.every(Number.isFinite)) throw new CommandIssue('issue.geometry', f.offset, { token: f.shape })
     points.push({ pos, u, edge })
   }
   const plane = (u: number, v: number): Vec3 => f.plane === 'xy' ? [u, v, 0] : f.plane === 'yz' ? [0, u, v] : [u, 0, v]

@@ -11,7 +11,7 @@ const numberBits = new DataView(new ArrayBuffer(8))
 export function pointSource(target: PointTarget, count: number, resolve?: PointResolver): Vec3[] {
   if (target.kind === 'formula') {
     const n = target.count ?? count
-    return Array.from({ length: n }, (_, i) => evaluateFormula(target.position, { i, n, u: progress(i, n), t: 0 }, 'vector'))
+    return Array.from({ length: n }, (_, i) => evaluateFormula(target.position, { i, n, u: progress(i, n), t: 0 }, 'vector', 'finite'))
   }
   if (target.kind === 'text') return textPoints(target.text, target.height, target.count ?? count)
   if (target.kind === 'points') return target.points
