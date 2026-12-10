@@ -1,9 +1,10 @@
 import {
-  Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
+  BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
   Crosshair, Download, Film, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
   PanelsTopLeft, Pause, Pencil, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Square, Terminal, TextWrap, Trash2, X, Image, FolderOpen, Ellipsis, ListIndentIncrease, createElement,
 } from 'lucide'
+import brandMarkUrl from '../assets/particle-viewer.svg?no-inline'
 import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
 import { DEFAULT_FILMSTRIP_SAMPLES, MAX_FILMSTRIP_SAMPLES } from '../preview/filmstrip.ts'
@@ -11,7 +12,7 @@ import { dockEdges, resizeEdges } from './dock-layout.ts'
 import { editorTools } from './editor-tools.ts'
 
 const icons = {
-  aperture: Aperture, docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
+  docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
   fit: Crosshair, globe: Globe, grid: Grid2X2, maximize: Maximize, minimize: Minimize, orbit: Orbit,
   play: Play, pause: Pause, reset: RotateCcw, stop: Square, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
   clear: Trash2, previousSecond: ChevronsLeft, nextSecond: ChevronsRight,
@@ -50,7 +51,7 @@ export function mountLayout(root: HTMLElement) {
   root.innerHTML = `
     <header class="top-bar">
       <div class="brand">
-        <div class="brand-mark"><i data-icon="aperture"></i></div>
+        <img class="brand-mark" src="${brandMarkUrl}" alt="" width="38" height="38" />
         <h1 data-i18n="app.title"></h1>
         <span class="brand-divider"></span>
         <span class="brand-context" data-i18n="app.context"></span>
