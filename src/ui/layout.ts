@@ -1,7 +1,7 @@
 import {
   Aperture, BookOpen, ChartSpline, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clipboard, Code, Hash,
   Crosshair, Download, Film, Globe, Grid2X2, Link2, Maximize, Minimize, Orbit, PanelBottom, PanelLeft, PanelRight, PanelTop,
-  PanelsTopLeft, Pause, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
+  PanelsTopLeft, Pause, Pencil, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Square, Terminal, Trash2, X, Image, FolderOpen, Ellipsis, ListIndentIncrease, createElement,
 } from 'lucide'
 import { exampleGroups } from './examples.ts'
@@ -15,7 +15,7 @@ const icons = {
   fit: Crosshair, globe: Globe, grid: Grid2X2, maximize: Maximize, minimize: Minimize, orbit: Orbit,
   play: Play, pause: Pause, reset: RotateCcw, stop: Square, previousFrame: SkipBack, nextFrame: SkipForward, sparkles: Sparkles,
   clear: Trash2, previousSecond: ChevronsLeft, nextSecond: ChevronsRight,
-  texture: Image, folder: FolderOpen, close: X, format: ListIndentIncrease,
+  texture: Image, folder: FolderOpen, close: X, format: ListIndentIncrease, edit: Pencil,
   dock: PanelsTopLeft, float: PictureInPicture2,
   top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft,
   chart: ChartSpline, code: Code, hash: Hash, pipette: Pipette, link: Link2, more: Ellipsis, download: Download, film: Film,
@@ -120,6 +120,7 @@ export function mountLayout(root: HTMLElement) {
       <section class="panel preview-panel" id="preview-panel" data-label="viewport.title">
         <div class="viewport-stage">
           <div class="canvas-host" id="viewport"></div>
+          <a id="open-editor" class="open-editor" hidden><i data-icon="edit"></i><span data-i18n="viewport.openEditor"></span></a>
           <div class="floating-title-zone" id="move-preview" role="group" tabindex="0" data-label="dock.movePreview"></div>
           ${button('phone-tools', 'more', 'header.tools', 'icon-button phone-tools-trigger', ' aria-haspopup="dialog" aria-controls="phone-tools-sheet" aria-expanded="false"')}
           <div class="button-row viewport-actions" role="group" data-label="viewport.controls">

@@ -22,7 +22,7 @@ import { lessonPanel } from './ui/lesson-panel.ts'
 import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
-import { previewLocation } from './ui/preview-location.ts'
+import { editorLink, previewLocation } from './ui/preview-location.ts'
 import { playerControls } from './ui/player-controls.ts'
 import { sharePreview } from './ui/share-preview.ts'
 import { exportPreview } from './ui/export-preview.ts'
@@ -42,6 +42,11 @@ root.dataset.previewOnly = String(locationOptions.only)
 mountLayout(root)
 trackVisualViewport()
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+if (locationOptions.only && window.self === window.top) {
+  const link = get<HTMLAnchorElement>('open-editor')
+  link.href = editorLink(window.location.href)
+  link.hidden = false
+}
 const slider = get<HTMLInputElement>('progress')
 const panel = get('preview-panel')
 const bar = get('timeline')

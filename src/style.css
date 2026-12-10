@@ -599,6 +599,25 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .canvas-host:focus-visible { z-index: 1; outline: 1px solid var(--accent); outline-offset: -3px; }
 .canvas-host canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .canvas-host canvas:active { cursor: grabbing; }
+.open-editor:not([hidden]) {
+  position: absolute;
+  z-index: 2;
+  top: max(12px, var(--safe-top));
+  right: max(12px, var(--safe-right));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #353949;
+  border-radius: 8px;
+  background: #191c26e8;
+  color: var(--text);
+  font-size: .86rem;
+  text-decoration: none;
+}
+.open-editor:hover { background: #232631; border-color: #444959; color: #fff; }
+.open-editor svg { width: 16px; height: 16px; }
 .viewport-actions {
   position: absolute;
   z-index: 2;

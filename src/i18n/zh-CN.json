@@ -203,6 +203,7 @@
   "lesson.close": "关闭教程",
   "viewport.title": "3D 预览",
   "viewport.controls": "场景工具",
+  "viewport.openEditor": "进入编辑模式",
   "viewport.perspective": "透视",
   "viewport.grid": "显示或隐藏网格",
   "viewport.fit": "适配视图",

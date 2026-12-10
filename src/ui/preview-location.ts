@@ -22,6 +22,12 @@ export function previewLink(base: string, command: string, timeline: boolean) {
   return url.href
 }
 
+export function editorLink(base: string) {
+  const url = new URL(base)
+  for (const name of ['preview', 'timeline', 'autoplay']) url.searchParams.delete(name)
+  return url.href
+}
+
 export function previewIframe(link: string, title: string) {
   const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;').replaceAll('>', '&gt;')

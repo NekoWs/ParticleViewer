@@ -203,6 +203,7 @@
   "lesson.close": "Close recipe",
   "viewport.title": "3D Preview",
   "viewport.controls": "Scene tools",
+  "viewport.openEditor": "Open in editor",
   "viewport.perspective": "Perspective",
   "viewport.grid": "Toggle grid",
   "viewport.fit": "Fit view",

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { previewIframe, previewLink, previewLocation } from '../src/ui/preview-location.ts'
+import { editorLink, previewIframe, previewLink, previewLocation } from '../src/ui/preview-location.ts'
 import { playbackShortcut } from '../src/ui/player-controls.ts'
 import { hidesTrailHead } from '../src/command/appearance.ts'
 import { chatCommand } from '../src/command/input.ts'
@@ -308,6 +308,18 @@ test('shared preview links round-trip the entire editor source and iframe attrib
   assert.equal(new URL(url).hash, '')
   assert.match(previewIframe(url, '3D "scene"'), /timeline=0&amp;command=/)
   assert.match(previewIframe(url, '3D "scene"'), /title="3D &quot;scene&quot;"/)
+})
+
+test('opening a shared preview in the editor preserves the source and resets playback options', () => {
+  const command = '/pdraw draw circle look color #12345680\n# 示例 & +'
+  const shared = new URL(previewLink('https://example.test/studio/', command, false))
+  shared.searchParams.set('autoplay', '1')
+  shared.searchParams.set('ref', 'gallery')
+  const editor = new URL(editorLink(shared.href))
+  assert.deepEqual(previewLocation(editor.search), { only: false, timeline: true, autoplay: false, command })
+  assert.deepEqual([...editor.searchParams.keys()], ['command', 'ref'])
+  assert.equal(editor.searchParams.get('ref'), 'gallery')
+  assert.equal(editor.pathname, '/studio/')
 })
 
 test('player shortcuts skip one second while playing, or pause on a shifted single-frame step', () => {

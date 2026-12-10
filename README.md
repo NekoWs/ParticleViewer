@@ -113,6 +113,8 @@ Use `glow additive`, `glow normal`, or `glow none` in a flat `draw` or `emitter`
 
 Use **Copy preview link** in the scene toolbar. Choose whether to show playback controls, then copy either the link or the iframe snippet. Both include the current editor contents.
 
+When you open a preview link directly, select **Open in editor** in the upper-right corner to edit the shared command.
+
 | URL parameter | Behavior |
 | --- | --- |
 | `preview=1` | Fill the page or iframe with the 3D scene |
