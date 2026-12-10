@@ -66,6 +66,7 @@ const followTouchCaret = ViewPlugin.fromClass(class {
 })
 
 const highlight = StateEffect.define<{ spans: Span[]; formulas: FormulaInspection[]; issue?: CommandIssue }>()
+const lineWrappingKey = 'particle-viewer.editor.lineWrapping'
 const colors = StateField.define({
   create: () => Decoration.none,
   update(value, transaction) {
@@ -99,6 +100,9 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number, pointer?: boolean) => boolean,
   formatFeedback: (skipped: boolean) => void) {
   const copy = new Compartment()
+  const wrapping = new Compartment()
+  let wrapLines = true
+  try { wrapLines = localStorage.getItem(lineWrappingKey) !== 'false' } catch { /* Keep the default when storage is unavailable. */ }
   const format = (view: EditorView) => {
     const { changes, skipped } = formatCommands(view.state.doc.toString())
     if (changes.length) view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input.format' })
@@ -120,7 +124,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
     keywordHover,
     followTouchCaret,
     lineNumbers(),
-    EditorView.lineWrapping,
+    wrapping.of(wrapLines ? EditorView.lineWrapping : []),
     copy.of([]),
     EditorView.updateListener.of(update => {
       if (update.docChanged) changed(update.state.doc.toString(), update.transactions.some(transaction => transaction.isUserEvent('input.type')))
@@ -143,6 +147,12 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })
   return {
     get source() { return editor.state.doc.toString() },
+    get lineWrapping() { return wrapLines },
+    toggleLineWrapping() {
+      wrapLines = !wrapLines
+      editor.dispatch({ effects: wrapping.reconfigure(wrapLines ? EditorView.lineWrapping : []) })
+      try { localStorage.setItem(lineWrappingKey, String(wrapLines)) } catch { /* Apply the setting for this visit. */ }
+    },
     format(focus = false) {
       format(editor)
       if (focus) editor.focus()

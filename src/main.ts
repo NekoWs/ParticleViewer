@@ -128,6 +128,10 @@ const editor = makeEditor(get('editor'), initialCommand, (source, typing) => {
     })
     return true
   }, skipped => toast(skipped ? 'editor.formatPartial' : 'editor.formatted'))
+const wrapButton = get<HTMLButtonElement>('wrap-lines')
+const syncWrapButton = () => wrapButton.setAttribute('aria-pressed', String(editor.lineWrapping))
+wrapButton.addEventListener('click', () => { editor.toggleLineWrapping(); syncWrapButton() })
+syncWrapButton()
 const loadPoints = pointAssets(assets, () => { pendingCommand ??= { source: editor.source } })
 sharePreview(shareButton, get('share-dialog'), () => editor.source)
 const exportScene = () => viewport && preview?.duration && !issue && pendingCommand === undefined ? { preview, viewport } : undefined

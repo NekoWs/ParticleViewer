@@ -88,6 +88,7 @@
   "editor.diagnosticLocation": "Line {line}, column {column}: {message}",
   "editor.copy": "Copy command",
   "editor.format": "Format code (Alt+Shift+F)",
+  "editor.wrapLines": "Wrap lines",
   "editor.formatted": "Code formatted",
   "editor.formatPartial": "Formatting skipped commands with syntax errors or unsupported syntax",
   "editor.copied": "Copied",

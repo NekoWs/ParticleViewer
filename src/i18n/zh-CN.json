@@ -88,6 +88,7 @@
   "editor.diagnosticLocation": "第 {line} 行，第 {column} 列：{message}",
   "editor.copy": "复制命令",
   "editor.format": "格式化代码（Alt+Shift+F）",
+  "editor.wrapLines": "自动换行",
   "editor.formatted": "代码已格式化",
   "editor.formatPartial": "已跳过语法有误或暂不支持的命令",
   "editor.copied": "已复制",
