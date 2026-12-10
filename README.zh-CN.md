@@ -29,7 +29,9 @@ MP4 由 [Mediabunny](https://github.com/Vanilagy/mediabunny) 生成，其源代�
 
 ## 快速开始
 
-需要 Node.js 22.18 或更高版本、npm，以及支持 WebGL 2 的浏览器。
+需要 Node.js 22.18 或更高版本、npm，以及支持 WebGL 2 或 Canvas 2D 的浏览器。
+
+WebGL 2 无法初始化时，编辑器、共享预览和导出会自动使用 Canvas 2D。此模式支持相机控制、播放和粒子贴图动画。Canvas 2D 按深度排序绘制，用平面精灵表示立方体和八面体。立方体面 UV 网格、泛光、折射和逐像素深度淡出需要 WebGL 2。密集场景可能渲染得更慢。
 
 ```sh
 git clone https://github.com/NekoWs/ParticleViewer.git

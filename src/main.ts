@@ -74,6 +74,7 @@ const assets = new ParticleAssets(() => {
 })
 try {
   viewport = new Viewport(get('viewport'), get('axes'), assets)
+  if (viewport.mode === 'cpu') get('viewport-mode').dataset.i18n = 'viewport.perspectiveCpu'
   if (locationOptions.only) viewport.setGrid(false)
 } catch (error) {
   console.error(error)
@@ -244,7 +245,7 @@ function updateFrame() {
   const invalidScene = issue && !quietIssue && issue.key !== 'issue.empty' && (!preview || locationOptions.only && issue.kind === 'error')
   const shownIssue = invalidScene ? issue : unavailable
   empty.dataset.visible = String(!viewport || Boolean(shownIssue) || !hasParticles)
-  write('viewport-message', viewport && shownIssue ? locatedDiagnosticText(shownIssue, editor.source) : t(viewport ? 'viewport.empty' : 'viewport.webgl'))
+  write('viewport-message', viewport && shownIssue ? locatedDiagnosticText(shownIssue, editor.source) : t(viewport ? 'viewport.empty' : 'viewport.unavailable'))
   playButton.disabled = disabled
   replayButton.disabled = disabled
   stopButton.disabled = disabled || (!player.playing && player.frame === 0)

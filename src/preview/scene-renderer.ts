@@ -3,6 +3,7 @@ import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { MAX_PARTICLES } from '../command/input.ts'
 import { Bloom } from './bloom.ts'
 import type { Frame } from './model.ts'
+import type { PreviewRenderer, SceneGrid, SceneSize } from './render-surface.ts'
 import { Sprites, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
 import { Strands } from './strands.ts'
 import { Transparency } from './transparency.ts'
@@ -52,7 +53,7 @@ const backdropFragment = `
   }
 `
 
-export class SceneRenderer {
+export class SceneRenderer implements PreviewRenderer {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly sprites: Sprites
@@ -71,7 +72,7 @@ export class SceneRenderer {
     vertexShader: 'varying vec2 screenUv; void main() { screenUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: backdropFragment, depthTest: false, depthWrite: false, toneMapped: false,
   }))
-  readonly grid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  private readonly grid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     vertexShader: gridVertex, fragmentShader: gridFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { focus: { value: new THREE.Vector2() }, extent: { value: 36 }, opacity: { value: 1 } },
   }))
@@ -105,7 +106,25 @@ export class SceneRenderer {
     this.strands.draw(pass)
   }
 
-  draw(frame: Frame, camera: THREE.PerspectiveCamera, target: THREE.Vector3, halfResolutionBloom = false) {
+  supportsCaptureSize({ width, height }: SceneSize) {
+    const gl = this.renderer.getContext()
+    const limit = Math.min(this.renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
+    return Math.max(width, height) <= limit
+  }
+
+  dispose() {
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()
+  }
+
+  draw(frame: Frame, camera: THREE.PerspectiveCamera, target: THREE.Vector3, viewGrid?: SceneGrid, halfResolutionBloom = false) {
+    this.grid.visible = Boolean(viewGrid?.visible)
+    if (viewGrid) {
+      this.grid.position.copy(viewGrid.position)
+      this.grid.scale.setScalar(viewGrid.scale)
+      this.grid.material.uniforms.extent.value = viewGrid.scale
+      this.grid.material.uniforms.opacity.value = viewGrid.opacity
+    }
     this.grid.material.uniforms.focus.value.set(target.x, target.z)
     camera.updateMatrixWorld()
     this.sprites.write(frame.points, camera)

@@ -29,7 +29,9 @@ MP4 files are produced with [Mediabunny](https://github.com/Vanilagy/mediabunny)
 
 ## Quick start
 
-You need Node.js 22.18 or later, npm, and a browser with WebGL 2 support.
+You need Node.js 22.18 or later, npm, and a browser with WebGL 2 or Canvas 2D support.
+
+If WebGL 2 cannot initialize, the editor, shared previews, and exports automatically use Canvas 2D. Camera controls, playback, and animated particle textures work in this mode. Canvas 2D depth-sorts draws and represents cube and octahedron models with flat sprites. Cube-face UV grids, bloom, refraction, and per-pixel depth fading require WebGL 2. Dense scenes may render more slowly.
 
 ```sh
 git clone https://github.com/NekoWs/ParticleViewer.git
@@ -194,7 +196,7 @@ Deploy the generated `dist/` directory to a static host. Command parsing and sce
 | Path | Purpose |
 | --- | --- |
 | `src/command/` | Command parsing, diagnostics, and formula evaluation |
-| `src/preview/` | Simulation and Three.js rendering |
+| `src/preview/` | Simulation, WebGL rendering, and Canvas 2D fallback |
 | `src/assets/` | Texture catalogs, resource packs, and point assets |
 | `src/ui/` and `src/i18n/` | Editor, playback, workspace layout, and translations |
 | `tools/` | Render CLI and upstream data import scripts |

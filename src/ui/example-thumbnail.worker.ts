@@ -10,12 +10,10 @@ export type ThumbnailRequest = { id: string; command: string; poster: number; el
 export type ThumbnailResult = { bitmap: ImageBitmap } | { frame: Frame; shot: CameraShot } | { failed: true }
 
 let current: { id: string; preview: Preview; shot: CameraShot } | undefined
-let surface: { canvas: OffscreenCanvas; renderer: ThumbnailRenderer } | undefined
+let renderer: ThumbnailRenderer<OffscreenCanvas> | undefined
 if (typeof OffscreenCanvas === 'function') {
   try {
-    const canvas = new OffscreenCanvas(thumbnailSize.width, thumbnailSize.height)
-    const context = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true })
-    if (context) surface = { canvas, renderer: new ThumbnailRenderer(canvas, new ParticleAssets(() => {}), context) }
+    renderer = new ThumbnailRenderer(() => new OffscreenCanvas(thumbnailSize.width, thumbnailSize.height), new ParticleAssets(() => {}))
   } catch { /* A main-thread renderer can consume the simulated frames instead. */ }
 }
 
@@ -35,13 +33,13 @@ self.onmessage = (event: MessageEvent<ThumbnailRequest>) => {
     const length = Math.max(1, Math.min(78, preview.duration - start))
     const tick = elapsed === undefined ? poster : start + (poster - start + elapsed) % length
     const frame = (tick === poster ? posterFrame : undefined) ?? preview.frame(tick)
-    if (surface && preview.textures?.every(name => (builtinTextures as readonly string[]).includes(name)) !== false) {
+    if (renderer && preview.textures?.every(name => (builtinTextures as readonly string[]).includes(name)) !== false) {
       try {
-        surface.renderer.draw(frame, shot)
-        const bitmap = surface.canvas.transferToImageBitmap()
+        renderer.draw(frame, shot)
+        const bitmap = renderer.canvas.transferToImageBitmap()
         self.postMessage({ bitmap } satisfies ThumbnailResult, { transfer: [bitmap] })
         return
-      } catch { surface = undefined }
+      } catch { renderer = undefined }
     }
     removeFormulas(frame)
     self.postMessage({ frame, shot } satisfies ThumbnailResult)

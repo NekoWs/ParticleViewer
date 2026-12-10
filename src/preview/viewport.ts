@@ -3,20 +3,19 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { suppressOrbitContextMenu } from './orbit-context-menu.ts'
 import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
-import { SceneRenderer } from './scene-renderer.ts'
+import { renderSurface, type SceneGrid, type SceneSize } from './render-surface.ts'
 import { sceneBounds } from './scene-bounds.ts'
 import { EMPTY_FRAME, type Frame, type Preview } from './model.ts'
 
 const defaultDirection = new THREE.Vector3(0.66, 0.70, 1).normalize()
-type CaptureSize = { width: number; height: number }
+const createCanvas = () => document.createElement('canvas')
 
 export class Viewport {
-  private renderer: THREE.WebGLRenderer
-  private scene: SceneRenderer
+  private readonly surface: ReturnType<typeof renderSurface<HTMLCanvasElement>>
   private camera = new THREE.PerspectiveCamera(38, 1, .02, 20000)
   private controls: OrbitControls
   private gridTarget = new THREE.Vector3()
-  private gridOpacity = 1
+  private grid: SceneGrid = { position: new THREE.Vector3(), scale: 36, opacity: 1, visible: true }
   private focus?: { center: THREE.Vector3; camera: THREE.Vector3 }
   private preview?: Preview
   private shot?: Preview['camera']
@@ -29,15 +28,18 @@ export class Viewport {
   private axisRotation?: THREE.Quaternion
   private gridEnabled = true
 
-  constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets,
-    captureSize?: CaptureSize) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true })
-    this.scene = new SceneRenderer(this.renderer, assets, this.touch.matches ? 2048 : MAX_PARTICLES, this.touch.matches && !captureSize)
-    this.host.append(this.renderer.domElement)
-    this.renderer.domElement.setAttribute('aria-hidden', 'true')
-    if (!captureSize) suppressOrbitContextMenu(this.renderer.domElement)
+  constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets) {
+    this.surface = renderSurface(createCanvas, assets, {
+      batchSize: this.touch.matches ? 2048 : MAX_PARTICLES,
+      depthWriteCutouts: this.touch.matches,
+    })
+    const { canvas, mode } = this.surface
+    this.host.dataset.renderer = mode
+    this.host.append(canvas)
+    canvas.setAttribute('aria-hidden', 'true')
+    suppressOrbitContextMenu(canvas)
     this.camera.position.copy(defaultDirection).multiplyScalar(12)
-    this.controls = new OrbitControls(this.camera, captureSize ? null : this.renderer.domElement)
+    this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
     this.controls.dampingFactor = .12
     this.controls.minDistance = .15
@@ -45,11 +47,8 @@ export class Viewport {
     this.controls.target.set(0, 1, 0)
     this.controls.addEventListener('change', () => { this.dirty = true })
     this.controls.addEventListener('start', () => { this.focus = undefined })
-    if (captureSize) this.resizeRenderer(captureSize.width, captureSize.height, 1)
-    else {
-      new ResizeObserver(() => this.resize()).observe(host)
-      this.resize()
-    }
+    new ResizeObserver(() => this.resize()).observe(host)
+    this.resize()
   }
 
   private resize() {
@@ -58,11 +57,7 @@ export class Viewport {
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
     const budget = this.touch.matches ? Math.max(1, Math.sqrt(1_600_000 / (width * height))) : 2
-    this.resizeRenderer(width, height, Math.min(devicePixelRatio, budget, 2))
-  }
-
-  private resizeRenderer(width: number, height: number, ratio: number) {
-    this.scene.resize(width, height, ratio)
+    this.surface.scene.resize(width, height, Math.min(devicePixelRatio, budget, 2))
     this.dirty = true
   }
 
@@ -114,12 +109,11 @@ export class Viewport {
     const camera = sphere.center.clone().addScaledVector(direction, distance)
     const scale = Math.max(13, sphere.radius * 4)
     this.gridTarget.set(sphere.center.x, Math.min(0, box.min.y - Math.max(.18, sphere.radius * .1)), sphere.center.z)
-    this.scene.grid.scale.setScalar(scale)
-    this.scene.grid.material.uniforms.extent.value = scale
+    this.grid.scale = scale
     if (!this.hasFramed || this.reducedMotion.matches) {
       this.camera.position.copy(camera)
       this.controls.target.copy(sphere.center)
-      this.scene.grid.position.copy(this.gridTarget)
+      this.grid.position.copy(this.gridTarget)
       this.controls.update()
     } else this.focus = { center: sphere.center, camera }
     this.hasFramed = true
@@ -136,36 +130,33 @@ export class Viewport {
     }
     this.controls.update(delta)
     const goal = this.gridEnabled ? 1 : 0
-    if (Math.abs(this.gridOpacity - goal) > .002) {
-      this.gridOpacity = THREE.MathUtils.lerp(this.gridOpacity, goal, fraction)
-      this.scene.grid.visible = this.gridOpacity > .003
-      this.scene.grid.material.uniforms.opacity.value = this.gridOpacity
+    if (Math.abs(this.grid.opacity - goal) > .002) {
+      this.grid.opacity = THREE.MathUtils.lerp(this.grid.opacity, goal, fraction)
+      this.grid.visible = this.grid.opacity > .003
       this.dirty = true
     }
-    if (this.scene.grid.position.distanceToSquared(this.gridTarget) > .00001) {
-      this.scene.grid.position.lerp(this.gridTarget, fraction)
+    if (this.grid.position.distanceToSquared(this.gridTarget) > .00001) {
+      this.grid.position.lerp(this.gridTarget, fraction)
       this.dirty = true
     }
     if (!this.dirty) return
     this.updateAxis()
-    this.scene.draw(this.frame, this.camera, this.controls.target, this.touch.matches)
+    this.surface.scene.draw(this.frame, this.camera, this.controls.target, this.grid, this.touch.matches)
     this.dirty = false
   }
 
   get aspect() { return this.camera.aspect }
+  get mode() { return this.surface.mode }
 
-  supportsCaptureSize({ width, height }: CaptureSize) {
-    const gl = this.renderer.getContext()
-    const limit = Math.min(this.renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
-    return Math.max(width, height) <= limit
+  supportsCaptureSize(size: SceneSize) {
+    return this.surface.scene.supportsCaptureSize(size)
   }
 
-  captureView(size?: CaptureSize) {
-    const canvas = this.renderer.domElement
+  captureView(size?: SceneSize) {
+    const { canvas, scene } = this.surface
     const camera = this.camera.clone()
     const target = this.controls.target.clone()
-    const gridEnabled = this.gridEnabled
-    const gridPosition = this.scene.grid.position.clone()
+    const grid = { ...this.grid, position: this.grid.position.clone(), opacity: 1, visible: this.gridEnabled }
     if (size) {
       // Keep the original view inside the new frame when its aspect ratio is narrower.
       const aspect = size.width / size.height
@@ -175,25 +166,22 @@ export class Viewport {
       }
       camera.aspect = aspect
       camera.updateProjectionMatrix()
-      const scale = this.scene.grid.scale.clone()
-      const extent = this.scene.grid.material.uniforms.extent.value
-      let capture: Viewport | undefined
+      let capture: typeof this.surface | undefined
       return {
         ...size,
         draw: (frame: Frame, copy: (source: HTMLCanvasElement) => void) => {
           if (!capture) {
-            capture = new Viewport(document.createElement('div'), undefined, this.assets, size)
-            capture.scene.grid.visible = gridEnabled
-            capture.scene.grid.position.copy(gridPosition)
-            capture.scene.grid.scale.copy(scale)
-            capture.scene.grid.material.uniforms.extent.value = extent
+            capture = renderSurface(createCanvas, this.assets, {
+              cpu: this.mode === 'cpu',
+              batchSize: this.touch.matches ? 2048 : MAX_PARTICLES,
+            })
+            capture.scene.resize(size.width, size.height)
           }
-          capture.scene.draw(frame, camera, target)
-          copy(capture.renderer.domElement)
+          capture.scene.draw(frame, camera, target, grid)
+          copy(capture.canvas)
         },
         dispose: () => {
-          capture?.renderer.dispose()
-          capture?.renderer.forceContextLoss()
+          capture?.scene.dispose()
           capture = undefined
         },
       }
@@ -201,21 +189,12 @@ export class Viewport {
     return {
       width: canvas.width, height: canvas.height,
       draw: (frame: Frame, copy: (source: HTMLCanvasElement) => void) => {
-        const visible = this.scene.grid.visible
-        const opacity = this.scene.grid.material.uniforms.opacity
-        const position = this.scene.grid.position.clone()
-        this.scene.grid.visible = gridEnabled
-        opacity.value = 1
-        this.scene.grid.position.copy(gridPosition)
         try {
-          this.scene.draw(frame, camera, target)
+          scene.draw(frame, camera, target, grid)
           copy(canvas)
         } finally {
           // Restore the live frame before the browser can paint the export frame.
-          this.scene.grid.visible = visible
-          opacity.value = this.gridOpacity
-          this.scene.grid.position.copy(position)
-          this.scene.draw(this.frame, this.camera, this.controls.target, this.touch.matches)
+          scene.draw(this.frame, this.camera, this.controls.target, this.grid, this.touch.matches)
         }
       },
     }

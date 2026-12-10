@@ -134,7 +134,7 @@ export function mountLayout(root: HTMLElement) {
             ${button('export-preview', 'download', 'export.title', 'icon-button', ' aria-haspopup="dialog" aria-controls="export-dialog" disabled')}
           </div>
           <div class="viewport-info">
-            <div class="view-mode"><span class="camera-dot"></span><span data-i18n="viewport.perspective"></span></div>
+            <div class="view-mode"><span class="camera-dot"></span><span id="viewport-mode" data-i18n="viewport.perspective"></span></div>
             <div id="particle-count" class="particle-count"></div>
             <div id="texture-state" class="texture-state" role="status"></div>
           </div>

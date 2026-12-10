@@ -31,7 +31,7 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
   animated.setAttribute('aria-hidden', 'true')
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   let worker: Worker | undefined
-  let fallback: { canvas: HTMLCanvasElement; renderer: ThumbnailRenderer } | undefined
+  let fallback: ThumbnailRenderer<HTMLCanvasElement> | undefined
   let active = 0
   let open = false
   let pinned = false
@@ -136,11 +136,8 @@ export function exampleLibrary(control: HTMLElement, sheet: HTMLDialogElement, c
         if (!context) throw Error('Example preview canvas unavailable')
         if ('bitmap' in result) context.drawImage(result.bitmap, 0, 0)
         else {
-          if (!fallback) {
-            const canvas = document.createElement('canvas')
-            fallback = { canvas, renderer: new ThumbnailRenderer(canvas, assets) }
-          }
-          fallback.renderer.draw(result.frame, result.shot)
+          fallback ??= new ThumbnailRenderer(() => document.createElement('canvas'), assets)
+          fallback.draw(result.frame, result.shot)
           context.drawImage(fallback.canvas, 0, 0)
         }
         if (!playback) posters.add(card)
