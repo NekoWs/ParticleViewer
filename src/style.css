@@ -298,6 +298,7 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .dock-guide[data-target=bottom] .dock-outline { display: block; inset: auto 0 0; height: var(--editor-row); }
 .dock-guide[data-target=left] .dock-outline { display: block; inset: 0 auto 0 0; width: var(--editor-column); }
 .dock-guide > span { position: absolute; display: flex; align-items: center; gap: 7px; padding: 6px 10px; border: 1px solid #404652; border-radius: 7px; color: var(--text); background: #242833; white-space: nowrap; font-size: .81rem; }
+.dock-guide[data-vertical-only] > :is([data-edge=left], [data-edge=right]) { display: none; }
 .dock-guide > [data-edge=top] { top: 14px; left: 50%; transform: translateX(-50%); }
 .dock-guide > [data-edge=right] { right: 14px; top: 50%; transform: translateY(-50%); }
 .dock-guide > [data-edge=bottom] { bottom: 14px; left: 50%; transform: translateX(-50%); }

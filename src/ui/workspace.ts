@@ -23,11 +23,13 @@ export function dockWorkspace(workspace: HTMLElement) {
   const splitter = workspace.querySelector<HTMLElement>('#editor-splitter')!
   const sidebar = workspace.querySelector<HTMLElement>('.sidebar')!
   const choices = [...menu.querySelectorAll<HTMLButtonElement>('[data-edge]')]
-  const phone = matchMedia('(max-width: 599px)')
+  const narrowPortrait = matchMedia('(max-width: 599px) and (orientation: portrait)')
+  const portrait = matchMedia('(orientation: portrait)')
+  const coarsePointer = matchMedia('(pointer: coarse)')
   const stacked = matchMedia('(max-width: 599px), (max-width: 900px) and (orientation: portrait) and (pointer: coarse)')
   const saved = readState()
   let preferred = saved?.dock
-  const currentDock = () => preferred && (!phone.matches || !sideDock(preferred)) ? preferred : stacked.matches ? 'bottom' : 'left'
+  const currentDock = () => preferred && (!narrowPortrait.matches || !sideDock(preferred)) ? preferred : stacked.matches ? 'bottom' : 'left'
   let dock = currentDock()
   let floating = saved?.floating ?? false
   let position = saved?.position ?? defaultPosition
@@ -45,7 +47,7 @@ export function dockWorkspace(workspace: HTMLElement) {
     workspace.dataset.dock = dock
     workspace.dataset.floating = String(floating)
     for (const choice of choices) {
-      choice.hidden = phone.matches && sideDock(choice.dataset.edge as DockEdge)
+      choice.hidden = narrowPortrait.matches && sideDock(choice.dataset.edge as DockEdge)
       choice.setAttribute('aria-pressed', String(!floating && choice.dataset.edge === dock))
     }
     floatButton.setAttribute('aria-pressed', String(floating))
@@ -158,13 +160,15 @@ export function dockWorkspace(workspace: HTMLElement) {
   pointerDrag(header, event => {
     const target = event.target as HTMLElement
     if (target.closest('button, .popup') || fullscreen()) return
+    const verticalOnly = portrait.matches && (narrowPortrait.matches || coarsePointer.matches || event.pointerType === 'touch')
+    const edges = verticalOnly ? stackedEdges : dockEdges
+    guide.toggleAttribute('data-vertical-only', verticalOnly)
     let active: DockEdge | undefined
     return {
       move(point) {
         workspace.dataset.docking = 'true'
         const rect = guide.getBoundingClientRect()
-        active = dockTarget(point, { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, active,
-          phone.matches ? stackedEdges : dockEdges)
+        active = dockTarget(point, { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, active, edges)
         guide.dataset.target = active ?? ''
       },
       end(commit) {
@@ -289,7 +293,7 @@ export function dockWorkspace(workspace: HTMLElement) {
   }).observe(workspace)
   document.addEventListener('fullscreenchange', () => place())
   window.visualViewport?.addEventListener('resize', () => { if (!menu.inert) positionMenu() })
-  for (const query of [phone, stacked]) query.addEventListener('change', () => { dock = currentDock(); paint() })
+  for (const query of [narrowPortrait, stacked]) query.addEventListener('change', () => { dock = currentDock(); paint() })
   paint()
   return { refresh: paint }
 }
