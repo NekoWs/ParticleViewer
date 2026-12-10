@@ -1,7 +1,8 @@
 import { clamp01, curveAt, mix, mixColor, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram, composeSelectedSamples } from '../command/compose.ts'
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
-import { evaluateFormula, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
+import { evaluateFormula, FormulaSlotLayout, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
+import { gridSeedPositions } from '../command/grid-seeds.ts'
 import { CommandIssue, MAX_COMPOSE_SAMPLES, MAX_PARTICLES, MAX_RECIPE_SEEDS, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
 import type { PointCloud, PointResolver } from '../command/morph.ts'
@@ -27,11 +28,68 @@ const zero: Vec3 = [0, 0, 0]
 const axes = new Map([['x', 0], ['y', 1], ['z', 2], ['r', 0], ['g', 1], ['b', 2], ['a', 3]])
 const MAX_SIMULATION_TICKS = 400
 const MAX_EMITTED_PARTICLES = 65_536
+const MAX_CACHED_GRID_SEEDS = 16_384
+const CHECKPOINT_INTERVAL = 16
 export const REWIND_PARTICLE_BUDGET = 6 * MAX_PARTICLES
+type FormulaInputs = { roots?: ReadonlySet<string>; sampleUv: boolean; load: ReturnType<FormulaSlotLayout['loader']> }
+type FormulaStage = 'default' | 'tick' | 'display'
+const emitterSlots = new WeakMap<EmitterCommand, {
+  layout: FormulaSlotLayout
+  base: ReturnType<FormulaSlotLayout['frame']>
+  phase: ReturnType<FormulaSlotLayout['frame']>
+  stages: Record<FormulaStage, FormulaInputs>
+}>()
+const curvePrograms = new WeakMap<Formula, (u: number, time: number) => Vec3>()
+
+function bindEmitterFormulas(command: EmitterCommand, operations: ParticleOperation[]) {
+  // Compose binds its lexical scopes during lowering and uses the lets map as its cache key.
+  if (command.compose) return { command, operations }
+  const numeric = new Set([
+    'time.ms', 'time.s', 'time.deltaTicks', 'sample.localIndex', 'sample.index', 'sample.ordinal', 'sample.u', 'sample.count',
+    'sample.uv.u', 'sample.uv.v', 'sample.face', 'sample.area', 'particle.ageTicks', 'particle.lifeTicks',
+    'particle.progress', 'particle.scale', 'particle.glow', 'particle.light',
+  ])
+  const phase = command.phased
+  const shadowed = new Set([...command.lets.keys(), ...[phase?.init, phase?.tick, phase?.frame, phase?.paint]
+    .flatMap(phase => phase ? [...phase.lets.keys()] : [])])
+  for (const key of ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'scale', 'glow', 'light', 'sx', 'sy', 'sz',
+    ...command.variables.keys(), ...command.state.keys(), ...phase?.state.keys() ?? []]) if (!shadowed.has(key)) numeric.add(key)
+  const layout = new FormulaSlotLayout(numeric)
+  const allFormulas = new Set<Formula>()
+  const bind = (formula: Formula) => {
+    const compiled = layout.bind(formula)
+    allFormulas.add(compiled)
+    return compiled
+  }
+  const optional = (formula: Formula | undefined) => formula && bind(formula)
+  const bindMap = (map: Map<string, Formula>) => new Map([...map].map(([name, formula]) => [name, bind(formula)]))
+  const bindPhase = ({ lets, writes }: Phase): Phase => ({ lets: bindMap(lets), writes: bindMap(writes) })
+  const compiled: EmitterCommand = { ...command, orbit: optional(command.orbit), filter: optional(command.filter), kill: optional(command.kill),
+    look: command.look.colorFormula ? { ...command.look, colorFormula: optional(command.look.colorFormula) } : command.look,
+    birth: bindMap(command.birth), motion: bindMap(command.motion), updates: bindMap(command.updates), lets: bindMap(command.lets),
+    phased: phase && { init: bindPhase(phase.init), state: bindMap(phase.state), tick: bindPhase(phase.tick),
+      frame: bindPhase(phase.frame), paint: bindPhase(phase.paint) },
+  }
+  const compiledOperations = operations.map(operation => operation.op === 'impulse' ? operation :
+    { ...operation, where: optional(operation.where), rules: operation.rules && bindMap(operation.rules) })
+  const inputsFor = (formulas: Formula[]): FormulaInputs => {
+    const knownInputs = formulas.every(formula => formula.inputs !== undefined)
+    const inputs = formulas.flatMap(formula => formula.inputs ?? [])
+    const roots = knownInputs ? new Set(inputs.map(name => name.split('.')[0])) : undefined
+    const sampleUv = !knownInputs || inputs.some(name => name === 'sample' || name === 'sample.uv' || name.startsWith('sample.uv.'))
+    return { roots, sampleUv, load: layout.loader(formulas) }
+  }
+  const defaultInputs = inputsFor([...allFormulas])
+  const reads = (...phases: Phase[]) => inputsFor([...compiled.lets.values(), ...phases.flatMap(phase => [...phase.lets.values(), ...phase.writes.values()])])
+  emitterSlots.set(compiled, { layout, base: layout.frame(), phase: layout.frame(), stages: {
+    default: defaultInputs, tick: compiled.phased ? reads(compiled.phased.tick) : defaultInputs,
+    display: compiled.phased ? reads(compiled.phased.paint, compiled.phased.frame) : defaultInputs,
+  } })
+  return { command: compiled, operations: compiledOperations }
+}
 
 export function emission(command: EmitterCommand, resolve?: PointResolver, fieldQuery?: ForceQuery,
   operations: ParticleOperation[] = [], rewindBudget = REWIND_PARTICLE_BUDGET): Preview {
-  const { sample, look, subemit } = command
   const warnings: string[] = []
   const empty = (warnings: string[] = []): Preview => ({
     anchor: command.origin, duration: 1, bounds: [command.origin], frame: () => EMPTY_FRAME, warnings,
@@ -40,7 +98,12 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     if (command.dryrun && command.compose) composeDrawSampleCount(command, resolve)
     return empty([command.dryrun ? 'warning.dryrun' : 'warning.emitterInactive'])
   }
+  const compiled = bindEmitterFormulas(command, operations)
+  command = compiled.command
+  operations = compiled.operations
+  const { sample, look, subemit } = command
   const curve = sample.kind === 'curve' ? sample : undefined
+  const curveAtTime = curve && curveEvaluator(curve.formula)
   let source: ReturnType<typeof makeSeedReader> | undefined
   const candidates = () => source ??= makeSeedReader(sample, resolve)
   const selected = composeSelectedSamples(command, index => candidates().get(index).pos)
@@ -90,13 +153,13 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   })
   const initial = before()
   let current = initial
-  const recent = new Map<number, { state: State; weight: number }>()
+  type Snapshot = { state: State; weight: number }
+  const recent = new Map<number, Snapshot>()
   let recentWeight = 0
-  const checkpoints = new Map<number, State>()
+  const checkpoints = new Map<number, Snapshot>()
+  let checkpointWeight = 0
+  const checkpointBudget = Math.floor(rewindBudget * 10 / 6)
   const trailWeight = 1 + Math.ceil(trail / 4)
-  const checkpointWeight = Math.min(peak, limit) * trailWeight + (subemit ? capacity : 0)
-  const checkpointLimit = Math.min(16, Math.max(1, Math.floor(10 * MAX_PARTICLES / checkpointWeight)))
-  const checkpointSpacing = checkpointLimit === 1 ? 25 : Math.max(1, Math.ceil((duration - initial.tick) / (checkpointLimit + 1)))
   const phased = command.phased
   const positionWrites = motionPositionWrites(phased ? undefined : command.motion)
   const phases = phased ? [phased.init, phased.tick, phased.frame, phased.paint] : []
@@ -113,7 +176,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const plainLook = look.glow ? { ...look, glow: false } : look
   const childLook = look.glow === false ? look : { ...look, glow: false }
   const anchorAt = (state: State) => add(command.origin, command.orbit
-    ? evaluateFormula(command.orbit, withLets(command, emitterClock(state.tick, state.variables)), 'vector') : zero)
+    ? evaluateFormula(command.orbit, withLets(command, emitterClock(command, state.tick, state.variables)), 'vector') : zero)
 
   function step(state: State): State {
     const tick = state.tick + 1
@@ -121,7 +184,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     const samples = cached?.length === seeds.count * COMPOSE_SAMPLE_STRIDE ? cached : undefined
     let variables = state.variables
     if (command.updates.size) {
-      const updates = withLets(command, emitterClock(tick, variables))
+      const updates = withLets(command, emitterClock(command, tick, variables))
       variables = { ...variables }
       for (const [key, formula] of command.updates) variables[key] = evaluateFormula(formula, updates, 'scalar')
     }
@@ -147,11 +210,10 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       const particle = { ...old }
       if (curve?.live) {
         const u = old.seed.u
-        const at = (time: number) => evaluateFormula(curve.formula, curveScope(u, time * 50), 'vector')
-        particle.position = add(old.position, subtract(at(tick), at(tick - 1)))
+        particle.position = add(old.position, subtract(curveAtTime!(u, tick * 50), curveAtTime!(u, (tick - 1) * 50)))
       }
       if (command.phased?.tick.writes.size) {
-        const vars = phaseValues(command.phased.tick, particleVars(command, next, particle, age, fieldQuery))
+        const vars = phaseValues(command, command.phased.tick, particleVars(command, next, particle, age, fieldQuery, 'tick'))
         particle.values = evaluateState(command.phased.tick.writes, vars, particle.values)
       }
       if (sampleProgram) {
@@ -235,18 +297,41 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     return next
   }
 
+  function keepCheckpoint(snapshot: Snapshot) {
+    const index = (snapshot.state.tick - initial.tick - 1) / CHECKPOINT_INTERVAL
+    if (!Number.isInteger(index) || checkpoints.has(snapshot.state.tick) || snapshot.weight > checkpointBudget) return
+    checkpoints.set(snapshot.state.tick, snapshot)
+    checkpointWeight += snapshot.weight
+    while (checkpointWeight > checkpointBudget) {
+      // Thin out finer intervals first to keep anchors across the whole visited timeline.
+      let evict = snapshot
+      let lowestPriority = Infinity
+      for (const entry of checkpoints.values()) {
+        const index = (entry.state.tick - initial.tick - 1) / CHECKPOINT_INTERVAL
+        const priority = index === 0 ? Infinity : index & -index
+        if (priority < lowestPriority || priority === lowestPriority && entry.state.tick > evict.state.tick) {
+          evict = entry
+          lowestPriority = priority
+        }
+      }
+      checkpoints.delete(evict.state.tick)
+      checkpointWeight -= evict.weight
+    }
+  }
+
   function at(tick: number): State {
     if (tick <= initial.tick) return initial
     if (tick === current.tick) return current
-    const cached = recent.get(tick)?.state ?? checkpoints.get(tick)
+    const cached = recent.get(tick)?.state ?? checkpoints.get(tick)?.state
     if (cached) return cached
     if (tick !== current.tick + 1) {
       let start = current.tick < tick ? current : initial
-      for (const state of checkpoints.values()) {
-        if (state.tick > start.tick && state.tick < tick) start = state
-      }
-      for (const { state } of recent.values()) {
-        if (state.tick > start.tick && state.tick < tick) start = state
+      for (let candidate = tick - 1; candidate > start.tick; candidate--) {
+        const snapshot = recent.get(candidate) ?? checkpoints.get(candidate)
+        if (snapshot) {
+          start = snapshot.state
+          break
+        }
       }
       // A replay through random() may take a different path. Discard the old future before branching.
       if (usesRandom && tick < current.tick) {
@@ -254,16 +339,20 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
           recent.delete(key)
           recentWeight -= entry.weight
         }
-        for (const key of checkpoints.keys()) if (key > start.tick) checkpoints.delete(key)
+        for (const [key, entry] of checkpoints) if (key > start.tick) {
+          checkpoints.delete(key)
+          checkpointWeight -= entry.weight
+        }
       }
       current = start
     }
     while (current.tick < tick) {
       current = step(current)
       // Retain adjacent ticks for scrubbing, with sparse checkpoints spanning longer jumps.
+      const weight = 1 + (current.particles.length + current.detached.length) * trailWeight + current.children.length
+      const snapshot = { state: current, weight }
       if (!recent.has(current.tick)) {
-        const weight = 1 + (current.particles.length + current.detached.length) * trailWeight + current.children.length
-        recent.set(current.tick, { state: current, weight })
+        recent.set(current.tick, snapshot)
         recentWeight += weight
         while (recent.size > 2 && (recentWeight > rewindBudget || recent.size > MAX_SIMULATION_TICKS + 1)) {
           const [oldest, entry] = recent.entries().next().value!
@@ -271,10 +360,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
           recent.delete(oldest)
         }
       }
-      if ((current.tick - initial.tick) % checkpointSpacing === 0 && !checkpoints.has(current.tick)) {
-        checkpoints.set(current.tick, current)
-        if (checkpoints.size > checkpointLimit) checkpoints.delete(checkpoints.keys().next().value!)
-      }
+      keepCheckpoint(snapshot)
     }
     return current
   }
@@ -456,6 +542,14 @@ export function composeDrawSampleCount(command: EmitterCommand, resolve?: PointR
 }
 
 function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: number; get(i: number): Seed } {
+  if (sample.kind === 'grid') {
+    const { count } = sample
+    const position = gridSeedPositions(sample, 'zyx')
+    const seed = (i: number): Seed => ({ i, n: count, u: progress(i, count), pos: position(i), localIndex: i })
+    if (count > MAX_CACHED_GRID_SEEDS) return { count, get: seed }
+    const cached: Seed[] = []
+    return { count, get: i => cached[i] ??= seed(i) }
+  }
   if (sample.kind === 'figure') {
     const { figure, count, samples } = sample
     const geometry = figure.shape === 'beam' ? { ...figure, shape: 'line' as const, data: { count: samples } }
@@ -483,9 +577,10 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
     if (count > MAX_RECIPE_SEEDS) throw new CommandIssue('issue.particleLimit', 0)
   }
   let params: number[] | undefined
+  const curveAtTime = sample.kind === 'curve' ? curveEvaluator(sample.formula) : undefined
   if (sample.kind === 'curve' && sample.gap !== undefined) {
-    const { formula, gap } = sample
-    const position = (u: number) => evaluateFormula(formula, curveScope(u, 0), 'vector')
+    const { gap } = sample
+    const position = (u: number) => curveAtTime!(u, 0)
     const initialCount = Math.min(33, count)
     params = Array.from({ length: initialCount }, (_, i) => progress(i, initialCount))
     let i = 0
@@ -504,12 +599,9 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
       let u = params?.[i] ?? progress(i, count)
       let pos: Vec3 = zero
       if (sample.kind === 'range') u = sample.from + i * sample.step
-      else if (sample.kind === 'grid') {
-        const [, y, z] = sample.cells
-        pos = add(sample.from, [Math.floor(i / (y * z)) * sample.step, Math.floor(i / z) % y * sample.step, i % z * sample.step])
-      } else if (sample.kind === 'text') pos = text![i]
+      else if (sample.kind === 'text') pos = text![i]
       else if (local) pos = local[Math.floor(i / repeatEach)]
-      else if (sample.kind === 'curve') pos = evaluateFormula(sample.formula, curveScope(u, 0), 'vector')
+      else if (sample.kind === 'curve') pos = curveAtTime!(u, 0)
       const asset = local?.metadata?.[Math.floor(i / repeatEach)]
       const localIndex = sample.kind === 'text' ||
         sample.kind === 'asset' && sample.target.kind !== 'mesh' && sample.target.kind !== 'image' ? -1 : i
@@ -528,7 +620,7 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
   if (command.phased) {
     const { init, state: initialState } = command.phased
     const vars = particleVars(command, state, p, 0, fieldQuery)
-    const initVars = phaseValues(init, vars)
+    const initVars = phaseValues(command, init, vars)
     p.constants = Object.fromEntries([...init.lets.keys()].map(key => [key, initVars[key]]))
     applyWrites(p, init.writes, initVars, true)
     p.values = Object.fromEntries([...initialState.keys()].map(key => [key, 0]))
@@ -550,9 +642,11 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
   return p
 }
 
-function phaseValues(phase: Phase, vars: Variables) {
+function phaseValues(command: EmitterCommand, phase: Phase, vars: Variables) {
   if (!phase.lets.size) return vars
   const scoped = { ...vars }
+  const slots = emitterSlots.get(command)
+  if (slots) slots.layout.copy(vars, scoped, slots.phase)
   for (const [key, formula] of phase.lets) setFormulaVariable(scoped, key, evaluateFormula(formula, scoped, 'value'))
   return scoped
 }
@@ -565,10 +659,10 @@ function evaluateState(rules: Map<string, Formula>, vars: Variables, before: Rec
 
 function display(command: EmitterCommand, state: State, particle: Particle, tick: number, fieldQuery?: ForceQuery) {
   if (!command.phased) return particle
-  const vars = particleVars(command, state, particle, state.tick - particle.born, fieldQuery, tick)
+  const vars = particleVars(command, state, particle, state.tick - particle.born, fieldQuery, 'display', tick)
   const point = { ...particle }
   for (const phase of [command.phased.paint, command.phased.frame]) {
-    if (phase.writes.size) applyWrites(point, phase.writes, phaseValues(phase, vars), true)
+    if (phase.writes.size) applyWrites(point, phase.writes, phaseValues(command, phase, vars), true)
   }
   return point
 }
@@ -578,15 +672,24 @@ function withLets(command: EmitterCommand, vars: Variables) {
   return vars
 }
 
-function emitterClock(tick: number, variables: Variables): Variables {
+function emitterClock(command: EmitterCommand, tick: number, variables: Variables): Variables {
   const t = tick * 50
   const scope: Variables = { t, dt: 1, time: formulaTime(t) }
   assignFormulaVariables(scope, variables)
+  const slots = emitterSlots.get(command)
+  if (slots) slots.layout.attach(scope, slots.base)
   return scope
 }
 
-function curveScope(u: number, t: number): Variables {
-  return { u, t, sample: { u }, time: formulaTime(t) }
+function curveEvaluator(formula: Formula) {
+  const cached = curvePrograms.get(formula)
+  if (cached) return cached
+  const layout = new FormulaSlotLayout(new Set(['u', 't', 'sample.u', 'time.ms', 'time.s', 'time.deltaTicks']))
+  const evaluate = layout.bind(formula)
+  const frame = layout.frame()
+  const run = (u: number, t: number) => evaluateFormula(evaluate, layout.attach({ u, t, sample: { u }, time: formulaTime(t) }, frame), 'vector')
+  curvePrograms.set(formula, run)
+  return run
 }
 
 function assignFormulaVariables(scope: Variables, source: Variables | undefined) {
@@ -626,27 +729,41 @@ function applyCachedSample(particle: Particle, samples: Float64Array) {
   return true
 }
 
-function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery, exactTick = state.tick) {
+function particleVars(command: EmitterCommand, state: State, p: Particle, age: number, fieldQuery?: ForceQuery,
+  stage: FormulaStage = 'default', exactTick = state.tick) {
   const { i, n, u, pos, asset } = p.seed
-  const position = add(p.anchor, p.position)
+  const slots = emitterSlots.get(command)
+  const inputs = slots?.stages[stage]
+  const roots = inputs?.roots
   const ordinal = p.serial
   const t = exactTick * 50
   const progress = command.life > 0 ? age / command.life : 0
   const scope: Variables = {
     i: command.phased ? ordinal : i, n, u, t, dt: 1, age, life: command.life, progress,
-    time: formulaTime(t),
-    particle: { ageTicks: age, lifeTicks: command.life, progress, scale: p.scale, glow: p.glow, light: p.light },
-    pos: p.position, initial: { pos: p.initial },
-    seed: { pos }, velocity: p.velocity, acceleration: p.acceleration, color: p.color, scale: p.scale,
-    glow: p.glow, light: p.light, sx: pos[0], sy: pos[1], sz: pos[2], world: { pos: position },
-    field: { acceleration: fieldQuery?.(position, state.tick) ?? zero },
-    sample: { localIndex: i, index: command.phased ? ordinal : p.seed.localIndex, ordinal, u, count: n,
-      normal: asset?.normal ?? zero, uv: { u: asset?.uv?.[0] ?? 0, v: asset?.uv?.[1] ?? 0 },
-      hasUv: Boolean(asset?.uv), face: asset?.face ?? -1, area: asset?.area ?? 0 },
+    pos: p.position, velocity: p.velocity, acceleration: p.acceleration, color: p.color, scale: p.scale,
+    glow: p.glow, light: p.light, sx: pos[0], sy: pos[1], sz: pos[2],
+  }
+  if (!roots || roots.has('time')) scope.time = formulaTime(t)
+  if (!roots || roots.has('particle')) scope.particle = {
+    ageTicks: age, lifeTicks: command.life, progress, scale: p.scale, glow: p.glow, light: p.light,
+  }
+  if (!roots || roots.has('initial')) scope.initial = { pos: p.initial }
+  if (!roots || roots.has('seed')) scope.seed = { pos }
+  if (!roots || roots.has('world') || roots.has('field')) {
+    const position = add(p.anchor, p.position)
+    if (!roots || roots.has('world')) scope.world = { pos: position }
+    if (!roots || roots.has('field')) scope.field = { acceleration: fieldQuery?.(position, state.tick) ?? zero }
+  }
+  if (!roots || roots.has('sample')) {
+    const sample: Variables = { localIndex: i, index: command.phased ? ordinal : p.seed.localIndex, ordinal, u, count: n,
+      normal: asset?.normal ?? zero, hasUv: Boolean(asset?.uv), face: asset?.face ?? -1, area: asset?.area ?? 0 }
+    if (!inputs || inputs.sampleUv) sample.uv = { u: asset?.uv?.[0] ?? 0, v: asset?.uv?.[1] ?? 0 }
+    scope.sample = sample
   }
   assignFormulaVariables(scope, state.variables)
   assignFormulaVariables(scope, p.constants)
   assignFormulaVariables(scope, p.values)
+  if (slots && inputs) inputs.load(scope, slots.base)
   return withLets(command, scope)
 }
 

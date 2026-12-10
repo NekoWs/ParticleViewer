@@ -2,8 +2,9 @@ import { blockLookWords, hasSceneMaterial, type Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
-import { evaluateFormula, formulaScopeSnapshot, reservedFormulaConstant, setFormulaBuiltin, setFormulaVariable,
+import { evaluateFormula, formulaReturnsNumber, FormulaSlotLayout, formulaScopeSnapshot, reservedFormulaConstant,
   validFormulaIdentifier, type Formula, type FormulaInspection, type Value, type Variables } from './formula.ts'
+import { gridSeedPositions } from './grid-seeds.ts'
 import { CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, type Vec3 } from './input.ts'
 
 type Plane = 'xz' | 'xy' | 'yz'
@@ -25,6 +26,7 @@ type Frame = { radial: Vec3; normal: Vec3; tangent: Vec3 }
 export type ComposeCommand = { kind: 'compose'; name: string; dryrun: boolean; emitters: EmitterCommand[] }
 
 const MAX_DEPTH = 12
+const offsetComponents: Record<OffsetAxis, number> = { x: 0, y: 1, z: 2, radial: 0, normal: 1, tangent: 2 }
 const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'world', 'field', 'particle']
 const fixedAliases = new Set(['sample', 'time', 'path'])
@@ -430,6 +432,64 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const guides = chain.filter(scope => scope.guide).map(scope => scope.guide!)
   const guideIndexes = new Map(guides.map((guide, index) => [guide, index]))
   const selection = draw.where && selectionPrerequisites(draw.where, draw.shape, chain)
+  const predicateInputs = new Set(draw.where?.inputs?.flatMap(input => [input, input.split('.')[0]]))
+  const shape = draw.shape
+  const gridPosition = shape.kind === 'grid' ? gridSeedPositions(shape, 'xyz') : undefined
+  const sourceFormulas = [
+    ...chain.flatMap(scope => [
+      ...scope.lets.map(binding => binding.formula),
+      ...scope.rotations.map(rotation => rotation.angle),
+      scope.guide?.radius,
+      scope.copy?.phase,
+      ...scope.paint?.lets.map(binding => binding.formula) ?? [],
+    ]),
+    ...draw.paint?.lets.map(binding => binding.formula) ?? [],
+    ...[...paintFields.values()].map(x => x.formula),
+    ...draw.offsets.map(x => x[1]),
+    ...(shape.kind === 'circle' ? [shape.radius] : shape.kind === 'curve'
+      ? [shape.position] : shape.kind === 'path' || shape.kind === 'radial' ? [shape.start, shape.end] : []),
+  ]
+  const numeric = new Set(['sample.index', 'sample.ordinal', 'sample.count', 'sample.u', 'sample.pos.x', 'sample.pos.y',
+    'sample.pos.z', 'time.ms', 'time.s', 'time.deltaTicks', 'path.u'])
+  for (const { copy } of chain) if (copy) for (const key of ['index', 'count', 'u']) numeric.add(copy.name + '.' + key)
+  const definitions = new Map<string, Formula[]>()
+  for (const { name, formula } of [...chain.flatMap(scope => scope.lets), ...paintScopes.flatMap(scope => scope.paint?.lets ?? [])]) {
+    const writers = definitions.get(name)
+    if (writers) writers.push(formula)
+    else definitions.set(name, [formula])
+  }
+  for (const input of ['i', 't']) if (!definitions.has(input)) numeric.add(input)
+  // A name can reuse a number slot only if every scope that writes it produces a number.
+  for (const [name, writers] of definitions) {
+    if (!rootNames.includes(name) && writers.every(formula => formulaReturnsNumber(formula, numeric))) numeric.add(name)
+  }
+  const slots = new FormulaSlotLayout(numeric)
+  for (const formula of sourceFormulas) if (formula) slots.bind(formula)
+  const where = draw.where
+  const offsets = draw.offsets.map(([axis, formula]) => ({
+    component: offsetComponents[axis], direction: axis === 'x' || axis === 'y' || axis === 'z' ? undefined : axis,
+    evaluate: slots.bind(formula),
+  }))
+  const shapePosition = shape.kind === 'curve' ? slots.bind(shape.position) : undefined
+  const shapeRadius = shape.kind === 'circle' ? slots.bind(shape.radius) : undefined
+  const shapeStart = 'start' in shape ? slots.bind(shape.start) : undefined
+  const shapeEnd = 'end' in shape && shape.end ? slots.bind(shape.end) : undefined
+  const writeTime = slots.writer('time', { fromInput: true, keepRecord: definitions.has('time') })
+  const writeSample = slots.writer('sample', { fromInput: true, keepRecord: definitions.has('sample') })
+  const writeCandidate = slots.writer('sample', { fromInput: true, keepRecord: true })
+  const writePath = slots.writer('path', { kind: 'builtin', fromInput: true })
+  const writeIndex = slots.writer('i')
+  const writeMillis = slots.writer('t')
+  const frameSlots = slots.frame()
+  const scopePrograms = chain.map(scope => ({
+    copyWriters: scope.copy && (['index', 'count', 'u'] as const).map(key => {
+      const path = scope.copy!.name + '.' + key
+      return [key, slots.writer(path, { fromInput: true, keepRecord: predicateInputs.has(path) })] as const
+    }),
+    phase: scope.copy?.phase && slots.bind(scope.copy.phase),
+    radius: scope.guide && slots.bind(scope.guide.radius),
+    rotations: scope.rotations.map(({ axis, angle }) => ({ axis, angle: slots.bind(angle) })),
+  }))
   const dimensions = chain.map(scope => scope.copy?.count ?? 1)
   const strides = dimensions.map((_, i) => dimensions.slice(i + 1).reduce((a, b) => a * b, draw.samples))
   const dependence = new Map<string, number>([['sample', 1], ['time', 2], ['t', 2]])
@@ -453,9 +513,10 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       const timed = (mask & 2) !== 0
       const cacheable = mask >= 0 && (timed ? size < count && size <= 1024 : size <= staticCacheBudget)
       if (cacheable && !timed) staticCacheBudget -= size
-      return { name, definition: formula, evaluate: cacheable
-        ? cacheBinding(formula, used, timed)
-        : (_flat: number, _time: number, values: Variables) => formula(values) }
+      const compiled = slots.bind(formula)
+      return { write: slots.writer(name, { kind: 'local', keepRecord: predicateInputs.has(name) }), definition: formula, evaluate: cacheable
+        ? cacheBinding(compiled, used, timed)
+        : (_flat: number, _time: number, values: Variables) => compiled(values) }
     })
   })
   const paintFor = (scope: typeof paintScopes[number]) => {
@@ -467,7 +528,8 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
         const parts = input.split('.')
         return parts.map((_, i) => parts.slice(0, i + 1).join('.'))
       }) ?? []))]
-    return { paint, fields, inputs }
+    return { lets: paint.lets.map(({ name, formula }) => ({ write: slots.writer(name, { kind: 'local' }), formula: slots.bind(formula) })),
+      fields: fields.map(([field, formula]) => [field, slots.bind(formula)] as const), inputs, frame: slots.frame() }
   }
   const scopePaints = chain.map(paintFor)
   const drawPaint = draw.paint ? paintFor(paintScopes.at(-1)!) : undefined
@@ -484,8 +546,14 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   for (const [field] of paintFields) {
     motion.set(field === 'alpha' ? 'color.a' : field, vars => (vars[resultKey] as Variables)[field])
   }
-  const compute: Formula = vars => evaluate({ ...vars }, Number(vars.i), Number(vars.t))
-  const sampleProgram: SampleProgram = (flat, time) => evaluate({ i: flat, t: time }, flat, time)
+  const compute: Formula = vars => evaluate(slots.attach({ ...vars }, frameSlots), Number(vars.i), Number(vars.t))
+  const sampleProgram: SampleProgram = (flat, time) => evaluate(sampleScope(flat, time), flat, time)
+  function sampleScope(index: number | undefined, time: number) {
+    const values = slots.attach({}, frameSlots, false)
+    if (index !== undefined) writeIndex(values, index)
+    writeMillis(values, time)
+    return values
+  }
   function evaluate(values: Variables, flat: number, time: number): Variables {
     return evaluateSample(values, flat, time, false) as Variables
   }
@@ -501,15 +569,17 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     const { u } = sample
     if (time !== timeValue.ms) timeValue = { ms: time, s: time / 1000, deltaTicks: 1 }
     const seed = values.seed as { pos: Vec3 } | undefined
-    values.time = timeValue
-    values.sample = sample
+    writeTime(values, timeValue)
+    if (selecting) writeCandidate(values, sample)
+    else writeSample(values, sample)
     const results: Variables = {}
-    const guideRadii: number[] = []
-    const paints: { paint: Paint; values: Variables; fields: [ColorField, Formula][] }[] = []
-    const placements: ({ frame: Frame; radius: number } | undefined)[] = []
-    const rotations: ([Axis, number][])[] = []
+    const guideRadii = guides.length ? new Array<number>(guides.length) : undefined
+    let paints: { program: NonNullable<ReturnType<typeof paintFor>>; values: Variables }[] | undefined
+    let placements: ({ frame: Frame; radius: number } | undefined)[] | undefined
+    let rotations: ([Axis, number][])[] | undefined
     for (let scopeIndex = 0; scopeIndex < chain.length; scopeIndex++) {
       const scope = chain[scopeIndex]
+      const program = scopePrograms[scopeIndex]
       const copy = scope.copy
       if (copy) {
         const ordinal = Math.floor(flat / strides[scopeIndex]) % copy.count
@@ -519,33 +589,37 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
           copyValue = { index: ordinal, count: copy.count, u: ordinal / (copy.guide ? copy.count : Math.max(1, copy.count - 1)) }
           copyValues.set(ordinal, copyValue)
         }
-        for (const key of ['index', 'count', 'u'] as const) values[copy.name + '.' + key] = copyValue[key]
+        for (const [key, write] of program.copyWriters!) write(values, copyValue[key])
         if (!selecting && copy.guide) {
-          const radius = guideRadii[guideIndexes.get(copy.guide)!]
-          const phase = copy.phase ? evaluateFormula(copy.phase, values, 'scalar') : 0
+          const radius = guideRadii![guideIndexes.get(copy.guide)!]
+          const phase = program.phase ? evaluateFormula(program.phase, values, 'scalar') : 0
+          placements ??= []
           placements[scopeIndex] = { frame: basis(copy.guide.plane, copyValue.u + phase), radius }
         }
       }
       for (const binding of bindings[scopeIndex]) {
         if (!selecting || selection && selection.bindings.has(binding.definition)) {
-          setFormulaVariable(values, binding.name, binding.evaluate(flat, time, values))
+          binding.write(values, binding.evaluate(flat, time, values))
         }
       }
       if (scope.guide && (!selecting || selection && selection.guides.has(scope.guide))) {
-        guideRadii[guideIndexes.get(scope.guide)!] = evaluateFormula(scope.guide.radius, values, 'scalar')
+        guideRadii![guideIndexes.get(scope.guide)!] = evaluateFormula(program.radius!, values, 'scalar')
       }
-      if (!selecting && scope.rotations.length) rotations[scopeIndex] = scope.rotations.map(({ axis, angle }) => [axis, evaluateFormula(angle, values, 'scalar')])
+      if (!selecting && program.rotations.length) {
+        rotations ??= []
+        rotations[scopeIndex] = program.rotations.map(({ axis, angle }) => [axis, evaluateFormula(angle, values, 'scalar')])
+      }
       const paint = selecting ? undefined : scopePaints[scopeIndex]
       if (paint) {
-        const scoped = formulaScopeSnapshot(values, paint.inputs)
-        paints.push({ paint: paint.paint, values: scoped, fields: paint.fields })
+        const scoped = slots.copy(values, formulaScopeSnapshot(values, paint.inputs), paint.frame)
+        paints ??= []
+        paints.push({ program: paint, values: scoped })
       }
     }
     if (selecting && selection && !selection.position && !selection.path) {
-      return evaluateWhere(draw.where!, values)
+      return evaluateWhere(where!, values)
     }
     let p: Vec3
-    const shape = draw.shape
     let frame: Frame | undefined
     if (shape.kind === 'circle') {
       frame = selecting ? undefined : circleFrames.get(index)
@@ -555,49 +629,48 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       }
     }
     if (shape.kind === 'path') {
-      const start = evaluateFormula(shape.start, values, 'scalar')
-      const end = shape.end ? evaluateFormula(shape.end, values, 'scalar') : start
+      const start = evaluateFormula(shapeStart!, values, 'scalar')
+      const end = shapeEnd ? evaluateFormula(shapeEnd, values, 'scalar') : start
       const turns = start + (end - start) * u
-      const radius = guideRadii[guideIndexes.get(shape.guide)!]
-      setFormulaBuiltin(values, 'path', { u: turns })
-      if (selecting && selection && !selection.position) return evaluateWhere(draw.where!, values)
+      const radius = guideRadii![guideIndexes.get(shape.guide)!]
+      writePath(values, { u: turns })
+      if (selecting && selection && !selection.position) return evaluateWhere(where!, values)
       frame = basis(shape.guide.plane, turns)
       p = scaled(frame.radial, radius)
-    } else if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shape.radius, values, 'scalar'))
-    else if (shape.kind === 'curve') p = [...evaluateFormula(shape.position, values, 'vector')]
+    } else if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shapeRadius!, values, 'scalar'))
+    else if (shape.kind === 'curve') p = [...evaluateFormula(shapePosition!, values, 'vector')]
     else if (shape.kind === 'figure') p = selecting ? candidate! : [...seed!.pos]
-    else if (shape.kind === 'grid') p = gridPosition(shape, index)
+    else if (shape.kind === 'grid') p = gridPosition!(index)
     else {
-      const start = evaluateFormula(shape.start, values, 'scalar')
-      const end = evaluateFormula(shape.end, values, 'scalar')
+      const start = evaluateFormula(shapeStart!, values, 'scalar')
+      const end = evaluateFormula(shapeEnd!, values, 'scalar')
       p = [start + (end - start) * u, 0, 0]
     }
     if (selecting) {
       sample.pos = p
-      return evaluateWhere(draw.where!, values)
+      return evaluateWhere(where!, values)
     }
-    for (const [axis, fn] of draw.offsets) {
-      const delta = evaluateFormula(fn, values, 'scalar')
-      if (axis === 'x' || axis === 'y' || axis === 'z') p['xyz'.indexOf(axis)] += delta
-      else if (frame) p = sum(p, scaled(frame[axis], delta))
-      else p[{ radial: 0, normal: 1, tangent: 2 }[axis]] += delta
+    for (const { component, direction, evaluate } of offsets) {
+      const delta = evaluateFormula(evaluate, values, 'scalar')
+      if (direction && frame) p = sum(p, scaled(frame[direction], delta))
+      else p[component] += delta
     }
-    for (let scopeIndex = chain.length - 1; scopeIndex >= 0; scopeIndex--) {
-      const scopedRotations = rotations[scopeIndex]
+    if (rotations || placements) for (let scopeIndex = chain.length - 1; scopeIndex >= 0; scopeIndex--) {
+      const scopedRotations = rotations?.[scopeIndex]
       if (scopedRotations) for (const [axis, angle] of scopedRotations) p = rotate(p, axis, angle)
-      const placement = placements[scopeIndex]
+      const placement = placements?.[scopeIndex]
       if (placement) {
         const { frame: f, radius } = placement
         p = sum(sum(scaled(f.radial, radius + p[0]), scaled(f.normal, p[1])), scaled(f.tangent, p[2]))
       }
     }
-    for (const { paint, values: paintValues, fields } of paints) {
-      for (const binding of paint.lets) setFormulaVariable(paintValues, binding.name, binding.formula(paintValues))
-      for (const [field, formula] of fields) results[field] =
+    if (paints) for (const { program, values: paintValues } of paints) {
+      for (const binding of program.lets) binding.write(paintValues, binding.formula(paintValues))
+      for (const [field, formula] of program.fields) results[field] =
         field === 'color' ? evaluateFormula(formula, paintValues, 'vector') : evaluateFormula(formula, paintValues, 'scalar')
     }
     if (directPaint) {
-      for (const binding of directPaint.paint.lets) setFormulaVariable(values, binding.name, binding.formula(values))
+      for (const binding of directPaint.lets) binding.write(values, binding.formula(values))
       for (const [field, formula] of directPaint.fields) results[field] =
         field === 'color' ? evaluateFormula(formula, values, 'vector') : evaluateFormula(formula, values, 'scalar')
     }
@@ -605,21 +678,6 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     return results
   }
   compute.offset = draw.at
-  const sourceFormulas = [
-    ...chain.flatMap(scope => [
-      ...scope.lets.map(binding => binding.formula),
-      ...scope.rotations.map(rotation => rotation.angle),
-      scope.guide?.radius,
-      scope.copy?.phase,
-      ...scope.paint?.lets.map(binding => binding.formula) ?? [],
-    ]),
-    ...draw.paint?.lets.map(binding => binding.formula) ?? [],
-    ...[...paintFields.values()].map(x => x.formula),
-    ...draw.offsets.map(x => x[1]),
-    ...(draw.shape.kind === 'circle' ? [draw.shape.radius] : draw.shape.kind === 'curve'
-      ? [draw.shape.position] : draw.shape.kind === 'path' || draw.shape.kind === 'radial'
-        ? [draw.shape.start, draw.shape.end] : []),
-  ]
   if (sourceFormulas.some(formula => formula?.usesRandom)) compute.usesRandom = true
   const sample = draw.shape.kind === 'figure'
     ? { kind: 'figure' as const, count, samples: draw.samples, figure: draw.shape.figure }
@@ -633,7 +691,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       const accepted: number[] = []
       const needsSeed = selection.position && draw.shape.kind === 'figure'
       for (let i = 0; i < count; i++) {
-        if (evaluateSample({ t: 0 }, i, 0, true, needsSeed ? position!(i) : undefined)) accepted.push(i)
+        if (evaluateSample(sampleScope(undefined, 0), i, 0, true, needsSeed ? position!(i) : undefined)) accepted.push(i)
       }
       const indexes = Uint32Array.from(accepted)
       if (!variesWithResolver) selected = indexes
@@ -647,12 +705,6 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     mode: hasSceneMaterial(inheritedLook) ? 'standard' : 'instanced', life,
     sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
     lets, birth: motion, motion }
-}
-
-// Grid coordinates are computed by index; the command never materializes all candidate positions.
-function gridPosition({ from, step, cells: [x, y] }: Grid, index: number): Vec3 {
-  const row = Math.floor(index / x)
-  return [from[0] + index % x * step, from[1] + row % y * step, from[2] + Math.floor(row / y) * step]
 }
 
 function evaluateWhere(where: Formula, values: Variables): boolean {

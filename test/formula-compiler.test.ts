@@ -43,3 +43,24 @@ test('long left-associative expressions compile and run without walking a deep c
   const source = 'x' + ' + 1'.repeat(8000)
   assert.equal(compileFormula(source)({ x: 2 }), 8002)
 })
+
+test('compose slots keep dynamic string results and inherited paint bindings across samples', async () => {
+  const { parseCommand } = await import('../src/command/parse.ts')
+  const { createPreview } = await import('../src/preview/create-preview.ts')
+  const { command, issue } = parseCommand(`pdraw particle compose slots at ~ ~ ~ {
+    let x = sample.u;
+    let label = ease_linear("x", 1, 0);
+    look { alpha = x; }
+    repeat 2 as row {
+      let x = 2 + row.index;
+      draw curve vec3(label == "xNaN" ? x : 0, sample.ordinal, 0) render points samples 2;
+    }
+  }`)
+  assert.ok(command, JSON.stringify(issue))
+  const model = createPreview(command)
+  for (const time of [0, 1, 0]) {
+    const points = model.frame(time).points
+    assert.deepEqual(points.map(point => [point.position[0] - model.anchor[0], point.position[1], point.color[3]]),
+      [[2, 0, 0], [2, 1, 1], [3, 0, 0], [3, 1, 1]])
+  }
+})

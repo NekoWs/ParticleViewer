@@ -7,6 +7,7 @@ import { hidesTrailHead } from '../src/command/appearance.ts'
 import { chatCommand } from '../src/command/input.ts'
 import { copyCommands, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
+import { emission } from '../src/preview/emission.ts'
 import { exampleGroups, examples } from '../src/ui/examples.ts'
 import { Timeline, timecode } from '../src/ui/timeline.ts'
 
@@ -205,6 +206,30 @@ test('reverse scrubbing reuses visited emitter ticks and their fractional frames
   const afterForward = evaluations
   for (let tick = frames.length - 1; tick >= 0; tick--) assert.deepEqual(model.frame(tick + .5), frames[tick])
   assert.equal(evaluations, afterForward)
+})
+
+test('emitter seeks resume from a checkpoint with update, trail and subemitter state', () => {
+  const { command, issue } = parseCommand('/pdraw particle emitter sparks sample count 4 with variable phase 0 ' +
+    'update set phase "phase + 1" move { pos.y = phase / 50 + u } rate 2 life 8 window 0 for 180 ' +
+    'subemit count 1 life 4 speed 1 scale 1 look trail 4 trail_linger 3 start')
+  assert.ok(command?.kind === 'emitter', issue?.key)
+  const update = command.updates.get('phase')!
+  let evaluations = 0
+  command.updates.set('phase', vars => {
+    evaluations++
+    return update(vars)
+  })
+  const model = emission(command, undefined, undefined, [], 700)
+  const expected = model.frame(57.5)
+  assert.ok(expected.trails?.length)
+  assert.ok(expected.points.some(point => point.life === 4))
+  model.frame(179)
+
+  const beforeRewind = evaluations
+  model.frame(48)
+  assert.equal(evaluations, beforeRewind)
+  assert.deepEqual(model.frame(57.5), expected)
+  assert.equal(evaluations - beforeRewind, 10)
 })
 
 test('rewinding past retained ticks never blends two random emitter histories', () => {

@@ -3,12 +3,21 @@ import { fbm, mulberry, noise3D } from './noise.ts'
 
 export type Value = number | boolean | string | number[] | { [key: string]: Value }
 const builtinRoots = Symbol('formulaBuiltinRoots')
-export type Variables = Record<string, Value> & { [builtinRoots]?: Readonly<Record<string, Value>> }
+const formulaSlots = Symbol('formulaSlots')
+export type Variables = Record<string, Value> & {
+  [builtinRoots]?: Readonly<Record<string, Value>>
+  [formulaSlots]?: FormulaSlots
+}
 
 // Keep names of real input objects independent from a same-named bare local.
 const builtinNamespaces = new Set(['sample', 'time', 'particle', 'pos', 'initial', 'seed', 'color', 'velocity',
   'acceleration', 'world', 'field', 'nearestEntity', 'neighbor', 'event', 'path'])
 export function setFormulaVariable(scope: Variables, name: string, value: Value) {
+  assignFormulaVariable(scope, name, value)
+  scope[formulaSlots]?.layout.refresh(scope, name)
+}
+
+function assignFormulaVariable(scope: Variables, name: string, value: Value) {
   if (builtinNamespaces.has(name) && Object.hasOwn(scope, name) && !Object.hasOwn(scope[builtinRoots] ?? {}, name)) {
     scope[builtinRoots] = { ...scope[builtinRoots], [name]: scope[name] }
   }
@@ -16,6 +25,11 @@ export function setFormulaVariable(scope: Variables, name: string, value: Value)
 }
 
 export function setFormulaBuiltin(scope: Variables, name: string, value: Value) {
+  assignFormulaBuiltin(scope, name, value)
+  scope[formulaSlots]?.layout.refresh(scope, name)
+}
+
+function assignFormulaBuiltin(scope: Variables, name: string, value: Value) {
   if (Object.hasOwn(scope, name)) scope[builtinRoots] = { ...scope[builtinRoots], [name]: value }
   else scope[name] = value
 }
@@ -150,6 +164,8 @@ type FormulaNode =
   | { kind: 'binary'; left: FormulaNode; steps: BinaryStep[] }
   | { kind: 'conditional'; condition: FormulaNode; whenTrue: FormulaNode; whenFalse: FormulaNode }
   | { kind: 'when'; subject: FormulaNode; choices: { label: FormulaNode; result: FormulaNode }[]; otherwise: FormulaNode }
+type Reference = Extract<FormulaNode, { kind: 'variable' | 'member' | 'rand01' }>
+const formulaTrees = new WeakMap<Formula, FormulaNode>()
 const numberToken = /^(?:\d|\.\d)/
 const identifier = /^[A-Za-z_]\w*$/
 export const formulaComponents: Readonly<Record<string, number>> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
@@ -176,6 +192,9 @@ export const formulaMathMembers = (hintContext?: HintContext) => [
 // Game vector length is sqrt(sum of squares), not a scaled hypot: threshold tests need the same rounding.
 const composeLength = (v: Value) => Array.isArray(v) && v.length >= 2 && v.length <= 4 ?
   Math.sqrt(v.reduce((sum, x) => sum + x * x, 0)) : NaN
+const numericCalls = new Set([composeLength, ...[...mathFunctions, 'ln', 'random', 'noise', 'fbm', 'int', 'float', 'norm',
+  'remap', 'hash', 'clamp', 'fract', 'mod', 'step', 'smoothstep',
+  'length', 'dot', 'rand'].map(name => functions[name])])
 const composeInternalName = (name: string) => name.startsWith('__pd')
 
 export function formulaNameKind(name: string) {
@@ -533,7 +552,10 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
 
   const node = expression()
   if (cursor !== stream.length) fail()
-  const evaluate = compileFormulaNode(node)
+  // Block lowering binds slots before playback. The editor can still evaluate its standalone AST.
+  let ordinary: Formula | undefined
+  const evaluate: Formula = compose ? vars => (ordinary ??= compileFormulaNode(node))(vars) : compileFormulaNode(node)
+  formulaTrees.set(evaluate, node)
   evaluate.inputs = inputNames(stream)
   if (names?.has('rand01') && stream.some((token, i) => token.text === 'rand01' && stream[i + 1]?.text === '(')) {
     evaluate.inputs = [...new Set([...evaluate.inputs, 'sample.ordinal'])]
@@ -555,8 +577,15 @@ function builtinMember(vars: Variables, { root, members }: QualifiedMember) {
 }
 
 function sampleRandom(vars: Variables, channel: number) {
+  return channelRandom(sampleOrdinal(vars), channel)
+}
+
+function sampleOrdinal(vars: Variables) {
   const sample = vars[builtinRoots]?.sample ?? vars.sample
-  const ordinal = memberValue(sample, 'ordinal') ?? vars.i
+  return memberValue(sample, 'ordinal') ?? vars.i
+}
+
+function channelRandom(ordinal: Value, channel: number) {
   const hash = Math.sin((Number(ordinal) + 1) * 12.9898 + (channel + 1) * 78.233) * 43758.5453
   return hash - Math.floor(hash)
 }
@@ -583,18 +612,200 @@ function matches(value: Value, label: Value) {
 
 let canGenerateFormula = true
 
-function compileFormulaNode(node: FormulaNode): Formula {
+type Slot = { index: number; numeric: boolean; read: Formula; direct?: string; member?: QualifiedMember }
+type OtherValue = Exclude<Value, number> | typeof undefinedSlot | undefined
+type SlotEvaluator = (vars: Variables, numbers: Float64Array, others: OtherValue[]) => Value
+type FormulaSlots = { layout: FormulaSlotLayout; numbers: Float64Array; others: OtherValue[] }
+const undefinedSlot = Symbol('undefinedFormulaInput')
+
+function readSlot(numbers: Float64Array, others: OtherValue[], index: number): Value {
+  const value = others[index]
+  return (value === undefinedSlot ? undefined : value ?? numbers[index]) as Value
+}
+
+function writeSlot(frame: FormulaSlots, { index, numeric }: Slot, value: Value) {
+  if (numeric || typeof value === 'number') {
+    frame.numbers[index] = typeof value === 'number' ? value : NaN
+    if (!numeric) frame.others[index] = undefined
+  } else frame.others[index] = value === undefined ? undefinedSlot : value
+}
+
+/** Bind all variable references before allocating the fixed-width frame for a command. */
+export class FormulaSlotLayout {
+  private readonly slots = new Map<string, Slot>()
+  private readonly writes = new Map<string, Slot[]>()
+  private readonly compiled = new WeakMap<Formula, Formula>()
+  private readonly readers = new WeakMap<Formula, Set<Slot>>()
+  private readonly numeric: ReadonlySet<string>
+
+  constructor(numeric: ReadonlySet<string> = new Set()) {
+    this.numeric = numeric
+  }
+
+  bind(formula: Formula): Formula {
+    const previous = this.compiled.get(formula)
+    if (previous) return previous
+    const node = formulaTrees.get(formula)
+    if (!node || !canGenerateFormula) return formula
+    const used = new Set<Slot>()
+    const compiled = compileFormulaNode(node, reference => {
+      const slot = this.reference(reference)
+      if (slot) used.add(slot)
+      return slot
+    })
+    if (!compiled) return formula
+    const evaluate: Formula = vars => {
+      const frame = vars[formulaSlots]
+      return frame?.layout === this ? compiled(vars, frame.numbers, frame.others) : formula(vars)
+    }
+    evaluate.offset = formula.offset
+    evaluate.inputs = formula.inputs
+    evaluate.usesRandom = formula.usesRandom
+    this.compiled.set(formula, evaluate)
+    this.readers.set(evaluate, used)
+    return evaluate
+  }
+
+  frame(): FormulaSlots {
+    return { layout: this, numbers: new Float64Array(this.slots.size), others: Array<OtherValue>(this.slots.size).fill(undefined) }
+  }
+
+  attach(vars: Variables, frame = this.frame(), load = true) {
+    vars[formulaSlots] = frame
+    if (load) for (const slot of this.slots.values()) writeSlot(frame, slot, slot.read(vars))
+    else {
+      frame.numbers.fill(NaN)
+      frame.others.fill(undefined)
+    }
+    return vars
+  }
+
+  loader(formulas: readonly Formula[]) {
+    const readers = new Set<Slot>()
+    for (const formula of formulas) for (const slot of this.readers.get(formula) ?? []) readers.add(slot)
+    const slots = [...readers]
+    return (vars: Variables, frame: FormulaSlots) => {
+      vars[formulaSlots] = frame
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i]
+        writeSlot(frame, slot, slot.read(vars))
+      }
+    }
+  }
+
+  copy(source: Variables, target: Variables, frame: FormulaSlots) {
+    const before = source[formulaSlots]!
+    frame.numbers.set(before.numbers)
+    for (let i = 0; i < before.others.length; i++) frame.others[i] = before.others[i]
+    target[formulaSlots] = frame
+    return target
+  }
+
+  refresh(vars: Variables, name: string) {
+    const refs = this.writes.get(name)
+    if (refs) for (const slot of refs) writeSlot(vars[formulaSlots]!, slot, slot.read(vars))
+  }
+
+  writer(name: string, { kind = 'plain', fromInput = false, keepRecord = false }:
+    { kind?: 'plain' | 'local' | 'builtin'; fromInput?: boolean; keepRecord?: boolean } = {}) {
+    const refs = this.writes.get(name)
+    // A bare local with no qualified readers lives entirely in the frame.
+    if (canGenerateFormula && !keepRecord && kind !== 'builtin' && !builtinNamespaces.has(name)) {
+      if (!refs) return () => {}
+      const [slot] = refs
+      if (refs.length === 1 && slot.direct === name) {
+        if (slot.numeric) return (vars: Variables, value: Value) => {
+          vars[formulaSlots]!.numbers[slot.index] = typeof value === 'number' ? value : NaN
+        }
+        return (vars: Variables, value: Value) => writeSlot(vars[formulaSlots]!, slot, value)
+      }
+    }
+    const write = kind === 'local' ? assignFormulaVariable : kind === 'builtin' ? assignFormulaBuiltin :
+      (vars: Variables, name: string, value: Value) => { vars[name] = value }
+    const updates = refs?.map(slot => {
+      if (slot.direct === name && kind !== 'builtin' || fromInput && slot.member?.path === name) {
+        return (frame: FormulaSlots, _vars: Variables, value: Value) => writeSlot(frame, slot, value)
+      }
+      if (fromInput && slot.numeric && slot.member?.root === name && slot.member.members.length === 1) {
+        const member = slot.member.members[0]
+        return (frame: FormulaSlots, _vars: Variables, value: Value) => {
+          frame.numbers[slot.index] = (value as Variables)[member] as number ?? NaN
+        }
+      }
+      return (frame: FormulaSlots, vars: Variables) => writeSlot(frame, slot, slot.read(vars))
+    })
+    const slotOnly = canGenerateFormula && fromInput && !keepRecord && kind === 'plain' && refs?.every(slot =>
+      slot.direct === name || slot.numeric && slot.member?.root === name && slot.member.members.length === 1)
+    return (vars: Variables, value: Value) => {
+      if (!slotOnly) write(vars, name, value)
+      if (updates) {
+        const frame = vars[formulaSlots]!
+        for (const update of updates) update(frame, vars, value)
+      }
+    }
+  }
+
+  private reference(node: Reference): Slot | undefined {
+    if (node.kind === 'member' && !node.qualified) return
+    const path = node.kind === 'member' ? [node.qualified!.root, ...node.qualified!.members].join('.') : undefined
+    const name = node.kind === 'variable' ? node.name : path ?? 'rand01()'
+    const key = node.kind === 'member' && node.qualified!.path === undefined ? ':' + name : name
+    const existing = this.slots.get(key)
+    if (existing) return existing
+    const slot: Slot = { index: this.slots.size, numeric: this.numeric.has(name),
+      read: node.kind === 'rand01' ? sampleOrdinal : node.kind === 'variable' ?
+        vars => Object.hasOwn(vars, name) ? vars[name] : NaN : vars => interpretFormula(node, vars),
+      direct: node.kind === 'variable' ? name : undefined, member: node.kind === 'member' ? node.qualified : undefined }
+    this.slots.set(key, slot)
+    const watched = node.kind === 'variable' ? [name] : node.kind === 'rand01' ? ['i', 'sample'] :
+      [node.qualified!.root, ...(node.qualified!.path ? node.qualified!.members.map((_, i) =>
+        [node.qualified!.root, ...node.qualified!.members.slice(0, i + 1)].join('.')) : [])]
+    for (const name of watched) {
+      const refs = this.writes.get(name)
+      if (refs) refs.push(slot)
+      else this.writes.set(name, [slot])
+    }
+    return slot
+  }
+}
+
+export function formulaReturnsNumber(formula: Formula, numeric: ReadonlySet<string>): boolean {
+  const tree = formulaTrees.get(formula)
+  return tree !== undefined && isNumber(tree)
+
+  function isNumber(node: FormulaNode): boolean {
+    switch (node.kind) {
+      case 'literal': return typeof node.value === 'number'
+      case 'variable': return numeric.has(node.name)
+      case 'rand01': return true
+      case 'call': return numericCalls.has(node.fn as (...args: never[]) => Value)
+      case 'member': return Boolean(node.qualified && numeric.has([node.qualified.root, ...node.qualified.members].join('.')))
+      case 'unary': return node.operator !== '!' && isNumber(node.operand)
+      case 'binary': return isNumber(node.left) && node.steps.every(({ operator, right }) =>
+        (operators[operator][0] >= 5 || operator === '&&' || operator === '||') && isNumber(right))
+      case 'conditional': return isNumber(node.whenTrue) && isNumber(node.whenFalse)
+      case 'when': return isNumber(node.otherwise) && node.choices.every(choice => isNumber(choice.result))
+      default: return false
+    }
+  }
+}
+
+function compileFormulaNode(node: FormulaNode): Formula
+function compileFormulaNode(node: FormulaNode, resolve: (node: Reference) => Slot | undefined): SlotEvaluator | undefined
+function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Slot | undefined): Formula | SlotEvaluator | undefined {
   if (node.kind === 'literal') return () => node.value
-  if (node.kind === 'variable') return vars => Object.hasOwn(vars, node.name) ? vars[node.name] : NaN
-  if (!canGenerateFormula) return vars => interpretFormula(node, vars)
+  if (node.kind === 'variable' && !resolve) return (vars: Variables) => Object.hasOwn(vars, node.name) ? vars[node.name] : NaN
+  if (!canGenerateFormula) return resolve ? undefined : (vars: Variables) => interpretFormula(node, vars)
 
   const lines: string[] = []
   const bindings: (FormulaCall | QualifiedMember)[] = []
+  const numeric = new Set<string>()
   let nextLocal = 0
   const local = () => 'r' + nextLocal++
-  const save = (expr: string) => {
+  const save = (expr: string, number = false) => {
     const id = local()
     lines.push(`const ${id} = ${expr};`)
+    if (number) numeric.add(id)
     return id
   }
   const bind = (value: FormulaCall | QualifiedMember) => `bindings[${bindings.push(value) - 1}]`
@@ -602,14 +813,25 @@ function compileFormulaNode(node: FormulaNode): Formula {
   // Append statements in evaluation order and return a reference to their result.
   // Only emit compiler syntax, allowlisted operators, and encoded literals. Bind callable values separately.
   function emit(node: FormulaNode): string {
+    if (resolve && (node.kind === 'variable' || node.kind === 'member' || node.kind === 'rand01')) {
+      const slot = resolve(node)
+      if (slot) {
+        const access = slot.numeric ? `numbers[${slot.index}]` : `readSlot(numbers, others, ${slot.index})`
+        return save(node.kind === 'rand01' ? `channelRandom(${access}, ${node.channel})` : access, slot.numeric || node.kind === 'rand01')
+      }
+    }
     switch (node.kind) {
-      case 'literal': return typeof node.value === 'string' ? JSON.stringify(node.value) : String(node.value)
+      case 'literal': {
+        const literal = typeof node.value === 'string' ? JSON.stringify(node.value) : String(node.value)
+        if (typeof node.value === 'number') numeric.add(literal)
+        return literal
+      }
       case 'variable': {
         const key = JSON.stringify(node.name)
         return save(`hasOwn(vars, ${key}) ? vars[${key}] : NaN`)
       }
       case 'rand01': return save(`sampleRandom(vars, ${node.channel})`)
-      case 'call': return save(`${bind(node.fn)}(${node.args.map(emit).join(', ')})`)
+      case 'call': return save(`${bind(node.fn)}(${node.args.map(emit).join(', ')})`, numericCalls.has(node.fn as (...args: never[]) => Value))
       case 'vector': return save(`[${node.items.map(item => save(`Number(${emit(item)})`)).join(', ')}]`)
       case 'member': {
         const name = JSON.stringify(node.name)
@@ -634,6 +856,7 @@ function compileFormulaNode(node: FormulaNode): Formula {
         const operand = emit(node.operand)
         if (node.operator === '!') return save(`!${operand}`)
         const subtract = node.operator === '-'
+        if (numeric.has(operand)) return subtract ? save(`0 - ${operand}`, true) : operand
         return save(`typeof ${operand} === 'number' ? ${subtract ? '0 - ' : ''}${operand} : numericUnary(${operand}, ${subtract})`)
       }
       case 'binary': {
@@ -648,8 +871,10 @@ function compileFormulaNode(node: FormulaNode): Formula {
           }
           const value = emit(right)
           const native = operator === '^' ? '**' : operator === '==' || operator === '!=' ? operator + '=' : operator
-          left = save(`typeof ${left} === 'number' && typeof ${value} === 'number' ? ` +
-            `${left} ${native} ${value} : binary(${left}, ${value}, ${JSON.stringify(operator)})`)
+          const operation = `${left} ${native} ${value}`
+          left = numeric.has(left) && numeric.has(value) ? save(operation, operators[operator][0] >= 5) :
+            save(`typeof ${left} === 'number' && typeof ${value} === 'number' ? ` +
+              `${operation} : binary(${left}, ${value}, ${JSON.stringify(operator)})`)
         }
         return left
       }
@@ -677,14 +902,15 @@ function compileFormulaNode(node: FormulaNode): Formula {
 
   lines.push(`return ${emit(node)};`)
   try {
+    const parameters = resolve ? 'vars, numbers, others' : 'vars'
     const factory = new Function('bindings', 'hasOwn', 'memberValue', 'builtinMember', 'sampleRandom', 'numericUnary',
-      'binary', 'matches', `"use strict"; return vars => {\n${lines.join('\n')}\n};`)
-    return factory(bindings, Object.hasOwn, memberValue, builtinMember, sampleRandom, numericUnary, binary, matches)
+      'binary', 'matches', 'readSlot', 'channelRandom', `"use strict"; return (${parameters}) => {\n${lines.join('\n')}\n};`)
+    return factory(bindings, Object.hasOwn, memberValue, builtinMember, sampleRandom, numericUnary, binary, matches, readSlot, channelRandom)
   } catch (error) {
     // Keep the command usable under a Content Security Policy that forbids dynamic compilation.
     if (!(error instanceof EvalError)) throw error
     canGenerateFormula = false
-    return vars => interpretFormula(node, vars)
+    return resolve ? undefined : (vars: Variables) => interpretFormula(node, vars)
   }
 }
 
