@@ -34,6 +34,7 @@
   "textures.loading": "正在加载粒子贴图…",
   "textures.missing": "无法加载贴图 {name}。可导入相应资源后重试。",
   "editor.title": "命令编辑器",
+  "editor.tools": "更多编辑工具",
   "dock.editor": "编辑器吸附位置",
   "dock.top": "上方",
   "dock.right": "右侧",

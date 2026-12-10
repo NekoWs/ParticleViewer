@@ -23,14 +23,13 @@ test('native grid takes its count from bounds and uses X, Y, Z sample order', ()
   assert.equal(createPreview(parsed(compose('draw grid from 0 0 0 to 0.3 0 0 step 0.1 render points'))).frame(0).count, 4)
 })
 
-test('emitter grid seeds retain Z, Y, X order and respect the declared origin across previews', () => {
+test('emitter grid seeds use the game’s X, Y, Z order and respect the declared origin across previews', () => {
   const command = parsed('pdraw particle emitter grid at ~10 ~20 ~30 ' +
     'sample grid from -0.5 1 2 to 0 1.5 3 step 0.5 rate all burst')
   const expected = [
-    [9.5, 21, 32], [9.5, 21, 32.5], [9.5, 21, 33],
-    [9.5, 21.5, 32], [9.5, 21.5, 32.5], [9.5, 21.5, 33],
-    [10, 21, 32], [10, 21, 32.5], [10, 21, 33],
-    [10, 21.5, 32], [10, 21.5, 32.5], [10, 21.5, 33],
+    [9.5, 21, 32], [10, 21, 32], [9.5, 21.5, 32], [10, 21.5, 32],
+    [9.5, 21, 32.5], [10, 21, 32.5], [9.5, 21.5, 32.5], [10, 21.5, 32.5],
+    [9.5, 21, 33], [10, 21, 33], [9.5, 21.5, 33], [10, 21.5, 33],
   ]
   for (let i = 0; i < 2; i++) {
     assert.deepEqual(createPreview(command).frame(0).points.map(point => point.position), expected)
@@ -43,8 +42,9 @@ test('the ParticleDrawing server grid emitter begins with the same ordered, filt
   assert.equal(command.kind, 'emitter')
   assert.equal(command.sample.count, 10000)
   const model = createPreview(command)
-  assert.deepEqual(model.frame(0).points.map(point => point.position.map((value, axis) => value - model.anchor[axis])),
-    Array.from({ length: 64 }, (_, i) => [0, 0, i]))
+  for (const [tick, expected] of [[0, [[0, 0, 0]]], [1, [[0, 0, 0], [0, 0, 1]]]] as const) {
+    assert.deepEqual(model.frame(tick).points.map(point => point.position.map((value, axis) => value - model.anchor[axis])), expected)
+  }
 })
 
 test('the approved annular grid creates 948 points in preview and CLI validation', () => {

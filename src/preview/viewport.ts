@@ -32,7 +32,7 @@ export class Viewport {
   constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets,
     captureSize?: CaptureSize) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true })
-    this.scene = new SceneRenderer(this.renderer, assets, this.touch.matches ? 2048 : MAX_PARTICLES)
+    this.scene = new SceneRenderer(this.renderer, assets, this.touch.matches ? 2048 : MAX_PARTICLES, this.touch.matches && !captureSize)
     this.host.append(this.renderer.domElement)
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
     if (!captureSize) suppressOrbitContextMenu(this.renderer.domElement)

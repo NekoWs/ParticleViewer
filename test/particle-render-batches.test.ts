@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DepthTexture, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, PerspectiveCamera, Scene, ShaderMaterial, Vector3, ZeroFactor } from 'three'
+import { DepthTexture, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, PerspectiveCamera, Scene, ShaderMaterial, Vector3, ZeroFactor } from 'three'
 import { ParticleAssets } from '../src/assets/particle-assets.ts'
 import { TextureAlpha } from '../src/assets/texture-alpha.ts'
 import { softDotHdTexture, textureCandidates } from '../src/assets/texture-reference.ts'
@@ -80,6 +80,66 @@ test('sprite batches retain particles after the per-command limit and hide stale
   const invisible: Point = { ...point, color: [1, 1, 1, 0] }
   sprites.write([...points.slice(1).fill(invisible), point], camera)
   assert.deepEqual(visibleCounts(), [1])
+})
+
+test('shared billboard appearance uploads once and restores individual attributes when the frame varies', () => {
+  const scene = new Scene()
+  const fixture = new ParticleAssets(() => {})
+  const sample = fixture.sample.bind(fixture)
+  let calls = 0
+  fixture.sample = (...args) => { calls++; return sample(...args) }
+  const sprites = new Sprites(scene, fixture, transparency, batchSize)
+  const points = Array.from({ length: 60 }, (_, i): Point => ({ ...point, position: [i, 0, -2], age: 1, life: 20 }))
+  const geometry = () => (scene.children[0] as Mesh<InstancedBufferGeometry>).geometry
+  sprites.write(points, camera)
+  const tint = geometry().getAttribute('tint') as InstancedBufferAttribute
+  const center = geometry().getAttribute('center') as InstancedBufferAttribute
+  const { version } = tint
+  assert.equal(calls, 1)
+  assert.equal(tint.count, 1)
+  assert.ok(tint.meshPerAttribute >= points.length)
+
+  points[17].position[1] = 2
+  sprites.write(points, camera)
+  assert.equal(calls, 2)
+  assert.equal(tint.version, version)
+  assert.equal(center.version, 2)
+  assert.equal(center.getY(17), 2)
+
+  points[17].color = [0, 0, 1, 1]
+  sprites.write(points, camera)
+  const variedTint = geometry().getAttribute('tint') as InstancedBufferAttribute
+  assert.equal(variedTint.meshPerAttribute, 1)
+  assert.equal(variedTint.getX(17), 0)
+  assert.equal(variedTint.getX(18), 1)
+})
+
+test('mobile depth writes only cutouts with nearest filters and fully opaque surviving fragments', () => {
+  const fixture = new ParticleAssets(() => {})
+  const white = fixture.sample(undefined, undefined, 0, 1)
+  const texture = white.image.texture.clone()
+  const rgba = Uint8Array.of(255, 255, 255, 255, 255, 255, 255, 0)
+  const image = { ...white.image, width: 2, texture, alpha: new TextureAlpha(rgba, 2, 1) }
+  fixture.sample = () => ({ ...white, image })
+  const desktop = new Sprites(new Scene(), fixture, transparency, batchSize)
+  const mobile = new Sprites(new Scene(), fixture, transparency, batchSize, undefined, true)
+  const solid = { ...point, look: {} }
+  desktop.write([solid], camera)
+  mobile.write([solid], camera)
+  assert.equal(desktop.hasTranslucency, true)
+  assert.equal(mobile.hasTranslucency, false)
+  assert.equal(mobile.hasOpaque, true)
+
+  mobile.write([{ ...solid, color: [1, 1, 1, .5] }], camera)
+  assert.equal(mobile.hasTranslucency, true)
+  texture.magFilter = LinearFilter
+  mobile.write([solid], camera)
+  assert.equal(mobile.hasTranslucency, true)
+  texture.magFilter = NearestFilter
+  rgba[7] = 128
+  image.alpha = new TextureAlpha(rgba, 2, 1)
+  mobile.write([solid], camera)
+  assert.equal(mobile.hasTranslucency, true)
 })
 
 test('cube UV grids share the parent material batch and carry the seed index into each instance', () => {

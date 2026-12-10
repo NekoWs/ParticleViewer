@@ -613,6 +613,7 @@ function matches(value: Value, label: Value) {
 let canGenerateFormula = true
 
 type Slot = { index: number; numeric: boolean; read: Formula; direct?: string; member?: QualifiedMember }
+type SlotIndex = Pick<Slot, 'index' | 'numeric'>
 type OtherValue = Exclude<Value, number> | typeof undefinedSlot | undefined
 type SlotEvaluator = (vars: Variables, numbers: Float64Array, others: OtherValue[]) => Value
 type FormulaSlots = { layout: FormulaSlotLayout; numbers: Float64Array; others: OtherValue[] }
@@ -790,9 +791,33 @@ export function formulaReturnsNumber(formula: Formula, numeric: ReadonlySet<stri
   }
 }
 
+/** Compile a closed formula for a caller that supplies all of its inputs as numbers. */
+export function compileNumericSlots(formula: Formula, inputs: ReadonlyMap<string, number>) {
+  const node = formulaTrees.get(formula)
+  if (!node || formula.usesRandom || !canGenerateFormula) return
+  const reads = new Set<number>()
+  let closed = true
+  const evaluate = compileFormulaNode(node, node => {
+    const name = node.kind === 'variable' ? node.name : node.kind === 'member' && node.qualified ?
+      [node.qualified.root, ...node.qualified.members].join('.') : undefined
+    const index = name === undefined ? undefined : inputs.get(name)
+    if (index === undefined) {
+      // Computed receivers like vec3(...).x still evaluate their children. A named input must be bound.
+      if (node.kind !== 'member' || node.qualified) closed = false
+      return
+    }
+    reads.add(index)
+    return { index, numeric: true }
+  })
+  if (closed && evaluate) return { reads, evaluate: (numbers: Float64Array) => evaluate(emptyScope, numbers, emptyValues) }
+}
+
+const emptyScope: Variables = {}
+const emptyValues: OtherValue[] = []
+
 function compileFormulaNode(node: FormulaNode): Formula
-function compileFormulaNode(node: FormulaNode, resolve: (node: Reference) => Slot | undefined): SlotEvaluator | undefined
-function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Slot | undefined): Formula | SlotEvaluator | undefined {
+function compileFormulaNode(node: FormulaNode, resolve: (node: Reference) => SlotIndex | undefined): SlotEvaluator | undefined
+function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => SlotIndex | undefined): Formula | SlotEvaluator | undefined {
   if (node.kind === 'literal') return () => node.value
   if (node.kind === 'variable' && !resolve) return (vars: Variables) => Object.hasOwn(vars, node.name) ? vars[node.name] : NaN
   if (!canGenerateFormula) return resolve ? undefined : (vars: Variables) => interpretFormula(node, vars)

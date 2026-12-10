@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { formulaDraftCompletion } from '../src/command/completion.ts'
+import { commandCompletion, formulaDraftCompletion } from '../src/command/completion.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import { diagnosticText } from '../src/i18n/diagnostics.ts'
@@ -69,4 +69,41 @@ test('formula editor deprecates builtin i without deprecating a local i', () => 
   }
   assert.equal(suggestion('{ draw curve vec3(i, 0, 0) render points samples 1; }')?.replacement, 'sample.ordinal')
   assert.equal(suggestion('{ let i = 2; draw curve vec3(i, 0, 0) render points samples 1; }')?.replacement, undefined)
+})
+
+test('flat draw and emitter glow modes match compose and retain legacy flags', () => {
+  const modes = [
+    ['glow additive', true, true], ['glow normal', true, false], ['glow none', false, false],
+    ['glow', true, undefined], ['glow true', true, undefined], ['glow false', false, undefined],
+    ['glow additive false', true, false], ['glow normal additive true', true, true], ['additive true glow normal', true, true],
+  ] as const
+  for (const [options, glow, additive] of modes) {
+    for (const source of [
+      `pdraw particle draw line from ~ ~ ~ to ~1 ~ ~ count 2 look ${options}`,
+      `pdraw particle emitter gl at ~ ~ ~ sample count 2 look ${options} rate all burst instanced`,
+    ]) {
+      const { look } = preview(source).frame(0).points[0]
+      assert.equal(look.glow, glow, source)
+      assert.equal(look.additive, additive, source)
+    }
+  }
+  const prefix = 'pdraw particle emitter gl look glow '
+  const labels = commandCompletion(prefix, prefix.length)?.options.map(option => option.label)
+  assert.ok(labels)
+  assert.ok(labels.includes('additive') && labels.includes('normal') && labels.includes('none'))
+  assert.ok(!labels.includes('true') && !labels.includes('false'))
+})
+
+test('emitter edits resolve implied glow blending against explicit overrides', () => {
+  const base = 'pdraw particle emitter edited at ~ ~ ~ sample count 1 look '
+  for (const [initial, edit, glow, additive] of [
+    ['glow additive', 'look glow normal', true, false],
+    ['glow additive', 'without look.glow', undefined, undefined],
+    ['additive true glow none', 'look glow normal', true, true],
+    ['additive false glow additive', 'without look.additive', true, true],
+  ] as const) {
+    const source = `${base}${initial}\npdraw particle emitter edit edited ${edit}\npdraw particle burst edited instanced`
+    const { look } = preview(source).frame(0).points[0]
+    assert.deepEqual([look.glow, look.additive], [glow, additive], source)
+  }
 })

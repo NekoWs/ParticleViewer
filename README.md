@@ -107,6 +107,8 @@ pdraw particle emitter sparks at ~ ~ ~ {
 
 Bare built-in reads such as `i`, `t`, and `age` are **deprecated and will be removed at Release**; use qualified fields in new commands. In flat emitters, `sample.ordinal` is the sequence number and `sample.index` remains the seed-local index. This does not deprecate user locals with those names. Fixed constants such as `PI` and `E` cannot be redefined; new formulas can use `math.pi` and other qualified constants.
 
+Use `glow additive`, `glow normal`, or `glow none` in a flat `draw` or `emitter` look, just as in compose. The legacy aliases `glow true`, `glow false`, and bare `glow` are deprecated and still accepted. An explicit `additive` flag overrides the blend selected by the mode.
+
 ## Share and embed a scene
 
 Use **Copy preview link** in the scene toolbar. Choose whether to show playback controls, then copy either the link or the iframe snippet. Both include the current editor contents.

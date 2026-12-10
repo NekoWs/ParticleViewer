@@ -76,12 +76,12 @@ export class SceneRenderer {
     uniforms: { focus: { value: new THREE.Vector2() }, extent: { value: 36 }, opacity: { value: 1 } },
   }))
 
-  constructor(renderer: THREE.WebGLRenderer, assets: ParticleAssets, batchSize = MAX_PARTICLES) {
+  constructor(renderer: THREE.WebGLRenderer, assets: ParticleAssets, batchSize = MAX_PARTICLES, depthWriteCutouts = false) {
     this.renderer = renderer
     renderer.setClearColor(0x10131c, 0)
     renderer.outputColorSpace = THREE.SRGBColorSpace
     this.transparency = new Transparency(renderer)
-    this.sprites = new Sprites(this.scene, assets, this.transparency, batchSize, this.sceneDepth)
+    this.sprites = new Sprites(this.scene, assets, this.transparency, batchSize, this.sceneDepth, depthWriteCutouts)
     this.strands = new Strands(this.scene, assets, this.transparency, batchSize, this.sceneDepth)
     this.bloom = new Bloom(renderer)
     this.grid.rotation.x = -Math.PI / 2

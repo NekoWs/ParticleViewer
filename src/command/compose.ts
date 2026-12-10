@@ -1,4 +1,4 @@
-import { blockLookWords, hasSceneMaterial, type Look } from './appearance.ts'
+import { blockLookWords, glowModes, hasSceneMaterial, type Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
@@ -268,7 +268,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           symbol('=')
           p.fields[key] = untilBreak(allNames, key)
         } else if (key === 'glow') {
-          const mode = choose(['additive', 'normal', 'none'], 'issue.composeGlowMode')
+          const mode = choose(glowModes, 'issue.composeGlowMode')
           p.look.glow = mode !== 'none'
           p.look.additive = mode === 'additive'
         } else {
@@ -434,7 +434,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const selection = draw.where && selectionPrerequisites(draw.where, draw.shape, chain)
   const predicateInputs = new Set(draw.where?.inputs?.flatMap(input => [input, input.split('.')[0]]))
   const shape = draw.shape
-  const gridPosition = shape.kind === 'grid' ? gridSeedPositions(shape, 'xyz') : undefined
+  const gridPosition = shape.kind === 'grid' ? gridSeedPositions(shape) : undefined
   const sourceFormulas = [
     ...chain.flatMap(scope => [
       ...scope.lets.map(binding => binding.formula),

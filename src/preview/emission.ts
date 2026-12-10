@@ -7,6 +7,7 @@ import { CommandIssue, MAX_COMPOSE_SAMPLES, MAX_PARTICLES, MAX_RECIPE_SEEDS, typ
 import { mulberry } from '../command/noise.ts'
 import type { PointCloud, PointResolver } from '../command/morph.ts'
 import { composeTextPoints } from './compose-text.ts'
+import { independentGridEmission } from './grid-emission.ts'
 import { add, multiply, progress, sampleFigure, subtract, textPoints } from './geometry.ts'
 import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
 import type { ForceQuery } from './fields.ts'
@@ -98,9 +99,6 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     if (command.dryrun && command.compose) composeDrawSampleCount(command, resolve)
     return empty([command.dryrun ? 'warning.dryrun' : 'warning.emitterInactive'])
   }
-  const compiled = bindEmitterFormulas(command, operations)
-  command = compiled.command
-  operations = compiled.operations
   const { sample, look, subemit } = command
   const curve = sample.kind === 'curve' ? sample : undefined
   const curveAtTime = curve && curveEvaluator(curve.formula)
@@ -147,6 +145,13 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     (command.action === 'burst' ? Math.min(seeds.count, rate) : rate) > attempts
   if (Math.min(maximum, peak) > limit || maySkipBirths) warnings.push('warning.emitterCapacity')
   if (command.updates.size && command.from > MAX_SIMULATION_TICKS) throw new CommandIssue('issue.emitterWindow', 0, {}, 'unsupported')
+  if (!operations.length && !fieldQuery && attempts >= seeds.count && limit >= seeds.count) {
+    const independent = independentGridEmission(command, duration, warnings)
+    if (independent) return independent
+  }
+  const compiled = bindEmitterFormulas(command, operations)
+  command = compiled.command
+  operations = compiled.operations
   const before = (): State => ({
     tick: !curve && !command.updates.size ? command.from - 1 : -1, cursor: 0,
     variables: Object.fromEntries(command.variables), particles: [], children: [], detached: [],
@@ -544,7 +549,7 @@ export function composeDrawSampleCount(command: EmitterCommand, resolve?: PointR
 function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: number; get(i: number): Seed } {
   if (sample.kind === 'grid') {
     const { count } = sample
-    const position = gridSeedPositions(sample, 'zyx')
+    const position = gridSeedPositions(sample)
     const seed = (i: number): Seed => ({ i, n: count, u: progress(i, count), pos: position(i), localIndex: i })
     if (count > MAX_CACHED_GRID_SEEDS) return { count, get: seed }
     const cached: Seed[] = []

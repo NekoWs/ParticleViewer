@@ -14,7 +14,7 @@ function axisCoordinates(from: number, step: number, cells: number): AxisCoordin
   return index => values[index]
 }
 
-export function gridSeedPositions(grid: Grid, order: 'xyz' | 'zyx'): (index: number) => Vec3 {
+export function gridSeedPositions(grid: Grid): (index: number) => Vec3 {
   let axes = coordinates.get(grid)
   if (!axes) {
     const { from, step, cells } = grid
@@ -26,11 +26,10 @@ export function gridSeedPositions(grid: Grid, order: 'xyz' | 'zyx'): (index: num
     coordinates.set(grid, axes)
   }
   const [x, y, z] = axes
-  const [width, height, depth] = grid.cells
-  if (order === 'xyz') return index => {
+  const [width, height] = grid.cells
+  // ParticleDrawing iterates X first, then Y, then Z.
+  return index => {
     const row = Math.floor(index / width)
     return [x(index % width), y(row % height), z(Math.floor(row / height))]
   }
-  const slab = height * depth
-  return index => [x(Math.floor(index / slab)), y(Math.floor(index / depth) % height), z(index % depth)]
 }

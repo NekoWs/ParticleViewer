@@ -34,6 +34,7 @@
   "textures.loading": "Loading particle textures…",
   "textures.missing": "Could not load {name}. Import the matching assets to retry.",
   "editor.title": "Command Editor",
+  "editor.tools": "More editor tools",
   "dock.editor": "Dock editor",
   "dock.top": "Top",
   "dock.right": "Right",

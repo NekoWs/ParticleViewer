@@ -1,4 +1,4 @@
-import { blockLookWords } from './appearance.ts'
+import { blockLookWords, glowModes } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { validateEmitterName, type EmitterCommand } from './emitter.ts'
 import type { Formula, FormulaInspection } from './formula.ts'
@@ -145,7 +145,7 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
           block.symbol('=')
           phased.paint.writes.set(key === 'alpha' ? 'color.a' : key, block.formula(names, key))
         } else if (key === 'glow') {
-          const mode = block.choice(['none', 'normal', 'additive'])
+          const mode = block.choice(glowModes)
           command.look.glow = mode !== 'none'
           command.look.additive = mode === 'additive'
         } else {

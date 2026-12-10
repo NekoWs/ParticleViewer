@@ -107,6 +107,8 @@ pdraw particle emitter sparks at ~ ~ ~ {
 
 内置裸读值（如 `i`、`t`、`age`）**已废弃，将在 Release 移除**；新命令使用带前缀的字段。平铺发射器的顺序编号用 `sample.ordinal`，其 `sample.index` 仍表示种子局部编号。同名局部变量不受兼容别名影响；`PI`、`E` 等固定常量名不可重新定义，新公式可写 `math.pi` 等。
 
+平铺 `draw`、`emitter` 的 `look` 和 compose 一样，支持 `glow additive`、`glow normal` 和 `glow none`。旧写法 `glow true`、`glow false` 和裸 `glow` 已废弃，仍作为兼容别名接受。显式写出的 `additive` 开关优先于模式设定的混合方式。
+
 ## 分享和嵌入场景
 
 点击场景工具栏的 **复制预览链接**，选择是否显示时间轴，再复制链接或 iframe 代码。两种方式都会带上编辑器当前的内容。

@@ -7,6 +7,8 @@ export type { RGBA } from './colors.ts'
 export type Curve = { tick: number; value: number; ease: string }[]
 export type Style = 'soft_dot' | 'square' | 'line'
 export type TrailProfile = { closed: boolean; points: [number, number][] }
+export const glowModes = ['additive', 'normal', 'none'] as const
+type GlowMode = typeof glowModes[number]
 export type Look = {
   color?: RGBA; gradient?: [RGBA, RGBA]; colorFormula?: Formula
   size?: [number, number]; relativeSize?: boolean; scale?: number; style?: Style
@@ -18,6 +20,32 @@ export type Look = {
   trail_linger?: number; trail_sides?: number; trail_profile?: TrailProfile
   trail_twist?: number; trail_length?: number; trail_head?: boolean
   light_only?: boolean; through_blocks?: boolean; soft?: number; light?: number; light_intensity?: number
+}
+const flatGlow = new WeakMap<Look, { mode: GlowMode; implicitBlend: boolean }>()
+
+function resolveGlow(look: Look, mode: GlowMode | undefined) {
+  if (mode === undefined) return look
+  const implicitBlend = look.additive === undefined
+  flatGlow.set(look, { mode, implicitBlend })
+  if (implicitBlend) look.additive = mode === 'additive'
+  return look
+}
+
+function explicitLook(look: Look) {
+  const explicit = { ...look }
+  if (flatGlow.get(look)?.implicitBlend) delete explicit.additive
+  return explicit
+}
+
+export function mergeLook(base: Look, changes: Look) {
+  const mode = changes.glow === undefined ? flatGlow.get(base)?.mode : flatGlow.get(changes)?.mode
+  return resolveGlow({ ...explicitLook(base), ...explicitLook(changes) }, mode)
+}
+
+export function removeLookField(look: Look, key: keyof Look) {
+  const explicit = explicitLook(look)
+  delete explicit[key]
+  return resolveGlow(explicit, key === 'glow' ? undefined : flatGlow.get(look)?.mode)
 }
 
 const bezier: Record<string, [number, number, number, number]> = {
@@ -121,6 +149,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
   names?: ReadonlySet<string>, completionNames?: ReadonlySet<string>): Look {
   const look: Look = {}
   const seen = new Set<string>()
+  let glowMode: GlowMode | undefined
   const recognized = context === 'emitter' ? emitterFields : fields
   const available = () => [...(context === 'beam' ? beamFields : recognized)].filter(raw => {
     const key = Object.hasOwn(alias, raw) ? alias[raw] : raw
@@ -140,7 +169,20 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
     const flag = flags.find(field => field === key)
     const curve = curves.find(field => field === key)
     const number = (Object.keys(numeric) as (keyof typeof numeric)[]).find(field => field === key)
-    if (flag) look[flag] = input.flag()
+    if (flag === 'glow') {
+      input.suggest(glowModes)
+      const mode = input.peek()
+      const legacyAdditive = mode === 'additive' && /^additive\s+(?:true|false)(?=\s|$)/.test(input.source.slice(input.skip()))
+      const canonical = glowModes.find(value => value === mode)
+      if (!legacyAdditive && canonical) {
+        input.take(mode)
+        look.glow = mode !== 'none'
+        glowMode = canonical
+      } else {
+        if (mode === 'true' || mode === 'false') input.take(mode)
+        look.glow = mode !== 'false'
+      }
+    } else if (flag) look[flag] = input.flag()
     else if (curve) look[curve] = readCurve(input, curve)
     else if (number) {
       const [min, max] = numeric[number]
@@ -217,7 +259,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
   if (input.done) input.suggest(available())
   if (!seen.size) input.want('arg.look')
   if (look.spin_space && !look.spin) input.fail('issue.option', { label: 'spin_space' })
-  return look
+  return resolveGlow(look, glowMode)
 }
 
 function readTrailFloat(input: CommandInput, label: string) {

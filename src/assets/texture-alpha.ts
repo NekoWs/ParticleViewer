@@ -6,18 +6,22 @@ export class TextureAlpha {
   private readonly width: number
   private readonly height: number
   readonly translucent: boolean
+  readonly binary: boolean
 
   constructor(rgba: Uint8Array | Uint8ClampedArray, width: number, height: number) {
     this.width = width
     this.height = height
     let pixels: Uint32Array | undefined
+    let binary = true
     for (let i = 0, alpha = 3; alpha < rgba.length; i++, alpha += 4) {
       if (rgba[alpha] === 255) continue
+      if (rgba[alpha] !== 0) binary = false
       pixels ??= new Uint32Array(Math.ceil(width * height / 32))
       pixels[i >>> 5] |= 1 << (i & 31)
     }
     this.pixels = pixels
     this.translucent = pixels !== undefined
+    this.binary = binary
   }
 
   covers(uv: UvRect, linear: boolean) {

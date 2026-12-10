@@ -1,4 +1,4 @@
-import { hasSceneMaterial, readLook, type Look } from './appearance.ts'
+import { hasSceneMaterial, mergeLook, readLook, removeLookField, type Look } from './appearance.ts'
 import type { Figure } from './draw.ts'
 import { readAssignmentBlock, readFormula, reservedFormulaConstant, validFormulaIdentifier,
   type Formula, type FormulaInspection } from './formula.ts'
@@ -96,7 +96,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       if (probe.done) input.suggest(['{'])
     }
   }
-  const command: EmitterCommand = base ? { ...base, name, dryrun: false, action: undefined, replacement: undefined, look: { ...base.look },
+  const command: EmitterCommand = base ? { ...base, name, dryrun: false, action: undefined, replacement: undefined, look: mergeLook(base.look, {}),
     lets: new Map(base.lets), variables: new Map(base.variables), updates: new Map(base.updates),
     birth: new Map(base.birth), motion: new Map(base.motion), state: new Map(base.state),
     groups: new Set(base.groups), change: new Map(base.change) } : defaults(name)
@@ -178,7 +178,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
           delete command.look.color
           delete command.look.colorFormula
         }
-        command.look = { ...command.look, ...look }
+        command.look = mergeLook(command.look, look)
         break
       }
       case 'life':
@@ -262,7 +262,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
           if (key) rules.delete(key)
           else rules.clear()
         }
-        if (path.startsWith('look.')) delete command.look[path.slice(5) as keyof Look]
+        if (path.startsWith('look.')) command.look = removeLookField(command.look, path.slice(5) as keyof Look)
         else if (path === 'at') { command.origin = fallback.origin; command.parent = undefined }
         else if (path === 'max') command.maximum = fallback.maximum
         else if (path === 'window') { command.from = 0; command.until = Infinity }

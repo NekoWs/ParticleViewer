@@ -8,6 +8,7 @@ import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
 import { DEFAULT_FILMSTRIP_SAMPLES, MAX_FILMSTRIP_SAMPLES } from '../preview/filmstrip.ts'
 import { dockEdges, resizeEdges } from './dock-layout.ts'
+import { editorTools } from './editor-tools.ts'
 
 const icons = {
   aperture: Aperture, docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
@@ -87,11 +88,14 @@ export function mountLayout(root: HTMLElement) {
                 </div>
               </div>
               ${button('inspect-command', 'chart', 'editor.inspect', 'icon-button touch-inspect', ' aria-haspopup="dialog"')}
-              ${button('open-command', 'folder', 'editor.open')}
               <input id="command-file" type="file" accept=".mcfunction,.txt,text/plain" hidden />
-              ${button('format-command', 'format', 'editor.format', 'icon-button', ' aria-keyshortcuts="Alt+Shift+F"')}
-              ${button('copy', 'copy', 'editor.copy')}
-              ${button('clear', 'clear', 'editor.clear')}
+              <div class="button-row editor-actions" id="editor-actions">
+                ${button('open-command', 'folder', 'editor.open')}
+                ${button('format-command', 'format', 'editor.format', 'icon-button', ' aria-keyshortcuts="Alt+Shift+F"')}
+                ${button('copy', 'copy', 'editor.copy')}
+                ${button('clear', 'clear', 'editor.clear')}
+              </div>
+              ${button('editor-tools', 'more', 'editor.tools', 'icon-button editor-tools-trigger', ' aria-haspopup="dialog" aria-controls="editor-tools-sheet" aria-expanded="false"')}
             </div>
           </div>
           <section class="lesson-panel" id="lesson-panel" aria-labelledby="lesson-title" hidden>
@@ -229,6 +233,12 @@ export function mountLayout(root: HTMLElement) {
         ${button('phone-tools-close', 'close', 'header.closeTools')}
       </div>
     </dialog>
+    <dialog class="panel phone-sheet tools-sheet" id="editor-tools-sheet" aria-labelledby="editor-tools-title">
+      <div class="panel-heading">
+        <h2 id="editor-tools-title" data-i18n="editor.tools"></h2>
+        ${button('editor-tools-close', 'close', 'header.closeTools')}
+      </div>
+    </dialog>
     <dialog class="panel share-dialog" id="share-dialog" aria-labelledby="share-title">
       <div class="panel-heading">
         <div class="heading-label"><i data-icon="link"></i><h2 id="share-title" data-i18n="share.title"></h2></div>
@@ -332,4 +342,5 @@ export function mountLayout(root: HTMLElement) {
     </dialog>
   `
   for (const element of root.querySelectorAll<HTMLElement>('[data-icon]')) element.replaceChildren(icon(element.dataset.icon as IconName))
+  editorTools(root)
 }
