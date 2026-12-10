@@ -125,14 +125,31 @@ Object.assign(functions, {
   rand: (seed: number) => mulberry(seed)(),
 })
 
-const operators: Record<string, [number, NumericOperation?]> = {
-  '||': [1], '&&': [2], '==': [3, (a, b) => a === b], '!=': [3, (a, b) => a !== b],
+const operators = {
+  '||': [1, undefined], '&&': [2, undefined], '==': [3, (a, b) => a === b], '!=': [3, (a, b) => a !== b],
   '<': [4, (a, b) => a < b], '>': [4, (a, b) => a > b],
   '<=': [4, (a, b) => a <= b], '>=': [4, (a, b) => a >= b],
   '+': [5, (a, b) => a + b], '-': [5, (a, b) => a - b],
   '*': [6, (a, b) => a * b], '/': [6, (a, b) => a / b], '%': [6, (a, b) => a % b],
   '^': [7, (a, b) => a ** b], '**': [7, (a, b) => a ** b],
-}
+} satisfies Record<string, [number, NumericOperation?]>
+type BinaryOperator = keyof typeof operators
+type UnaryOperator = '+' | '-' | '!'
+type FormulaCall = (...args: Value[]) => Value
+type QualifiedMember = { root: string; members: string[]; path?: string }
+type BinaryStep = { operator: BinaryOperator; right: FormulaNode }
+type FormulaNode =
+  | { kind: 'literal'; value: number | boolean | string }
+  | { kind: 'variable'; name: string }
+  | { kind: 'rand01'; channel: number }
+  | { kind: 'call'; fn: FormulaCall; args: FormulaNode[] }
+  | { kind: 'vector'; items: FormulaNode[] }
+  | { kind: 'member'; base: FormulaNode; name: string; qualified?: QualifiedMember }
+  | { kind: 'index'; base: FormulaNode; index: FormulaNode }
+  | { kind: 'unary'; operator: UnaryOperator; operand: FormulaNode }
+  | { kind: 'binary'; left: FormulaNode; steps: BinaryStep[] }
+  | { kind: 'conditional'; condition: FormulaNode; whenTrue: FormulaNode; whenFalse: FormulaNode }
+  | { kind: 'when'; subject: FormulaNode; choices: { label: FormulaNode; result: FormulaNode }[]; otherwise: FormulaNode }
 const numberToken = /^(?:\d|\.\d)/
 const identifier = /^[A-Za-z_]\w*$/
 export const formulaComponents: Readonly<Record<string, number>> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 }
@@ -374,24 +391,23 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
   const take = (word: string) => peek() === word && Boolean(++cursor)
   const expect = (word: string) => { if (!take(word)) fail() }
 
-  function primary(): Formula {
+  function primary(): FormulaNode {
     const token = stream[cursor++]
     if (!token) fail()
     const { text } = token
     if (numberToken.test(text)) {
-      const value = Number(text)
-      return () => value
+      return { kind: 'literal', value: Number(text) }
     }
     if (text.startsWith('"')) {
       let value: string
       try { value = JSON.parse(text) } catch { return fail(token) }
-      return () => value
+      return { kind: 'literal', value }
     }
     if (text === 'when' && take('(')) {
       const subject = expression()
       expect(')')
       expect('{')
-      const choices: { label: Formula; result: Formula }[] = []
+      const choices: { label: FormulaNode; result: FormulaNode }[] = []
       while (!take('else')) {
         const label = expression()
         expect('->')
@@ -401,14 +417,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       expect('->')
       const otherwise = expression()
       expect('}')
-      return vars => {
-        const value = subject(vars)
-        const choice = choices.find(choice => {
-          const label = choice.label(vars)
-          return typeof label === 'number' && typeof value === 'number' ? Math.abs(label - value) <= 1e-6 : label === value
-        })
-        return (choice?.result ?? otherwise)(vars)
-      }
+      return { kind: 'when', subject, choices, otherwise }
     }
     if (text === '(') {
       const value = expression()
@@ -416,24 +425,23 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       return value
     }
     if (text === '[') {
-      const items: Formula[] = []
+      const items: FormulaNode[] = []
       if (peek() !== ']') {
         do items.push(expression())
         while (take(','))
       }
       expect(']')
-      return vars => items.map(item => Number(item(vars)))
+      return { kind: 'vector', items }
     }
-    if (['+', '-', '!'].includes(text)) {
-      const operand = expression(7)
-      return vars => text === '!' ? !operand(vars) : combine(0, operand(vars), text === '-' ? (a, b) => a - b : (a, b) => b)
+    if (text === '+' || text === '-' || text === '!') {
+      return { kind: 'unary', operator: text, operand: expression(7) }
     }
     if (!identifier.test(text) || compose && composeInternalName(text)) fail(token)
     if (text === 'math' && peek() === '.') {
       const member = stream[cursor + 1]?.text
       if (Object.hasOwn(mathConstants, member) && stream[cursor + 2]?.text !== '(') {
         cursor += 2
-        return () => mathConstants[member]
+        return { kind: 'literal', value: mathConstants[member] }
       }
       if (validMathCall(member, compose, composeLengthAlias) && stream[cursor + 2]?.text === '(') {
         cursor += 3
@@ -446,57 +454,41 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         const value = Number(channel?.text)
         if (!channel || !/^\d+$/.test(channel.text) || value > 2147483647) fail(channel)
         expect(')')
-        return vars => {
-          const sample = vars[builtinRoots]?.sample ?? vars.sample
-          const ordinal = memberValue(sample, 'ordinal') ?? vars.i
-          const hash = Math.sin((Number(ordinal) + 1) * 12.9898 + (value + 1) * 78.233) * 43758.5453
-          return hash - Math.floor(hash)
-        }
+        return { kind: 'rand01', channel: value }
       }
       if (!Object.hasOwn(functions, text)) fail(token)
       return call(composeLengthAlias && text === 'length' ? composeLength : functions[text])
     }
     if (Object.hasOwn(constants, text)) {
-      const value = constants[text]
-      return () => value
+      return { kind: 'literal', value: constants[text] }
     }
     if (names && !names.has(text)) fail(token)
-    return vars => Object.hasOwn(vars, text) ? vars[text] : NaN
+    return { kind: 'variable', name: text }
   }
 
-  function call(implementation: (...args: never[]) => Value): Formula {
-    const argumentsList: Formula[] = []
+  function call(implementation: (...args: never[]) => Value): FormulaNode {
+    const argumentsList: FormulaNode[] = []
     if (peek() !== ')') {
       do argumentsList.push(expression())
       while (take(','))
     }
     if (implementation === composeLength && argumentsList.length !== 1) fail()
     expect(')')
-    const fn = implementation as (...args: Value[]) => Value
-    const [a, b, c, d] = argumentsList
-    // Common math calls can evaluate arguments without allocating an array for each particle.
-    switch (argumentsList.length) {
-      case 0: return () => fn()
-      case 1: return vars => fn(a(vars))
-      case 2: return vars => fn(a(vars), b(vars))
-      case 3: return vars => fn(a(vars), b(vars), c(vars))
-      case 4: return vars => fn(a(vars), b(vars), c(vars), d(vars))
-      default: return vars => fn(...argumentsList.map(argument => argument(vars)))
-    }
+    return { kind: 'call', fn: implementation as FormulaCall, args: argumentsList }
   }
 
-  function expression(min = 0): Formula {
+  function expression(min = 0): FormulaNode {
     const start = cursor
     let left = primary()
     const root = cursor === start + 1 && identifier.test(stream[start]?.text) ? stream[start].text : undefined
-    let qualified = root === undefined ? undefined : [root]
+    let members: string[] | undefined = root === undefined ? undefined : []
     while (take('.')) {
       const member = stream[cursor++]
       if (!member || !identifier.test(member.text) || ['constructor', 'prototype', '__proto__'].includes(member.text)) fail(member)
       const base = left
       if (take('(')) {
-        qualified = undefined
-        const args: Formula[] = []
+        members = undefined
+        const args: FormulaNode[] = []
         if (peek() !== ')') {
           do args.push(expression())
           while (take(','))
@@ -507,63 +499,41 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         if (!formulaMethods.includes(member.text)) fail(member)
         if (['rotateX', 'rotateY', 'rotateZ'].includes(name) && args.length !== 1) fail(member)
         const fn = composeLengthAlias && name === 'length' ? composeLength : functions[name]
-        left = vars => fn(...[base(vars), ...args.map(arg => arg(vars))] as never[])
+        left = { kind: 'call', fn: fn as FormulaCall, args: [base, ...args] }
         continue
       }
-      qualified = qualified === undefined ? undefined : [...qualified, member.text]
-      const parts = qualified
-      const path = compose ? parts?.join('.') : undefined
-      left = vars => {
-        if (path !== undefined && Object.hasOwn(vars, path)) return vars[path]
-        const builtin = root === undefined ? undefined : vars[builtinRoots]?.[root]
-        if (parts && builtin !== undefined) {
-          let value: Value | undefined = builtin
-          for (let i = 1; i < parts.length; i++) value = memberValue(value, parts[i])
-          if (value !== undefined) return value
-        }
-        const value = base(vars)
-        return memberValue(value, member.text) ?? NaN
-      }
+      members = members && [...members, member.text]
+      const qualified = members && root !== undefined ?
+        { root, members, path: compose ? [root, ...members].join('.') : undefined } : undefined
+      left = { kind: 'member', base, name: member.text, qualified }
     }
     while (take('[')) {
       const index = expression()
       expect(']')
-      const base = left
-      left = vars => {
-        const value = base(vars)
-        return Array.isArray(value) ? value[Math.trunc(Number(index(vars)))] : NaN
-      }
+      left = { kind: 'index', base: left, index }
     }
-    while (Object.hasOwn(operators, peek() ?? '') && operators[peek()!][0] >= min) {
-      const op = stream[cursor++].text
-      const [priority, fn] = operators[op]
+    let operator = peek() as BinaryOperator
+    while (Object.hasOwn(operators, operator) && operators[operator][0] >= min) {
+      cursor++
+      const [priority] = operators[operator]
       const right = expression(priority + Number(priority !== 7))
-      const previous = left
-      left = vars => {
-        const a = previous(vars)
-        if (op === '&&') return a && right(vars)
-        if (op === '||') return a || right(vars)
-        const b = right(vars)
-        if (typeof a === 'string' || typeof b === 'string') {
-          if (op === '==') return a === b
-          if (op === '!=') return a !== b
-          return NaN
-        }
-        return combine(a, b, fn!)
-      }
+      const step = { operator, right }
+      // Store the left-hand chain in evaluation order to keep the AST shallow for long sums.
+      if (left.kind === 'binary') left.steps.push(step)
+      else left = { kind: 'binary', left, steps: [step] }
+      operator = peek() as BinaryOperator
     }
     if (min === 0 && take('?')) {
       const whenTrue = expression()
       expect(':')
-      const whenFalse = expression()
-      const condition = left
-      left = vars => condition(vars) ? whenTrue(vars) : whenFalse(vars)
+      left = { kind: 'conditional', condition: left, whenTrue, whenFalse: expression() }
     }
     return left
   }
 
-  const evaluate = expression()
+  const node = expression()
   if (cursor !== stream.length) fail()
+  const evaluate = compileFormulaNode(node)
   evaluate.inputs = inputNames(stream)
   if (names?.has('rand01') && stream.some((token, i) => token.text === 'rand01' && stream[i + 1]?.text === '(')) {
     evaluate.inputs = [...new Set([...evaluate.inputs, 'sample.ordinal'])]
@@ -576,6 +546,193 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
 function memberValue(value: Value | undefined, member: string): Value | undefined {
   return Array.isArray(value) ? value[formulaComponents[member]]
     : typeof value === 'object' && Object.hasOwn(value, member) ? value[member] : undefined
+}
+
+function builtinMember(vars: Variables, { root, members }: QualifiedMember) {
+  let value = vars[builtinRoots]?.[root] as Value | undefined
+  for (const member of members) value = memberValue(value, member)
+  return value
+}
+
+function sampleRandom(vars: Variables, channel: number) {
+  const sample = vars[builtinRoots]?.sample ?? vars.sample
+  const ordinal = memberValue(sample, 'ordinal') ?? vars.i
+  const hash = Math.sin((Number(ordinal) + 1) * 12.9898 + (channel + 1) * 78.233) * 43758.5453
+  return hash - Math.floor(hash)
+}
+
+const unaryMinus: NumericOperation = (a, b) => a - b
+const unaryPlus: NumericOperation = (_a, b) => b
+
+function numericUnary(value: Value, subtract: boolean) {
+  return combine(0, value, subtract ? unaryMinus : unaryPlus)
+}
+
+function binary(a: Value, b: Value, operator: BinaryOperator) {
+  if (typeof a === 'string' || typeof b === 'string') {
+    if (operator === '==') return a === b
+    if (operator === '!=') return a !== b
+    return NaN
+  }
+  return combine(a, b, operators[operator][1]!)
+}
+
+function matches(value: Value, label: Value) {
+  return typeof label === 'number' && typeof value === 'number' ? Math.abs(label - value) <= 1e-6 : label === value
+}
+
+let canGenerateFormula = true
+
+function compileFormulaNode(node: FormulaNode): Formula {
+  if (node.kind === 'literal') return () => node.value
+  if (node.kind === 'variable') return vars => Object.hasOwn(vars, node.name) ? vars[node.name] : NaN
+  if (!canGenerateFormula) return vars => interpretFormula(node, vars)
+
+  const lines: string[] = []
+  const bindings: (FormulaCall | QualifiedMember)[] = []
+  let nextLocal = 0
+  const local = () => 'r' + nextLocal++
+  const save = (expr: string) => {
+    const id = local()
+    lines.push(`const ${id} = ${expr};`)
+    return id
+  }
+  const bind = (value: FormulaCall | QualifiedMember) => `bindings[${bindings.push(value) - 1}]`
+
+  // Append statements in evaluation order and return a reference to their result.
+  // Only emit compiler syntax, allowlisted operators, and encoded literals. Bind callable values separately.
+  function emit(node: FormulaNode): string {
+    switch (node.kind) {
+      case 'literal': return typeof node.value === 'string' ? JSON.stringify(node.value) : String(node.value)
+      case 'variable': {
+        const key = JSON.stringify(node.name)
+        return save(`hasOwn(vars, ${key}) ? vars[${key}] : NaN`)
+      }
+      case 'rand01': return save(`sampleRandom(vars, ${node.channel})`)
+      case 'call': return save(`${bind(node.fn)}(${node.args.map(emit).join(', ')})`)
+      case 'vector': return save(`[${node.items.map(item => save(`Number(${emit(item)})`)).join(', ')}]`)
+      case 'member': {
+        const name = JSON.stringify(node.name)
+        const qualified = node.qualified
+        if (!qualified) return save(`memberValue(${emit(node.base)}, ${name}) ?? NaN`)
+        const result = local()
+        const path = qualified.path === undefined ? undefined : JSON.stringify(qualified.path)
+        lines.push(`let ${result};`)
+        if (path !== undefined) lines.push(`if (hasOwn(vars, ${path})) ${result} = vars[${path}]; else`)
+        lines.push(`if ((${result} = builtinMember(vars, ${bind(qualified)})) === undefined) {`)
+        lines.push(`${result} = memberValue(${emit(node.base)}, ${name}) ?? NaN;`, '}')
+        return result
+      }
+      case 'index': {
+        const base = emit(node.base)
+        const result = local()
+        lines.push(`let ${result} = NaN;`, `if (Array.isArray(${base})) {`)
+        lines.push(`${result} = ${base}[Math.trunc(Number(${emit(node.index)}))];`, '}')
+        return result
+      }
+      case 'unary': {
+        const operand = emit(node.operand)
+        if (node.operator === '!') return save(`!${operand}`)
+        const subtract = node.operator === '-'
+        return save(`typeof ${operand} === 'number' ? ${subtract ? '0 - ' : ''}${operand} : numericUnary(${operand}, ${subtract})`)
+      }
+      case 'binary': {
+        let left = emit(node.left)
+        for (const { operator, right } of node.steps) {
+          if (operator === '&&' || operator === '||') {
+            const result = local()
+            lines.push(`let ${result} = ${left};`, `if (${operator === '||' ? '!' : ''}${result}) {`)
+            lines.push(`${result} = ${emit(right)};`, '}')
+            left = result
+            continue
+          }
+          const value = emit(right)
+          const native = operator === '^' ? '**' : operator === '==' || operator === '!=' ? operator + '=' : operator
+          left = save(`typeof ${left} === 'number' && typeof ${value} === 'number' ? ` +
+            `${left} ${native} ${value} : binary(${left}, ${value}, ${JSON.stringify(operator)})`)
+        }
+        return left
+      }
+      case 'conditional': {
+        const condition = emit(node.condition)
+        const result = local()
+        lines.push(`let ${result};`, `if (${condition}) {`)
+        lines.push(`${result} = ${emit(node.whenTrue)};`, '} else {')
+        lines.push(`${result} = ${emit(node.whenFalse)};`, '}')
+        return result
+      }
+      case 'when': {
+        const subject = emit(node.subject)
+        const result = local()
+        lines.push(`let ${result};`, `choose${result}: {`)
+        for (const choice of node.choices) {
+          lines.push(`if (matches(${subject}, ${emit(choice.label)})) {`)
+          lines.push(`${result} = ${emit(choice.result)};`, `break choose${result};`, '}')
+        }
+        lines.push(`${result} = ${emit(node.otherwise)};`, '}')
+        return result
+      }
+    }
+  }
+
+  lines.push(`return ${emit(node)};`)
+  try {
+    const factory = new Function('bindings', 'hasOwn', 'memberValue', 'builtinMember', 'sampleRandom', 'numericUnary',
+      'binary', 'matches', `"use strict"; return vars => {\n${lines.join('\n')}\n};`)
+    return factory(bindings, Object.hasOwn, memberValue, builtinMember, sampleRandom, numericUnary, binary, matches)
+  } catch (error) {
+    // Keep the command usable under a Content Security Policy that forbids dynamic compilation.
+    if (!(error instanceof EvalError)) throw error
+    canGenerateFormula = false
+    return vars => interpretFormula(node, vars)
+  }
+}
+
+function interpretFormula(node: FormulaNode, vars: Variables): Value {
+  switch (node.kind) {
+    case 'literal': return node.value
+    case 'variable': return Object.hasOwn(vars, node.name) ? vars[node.name] : NaN
+    case 'rand01': return sampleRandom(vars, node.channel)
+    case 'call': {
+      const fn = node.fn
+      return fn(...node.args.map(arg => interpretFormula(arg, vars)))
+    }
+    case 'vector': return node.items.map(item => Number(interpretFormula(item, vars)))
+    case 'member': {
+      if (node.qualified) {
+        const { path } = node.qualified
+        if (path !== undefined && Object.hasOwn(vars, path)) return vars[path]
+        const value = builtinMember(vars, node.qualified)
+        if (value !== undefined) return value
+      }
+      return memberValue(interpretFormula(node.base, vars), node.name) ?? NaN
+    }
+    case 'index': {
+      const base = interpretFormula(node.base, vars)
+      return Array.isArray(base) ? base[Math.trunc(Number(interpretFormula(node.index, vars)))] : NaN
+    }
+    case 'unary': {
+      const value = interpretFormula(node.operand, vars)
+      return node.operator === '!' ? !value : numericUnary(value, node.operator === '-')
+    }
+    case 'binary': {
+      let left = interpretFormula(node.left, vars)
+      for (const { operator, right } of node.steps) {
+        if (operator === '&&') left = left && interpretFormula(right, vars)
+        else if (operator === '||') left = left || interpretFormula(right, vars)
+        else left = binary(left, interpretFormula(right, vars), operator)
+      }
+      return left
+    }
+    case 'conditional': return interpretFormula(interpretFormula(node.condition, vars) ? node.whenTrue : node.whenFalse, vars)
+    case 'when': {
+      const subject = interpretFormula(node.subject, vars)
+      for (const choice of node.choices) {
+        if (matches(subject, interpretFormula(choice.label, vars))) return interpretFormula(choice.result, vars)
+      }
+      return interpretFormula(node.otherwise, vars)
+    }
+  }
 }
 
 export function evaluateFormula(formula: Formula, vars: Variables, type: 'vector'): [number, number, number]

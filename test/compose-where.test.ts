@@ -53,6 +53,21 @@ test('static mask uses raw first-frame position; survivors keep unfiltered metad
   assert.equal(preview.frame(0).count, 3)
 })
 
+test('the ParticleDrawing server where_grid command matches preview sample order, alpha and motion', () => {
+  const empty = 'draw dot where (false) render points samples 1'
+  const draw = 'draw grid from 0 0 0 to 4 0 0 step 1 ' +
+    'offset local.y (time.s) where (sample.pos.x > 0 && sample.index % 2 == 0) ' +
+    'render points { look { alpha = sample.u; } }'
+  const source = `pdraw particle compose where_grid at 0 0 0 { ${empty}; ${draw} }`
+  const preview = createPreview(parsed(source))
+  for (const [tick, y] of [[0, 0], [4, 0.2]]) {
+    const points = preview.frame(tick).points
+    const positions = points.map(point => point.position.map((value, axis) => value - preview.anchor[axis]))
+    assert.deepEqual(positions, [[2, y, 0], [4, y, 0]])
+    assert.deepEqual(points.map(point => point.color[3]), [0.5, 1])
+  }
+})
+
 test('each repeat has independent candidate tests and local coordinates', () => {
   const command = parsed(compose(`
     path circle radius (10)
