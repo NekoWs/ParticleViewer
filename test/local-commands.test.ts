@@ -293,6 +293,14 @@ test('fixed force fields and coverage sampling use in-script coordinates and lim
   assert.ok(probe.warnings.includes('warning.coverageLimit'))
 })
 
+test('force-field falloff and signed seed use the game command arguments', () => {
+  const wind = '/pdraw particle field wind "studio:breeze" 10 0.02 1,0,0 falloff 2'
+  const emitter = '/pdraw particle emitter field_check at 5.0 0.0 0.0 move set acceleration field.acceleration life 4 burst'
+  assert.deepEqual(preview(wind, emitter).frame(1).points[0].position, [5.005, 0, 0])
+  assert.equal(parseCommand(wind.replace('falloff 2', 'falloff 9')).issue?.key, 'issue.range')
+  assert.equal(parseCommand('/pdraw particle field turbulence "studio:eddy" 10 1 seed -29').issue, undefined)
+})
+
 test('runtime definitions instantiate point-set members with validated numeric parameters', () => {
   const lines = [
     '/pdraw particle emitter source sample count 1 rate 1 life 8 move vec3(0,rise,0) with variable rise 0',

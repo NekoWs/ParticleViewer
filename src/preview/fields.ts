@@ -6,14 +6,14 @@ import { add, multiply, subtract } from './geometry.ts'
 export type ForceQuery = (world: Vec3, tick: number) => Vec3
 const zero: Vec3 = [0, 0, 0]
 export function forceFields(fields: Field[]): ForceQuery {
-  const definitions = fields.map(field => ({ ...field, seed: hash(field.name) }))
+  const definitions = fields.map(field => ({ ...field, seed: field.seed ?? hash(field.name) }))
   return (position, tick) => {
     let total = zero
-    for (const { position: center, direction, kind, radius, strength, seed } of definitions) {
+    for (const { position: center, direction, kind, radius, strength, falloff, seed } of definitions) {
       const offset = subtract(position, center)
       const distance = Math.hypot(...offset)
       if (distance >= radius || !strength) continue
-      const weight = (1 - distance / radius) * strength
+      const weight = (1 - distance / radius) ** falloff * strength
       const unit = distance > 1e-8 ? multiply(offset, 1 / distance) : zero
       let movement: Vec3
       if (kind === 'wind') movement = normalize(direction)

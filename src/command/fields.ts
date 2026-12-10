@@ -1,7 +1,16 @@
 import { resourceId } from '../assets/texture-reference.ts'
 import { decimal, type CommandInput, type Vec3 } from './input.ts'
 
-export type Field = { kind: 'wind' | 'attract' | 'vortex' | 'turbulence'; name: string; radius: number; strength: number; position: Vec3; direction: Vec3 }
+export type Field = {
+  kind: 'wind' | 'attract' | 'vortex' | 'turbulence'
+  name: string
+  radius: number
+  strength: number
+  position: Vec3
+  direction: Vec3
+  falloff: number
+  seed?: number
+}
 export type FieldOp = { op: 'define'; field: Field } | { op: 'anchor'; name: string; position: Vec3 }
   | { op: 'list' } | { op: 'remove'; name: string }
 
@@ -31,5 +40,7 @@ export function readField(input: CommandInput): FieldOp {
       input.fail('issue.geometry', { token: op })
     }
   }
-  return { op: 'define', field: { kind: op, name, radius, strength, position: [0, 0, 0], direction } }
+  const falloff = input.take('falloff') ? input.number('falloff', 0, 8) : 1
+  const seed = input.take('seed') ? input.integer('seed', -2147483648, 2147483647) : undefined
+  return { op: 'define', field: { kind: op, name, radius, strength, position: [0, 0, 0], direction, falloff, seed } }
 }
