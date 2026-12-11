@@ -131,8 +131,10 @@ export class SceneRenderer implements PreviewRenderer {
     this.grid.material.uniforms.focus.value.set(target.x, target.z)
     camera.updateMatrixWorld()
     const order = new ParticleOrder()
-    this.sprites.write(frame.points, camera, order)
-    this.strands.write(frame.segments, frame.trails ?? [], camera.position, order, camera.matrixWorldInverse)
+    const shareQuads = frame.points.length > 0 && frame.segments.length > 0 && !this.transparency.supported
+    if (!shareQuads) this.sprites.write(frame.points, camera, order)
+    this.strands.write(frame.segments, frame.trails ?? [], camera.position, order, camera.matrixWorldInverse,
+      shareQuads ? batch => this.sprites.write(frame.points, camera, order, batch) : undefined)
     order.flush()
     const grid = this.grid.visible
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)

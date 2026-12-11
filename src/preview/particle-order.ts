@@ -1,11 +1,11 @@
 type DepthSample = { depth: number }
-type Entry = DepthSample & { group: Group; index: number }
+type Entry = { sample: DepthSample; group: Group }
+type NextOrder = () => number
 type Group = {
+  samples: DepthSample[]
   through: boolean
   additive: boolean
-  collect(entries: Entry[]): void
-  write(nextOrder: () => number): void
-  writeRun(entries: Entry[], start: number, end: number, nextOrder: () => number): void
+  writer: (samples: DepthSample[], nextOrder: NextOrder) => void
 }
 
 // Over and additive particles can occlude each other across textures, models and ribbons.
@@ -13,40 +13,36 @@ type Group = {
 export class ParticleOrder {
   private readonly groups: Group[] = []
 
-  add<T extends DepthSample>(samples: T[], through: boolean, additive: boolean, write: (samples: T[], nextOrder: () => number) => void) {
-    const group: Group = {
-      through, additive,
-      collect(entries) {
-        for (let index = 0; index < samples.length; index++) entries.push({ depth: samples[index].depth, group, index })
-      },
-      write(nextOrder) {
-        if (!additive) samples.sort((a, b) => a.depth - b.depth)
-        write(samples, nextOrder)
-      },
-      writeRun(entries, start, end, nextOrder) {
-        const sorted = new Array<T>(end - start)
-        for (let i = start; i < end; i++) sorted[i - start] = samples[entries[i].index]
-        write(sorted, nextOrder)
-      },
-    }
-    this.groups.push(group)
+  add<T extends DepthSample>(samples: T[], through: boolean, additive: boolean, write: (samples: T[], nextOrder: NextOrder) => void) {
+    this.groups.push({
+      samples, through, additive,
+      // Runs merge only when their groups registered the same writer.
+      writer: write as Group['writer'],
+    })
   }
 
   flush() {
     let order = 2
     const nextOrder = () => order++
     if (this.groups.length <= 1 || this.groups.every(group => group.additive)) {
-      for (const group of this.groups) group.write(nextOrder)
+      for (const { samples, additive, writer } of this.groups) {
+        if (!additive) samples.sort((a, b) => a.depth - b.depth)
+        writer(samples, nextOrder)
+      }
       return
     }
     const entries: Entry[] = []
-    for (const group of this.groups) group.collect(entries)
-    entries.sort((a, b) => Number(a.group.through) - Number(b.group.through) || a.depth - b.depth)
+    for (const group of this.groups) {
+      for (const sample of group.samples) entries.push({ sample, group })
+    }
+    entries.sort((a, b) => Number(a.group.through) - Number(b.group.through) || a.sample.depth - b.sample.depth)
     for (let start = 0; start < entries.length;) {
-      const group = entries[start].group
+      const { writer } = entries[start].group
       let end = start + 1
-      while (end < entries.length && entries[end].group === group) end++
-      group.writeRun(entries, start, end, nextOrder)
+      while (end < entries.length && entries[end].group.writer === writer) end++
+      const run = new Array<DepthSample>(end - start)
+      for (let i = start; i < end; i++) run[i - start] = entries[i].sample
+      writer(run, nextOrder)
       start = end
     }
   }

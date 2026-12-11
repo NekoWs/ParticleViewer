@@ -6,6 +6,7 @@ import { TextureAlpha } from '../src/assets/texture-alpha.ts'
 import { softDotHdTexture, textureCandidates } from '../src/assets/texture-reference.ts'
 import { MAX_PARTICLES } from '../src/command/input.ts'
 import type { Point } from '../src/preview/model.ts'
+import { ParticleOrder } from '../src/preview/particle-order.ts'
 import { particleMaterials, Sprites } from '../src/preview/sprites.ts'
 import { Strands } from '../src/preview/strands.ts'
 import type { Transparency } from '../src/preview/transparency.ts'
@@ -201,6 +202,45 @@ test('strand batches retain a trail after a full set of strand segments', () => 
     history: [next.position, point.position], partial: 1, opacity: 1 }], new Vector3())
   assert.deepEqual(scene.children.map(object => (object as Mesh).geometry.drawRange.count / 6),
     [2048, 2048, 2048, 2048, 1])
+})
+
+test('sorted billboards and ribbons share texture slots and retain draw order across batches', () => {
+  const scene = new Scene()
+  const fixture = new ParticleAssets(() => {})
+  const white = fixture.sample(undefined, undefined, 0, 1)
+  const textures = new Map<string, typeof white>()
+  fixture.sample = (name, _style, age) => {
+    const key = name ?? 'white'
+    let sample = textures.get(key)
+    if (!sample) {
+      sample = { ...white, image: { ...white.image, texture: white.image.texture.clone() } }
+      textures.set(key, sample)
+    }
+    return age === 1 ? { ...sample, uv: [.125, .25, .625, .75] } : sample
+  }
+  const sprites = new Sprites(scene, fixture, transparency, batchSize)
+  const strands = new Strands(scene, fixture, transparency, batchSize)
+  const order = new ParticleOrder()
+  const at = (depth: number, texture: string, color: number, additive = false): Point => ({
+    position: [0, 0, depth], age: 1, color: [color, 1, 1, .5], scale: 1, look: { texture, additive, size: [2, 1] },
+  })
+  const boards = [at(-3, 'a', .7), at(-6, 'a', .1), at(-4, 'c', .3, true), at(-2, 'e', .9)]
+  const ribbon = (from: Point) => ({ from, to: { ...from, position: [1, 0, from.position[2]] } as Point })
+  const segments = [ribbon(at(-3, 'd', .8)), ribbon(at(-5, 'b', .2, true))]
+  strands.write(segments, [], camera.position, order, camera.matrixWorldInverse,
+    batch => sprites.write(boards, camera, order, batch))
+  order.flush()
+  strands.draw('normal')
+  sprites.draw('normal')
+
+  const meshes = (scene.children as Mesh[]).sort((a, b) => a.renderOrder - b.renderOrder)
+  assert.deepEqual(meshes.map(mesh => mesh.geometry.drawRange.count / 6), [5, 1])
+  const geometry = meshes[0].geometry
+  const tint = geometry.getAttribute('tint'), surface = geometry.getAttribute('quadSurface')
+  assert.deepEqual([0, 4, 8, 12, 16].map(i => Math.round(tint.getX(i) * 10)), [1, 2, 3, 7, 8])
+  assert.deepEqual([0, 4, 8, 12, 16].map(i => [surface.getX(i), surface.getY(i)]), [[0, 0], [1, 1], [2, 1], [0, 0], [3, 0]])
+  const uv = geometry.getAttribute('uv')
+  assert.deepEqual([0, 1, 2, 3].map(i => [uv.getX(i), uv.getY(i)]), [[.125, .25], [.125, .75], [.625, .25], [.625, .75]])
 })
 
 test('standard centerline strands write depth only when both ends and the texture crop are opaque', () => {

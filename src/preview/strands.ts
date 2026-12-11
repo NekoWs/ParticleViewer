@@ -5,13 +5,18 @@ import type { Point, Segment, Trail } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
 import { RibbonMiter } from './ribbon-miter.ts'
 import { trailSegments } from './trails.ts'
-import { floatOffset, opaqueSample, particleDimensions, particleMaterials, particlePassMaterial, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
+import { floatOffset, opaqueSample, particleDimensions, particleMaterials, particlePassMaterial, QUAD_TEXTURE_COUNT, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
 import type { Transparency } from './transparency.ts'
 
 const vertex = `
   uniform bool bloom;
   attribute vec4 tint;
   attribute vec3 effects;
+  #ifdef QUAD_TEXTURES
+    attribute vec2 billboardOffset;
+    attribute vec2 quadSurface;
+    flat varying vec2 surface;
+  #endif
   varying vec4 pColor;
   varying vec2 pUv;
   varying float emission;
@@ -22,6 +27,10 @@ const vertex = `
   #endif
   void main() {
     vec4 view = modelViewMatrix * vec4(position, 1.0);
+    #ifdef QUAD_TEXTURES
+      view.xy += billboardOffset;
+      surface = quadSurface;
+    #endif
     gl_Position = projectionMatrix * view;
     pColor = vec4(tint.rgb * (bloom ? 1.0 : effects.z), tint.a);
     pUv = uv;
@@ -34,9 +43,20 @@ const vertex = `
   }
 `
 
-type Sample = { segment: Segment; texture: TextureSample; emission: boolean; depth: number }
+type StrandSample = { segment: Segment; texture: TextureSample; emission: boolean; depth: number }
+type BillboardSample = { point: Point; texture: TextureSample; depth: number }
+type QuadSample = StrandSample | BillboardSample
 type StrandBatch = ReturnType<typeof makeBatch>
-type StrandGroup = { opaque: boolean; sceneMaterial: boolean; through: boolean; additive: boolean; samples: Sample[] }
+type QuadMode = { image: TextureSample['image']; opaque: boolean; sceneMaterial: boolean; through: boolean; additive: boolean }
+type StrandGroup = QuadMode & { samples: StrandSample[] }
+type WriteQuads = (run: QuadSample[], nextOrder: () => number) => void
+export type BillboardBatch = (settings: QuadMode) => WriteQuads | undefined
+
+function materialKey({ image, opaque, sceneMaterial, through, additive }: QuadMode) {
+  return `${image.texture.id}/${Number(additive)}${Number(through)}${Number(sceneMaterial)}${Number(opaque)}`
+}
+
+const shareSortedQuads = ({ opaque, through, sceneMaterial }: QuadMode) => !opaque && !through && !sceneMaterial
 
 export class Strands {
   private batches = new Map<string, StrandBatch>()
@@ -62,7 +82,8 @@ export class Strands {
     this.sceneDepth = sceneDepth
   }
 
-  write(segments: Segment[], trails: Trail[], camera: THREE.Vector3, order?: ParticleOrder, view?: THREE.Matrix4) {
+  write(segments: Segment[], trails: Trail[], camera: THREE.Vector3, order?: ParticleOrder, view?: THREE.Matrix4,
+    collectBillboards?: (batch: BillboardBatch) => void) {
     const groups = new Map<string, StrandGroup>()
     const queue = order ?? new ParticleOrder()
     const matrix = view?.elements
@@ -76,7 +97,7 @@ export class Strands {
 
     let previousPoint: Point | undefined
     let previousTexture: TextureSample | undefined
-    let previousGroup: (StrandGroup & { image: THREE.Texture }) | undefined
+    let previousGroup: StrandGroup | undefined
     const addSegment = (segment: Segment, trailTexture?: TextureSample) => {
       const { look, age, life } = segment.from
       if (look.light_only) return
@@ -90,7 +111,7 @@ export class Strands {
         }
         texture = previousTexture
       }
-      const image = texture.image.texture, additive = Boolean(look.additive), through = Boolean(look.through_blocks)
+      const { image } = texture, additive = Boolean(look.additive), through = Boolean(look.through_blocks)
       const edge = 'edge' in segment ? segment.edge : undefined
       const emission = (look.emission ?? 0) > 0 || (segment.to.look.emission ?? 0) > 0 ||
         (edge?.[0].look.emission ?? 0) > 0 || (edge?.[1].look.emission ?? 0) > 0
@@ -98,12 +119,13 @@ export class Strands {
         (edge?.[0].look.depth_fade ?? 0) > 0 || (edge?.[1].look.depth_fade ?? 0) > 0)
       const opaque = !trailTexture && !through && !additive && !sceneMaterial &&
         !look.trail && segment.from.color[3] >= 1 && (edge !== undefined || segment.to.color[3] >= 1) && opaqueSample(texture)
-      if (!previousGroup || previousGroup.image !== image || previousGroup.additive !== additive ||
+      if (!previousGroup || previousGroup.image.texture !== image.texture || previousGroup.additive !== additive ||
         previousGroup.through !== through || previousGroup.sceneMaterial !== sceneMaterial || previousGroup.opaque !== opaque) {
-        const key = `${image.id}/${Number(additive)}${Number(through)}${Number(sceneMaterial)}${Number(opaque)}`
+        const mode = { image, opaque, sceneMaterial, through, additive }
+        const key = materialKey(mode)
         let group = groups.get(key)
-        if (!group) groups.set(key, group = { opaque, sceneMaterial, through, additive, samples: [] })
-        previousGroup = { image, ...group }
+        if (!group) groups.set(key, group = { ...mode, samples: [] })
+        previousGroup = group
       }
       const ends = depthAt(segment.from.position) + depthAt(segment.to.position)
       const depth = opaque ? 0 : edge ? (ends + depthAt(edge[0].position) + depthAt(edge[1].position)) * .25 : ends * .5
@@ -122,37 +144,66 @@ export class Strands {
       const height = particleDimensions(trail.point, texture.sizeFactor)[1] * .5
       for (const segment of trailSegments(trail, height, camera, Infinity)) addSegment(segment, texture)
     }
-    for (const [key, { opaque, sceneMaterial, through, additive, samples }] of groups) {
+    const writer = (key: string, mode: QuadMode, mixed: boolean): WriteQuads => {
       let batchIndex = 0
-      const write = (run: Sample[], nextOrder: () => number) => {
-        for (let start = 0; start < run.length; start += this.batchSize) {
-          const chunk = run.slice(start, start + this.batchSize)
+      return (run, nextOrder) => {
+        for (let start = 0; start < run.length;) {
+          let end = Math.min(run.length, start + this.batchSize)
+          const textures = mixed ? new Map<THREE.Texture, number>() : undefined
+          if (textures) {
+            for (let i = start; i < end; i++) {
+              const image = run[i].texture.image.texture
+              if (textures.has(image)) continue
+              if (textures.size === QUAD_TEXTURE_COUNT) {
+                end = i
+                break
+              }
+              textures.set(image, textures.size)
+            }
+          }
           const batchKey = key + '/' + batchIndex++
           let batch = this.batches.get(batchKey)
-          if (!batch || batch.capacity < chunk.length) {
+          if (!batch || batch.capacity < end - start) {
             if (batch) this.dispose(batch)
-            batch = makeBatch(chunk[0], Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, chunk.length)))),
-              this.transparency, opaque, sceneMaterial, this.sceneDepth)
+            batch = makeBatch(mode, Math.min(this.batchSize, 2 ** Math.ceil(Math.log2(Math.max(8, end - start)))),
+              this.transparency, mixed, this.sceneDepth)
             this.batches.set(batchKey, batch)
             this.scene.add(batch.object)
           }
           batch.frame = this.frame
           batch.object.renderOrder = nextOrder()
-          batch.emission = chunk.some(sample => sample.emission)
+          batch.emission = false
           // Keep shared cross-sections identical even when depth sorting splits a ribbon across draws.
-          if (additive) batch.object.position.fromArray(chunk[0].segment.from.position)
+          const first = run[start]
+          if (mode.additive && 'segment' in first) batch.object.position.fromArray(first.segment.from.position)
           else batch.object.position.copy(camera)
-          const vertices = writeVertices(chunk, batch, camera)
+          if (batch.quadTextures && textures) {
+            batch.quadTextures.value.fill(first.texture.image.texture)
+            for (const [texture, slot] of textures) batch.quadTextures.value[slot] = texture
+          }
+          const vertices = writeVertices(run, start, end, batch, camera, textures)
           batch.geometry.setDrawRange(0, vertices / 4 * 6)
-          for (const attribute of [batch.position, batch.tint, batch.uv, batch.effects]) {
+          for (const attribute of batch.buffers) {
+            const size = attribute instanceof THREE.InterleavedBuffer ? attribute.stride : attribute.itemSize
             attribute.clearUpdateRanges()
-            attribute.addUpdateRange(0, vertices * attribute.itemSize)
+            attribute.addUpdateRange(0, vertices * size)
             attribute.needsUpdate = true
           }
+          start = end
         }
       }
-      if (opaque) write(samples, () => 1)
-      else queue.add(samples, through, additive, write)
+    }
+    let writeMixed: WriteQuads | undefined
+    const hasSharedStrands = collectBillboards && [...groups.values()].some(shareSortedQuads)
+    collectBillboards?.(mode => {
+      if (hasSharedStrands && shareSortedQuads(mode)) {
+        return writeMixed ??= writer('sorted-quads', { ...mode, additive: false }, true)
+      }
+    })
+    for (const [key, group] of groups) {
+      const write = (shareSortedQuads(group) ? writeMixed : undefined) ?? writer(key, group, false)
+      if (group.opaque) write(group.samples, () => 1)
+      else queue.add(group.samples, group.through, group.additive, write)
     }
     if (!order) {
       queue.flush()
@@ -182,10 +233,26 @@ export class Strands {
   }
 }
 
-function makeBatch({ segment, texture }: Sample, capacity: number, transparency: Transparency, opaque: boolean, sceneMaterial: boolean,
-  sceneDepth?: SceneDepthUniforms) {
+function makeBatch({ image, opaque, sceneMaterial, through, additive }: QuadMode, capacity: number, transparency: Transparency,
+  mixed: boolean, sceneDepth?: SceneDepthUniforms) {
   const geometry = new THREE.BufferGeometry()
-  const attribute = (size: number) => new THREE.BufferAttribute(new Float32Array(capacity * 4 * size), size).setUsage(THREE.DynamicDrawUsage)
+  const buffers: (THREE.BufferAttribute | THREE.InterleavedBuffer)[] = []
+  const stride = 3 + 4 + 2 + 3 + 2 + 2
+  const interleaved = mixed ? new THREE.InterleavedBuffer(new Float32Array(capacity * 4 * stride), stride).setUsage(THREE.DynamicDrawUsage) : undefined
+  if (interleaved) buffers.push(interleaved)
+  let offset = 0
+  const attribute = (name: string, size: number) => {
+    if (interleaved) {
+      const attribute = new THREE.InterleavedBufferAttribute(interleaved, size, offset)
+      offset += size
+      geometry.setAttribute(name, attribute)
+      return attribute
+    }
+    const attribute = new THREE.BufferAttribute(new Float32Array(capacity * 4 * size), size).setUsage(THREE.DynamicDrawUsage)
+    geometry.setAttribute(name, attribute)
+    buffers.push(attribute)
+    return attribute
+  }
   const indices = capacity * 4 < 65536 ? new Uint16Array(capacity * 6) : new Uint32Array(capacity * 6)
   for (let segment = 0; segment < capacity; segment++) {
     const base = segment * 4
@@ -198,29 +265,33 @@ function makeBatch({ segment, texture }: Sample, capacity: number, transparency:
     indices[offset + 5] = base + 3
   }
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-  const position = attribute(3), tint = attribute(4), uv = attribute(2), effects = attribute(3)
-  geometry.setAttribute('position', position).setAttribute('tint', tint).setAttribute('uv', uv).setAttribute('effects', effects)
-  const { look } = segment.from
-  const through = Boolean(look.through_blocks)
-  const shading = particleMaterials(texture.image, vertex, Boolean(look.additive), opaque, through, transparency, sceneMaterial, sceneDepth)
+  const position = attribute('position', 3), tint = attribute('tint', 4), uv = attribute('uv', 2), effects = attribute('effects', 3)
+  const billboardOffset = mixed ? attribute('billboardOffset', 2) : undefined
+  const surface = mixed ? attribute('quadSurface', 2) : undefined
+  const quadTextures = mixed ? { value: Array<THREE.Texture>(QUAD_TEXTURE_COUNT).fill(image.texture) } : undefined
+  const shading = particleMaterials(image, vertex, additive, opaque, through, transparency, sceneMaterial, sceneDepth, quadTextures)
   const object = new THREE.Mesh(geometry, shading.material)
   object.frustumCulled = false
-  return { ...shading, object, geometry, position, tint, uv, effects, capacity, through, sceneMaterial,
-    additive: Boolean(look.additive), opaque, frame: 0, emission: false }
+  return { ...shading, object, geometry, position, tint, uv, effects, billboardOffset, surface, buffers, quadTextures,
+    capacity, through, sceneMaterial, additive, opaque, frame: 0, emission: false }
 }
 
-function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vector3) {
+function writeVertices(samples: QuadSample[], start: number, end: number, batch: StrandBatch, camera: THREE.Vector3,
+  textures?: ReadonlyMap<THREE.Texture, number>) {
   const tangent = new THREE.Vector3(), across = new THREE.Vector3(), view = new THREE.Vector3()
   const miter = batch.additive ? undefined : new RibbonMiter()
   const origin = batch.object.position
   let i = 0
+  let slot = 0, additive = false
 
-  function corner(point: Point, x: number, y: number, z: number, u: number, v: number) {
+  function corner(point: Point, x: number, y: number, z: number, u: number, v: number, dx = 0, dy = 0) {
     const color = point.color
     const light = point.look.glow ? 1 : .92
     batch.position.setXYZ(i, floatOffset(x - origin.x), floatOffset(y - origin.y), floatOffset(z - origin.z))
     batch.tint.setXYZW(i, ...color)
     batch.uv.setXY(i, u, v)
+    batch.billboardOffset?.setXY(i, dx, dy)
+    batch.surface?.setXY(i, slot, Number(additive))
     batch.effects.setXYZ(i++, point.look.emission ?? 0, point.look.depth_fade ?? 0, light)
   }
 
@@ -238,16 +309,35 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
     corner(point, x - across.x, y - across.y, z - across.z, u, bottom)
   }
 
-  const ribbonEnd: typeof additiveEnd = miter ? (point, before, after, density, u, top, bottom) => {
+  const miterEnd: typeof additiveEnd | undefined = miter && ((point, before, after, density, u, top, bottom) => {
     const [x, y, z] = point.position
     const offset = miter.offset(point.position, before, after, camera, particleDimensions(point, density)[1] * .5)
     corner(point, x + offset.x, y + offset.y, z + offset.z, u, top)
     corner(point, x - offset.x, y - offset.y, z - offset.z, u, bottom)
-  } : additiveEnd
+  })
 
-  for (const { segment, texture } of samples) {
-    const { from, to } = segment
+  for (let index = start; index < end; index++) {
+    const sample = samples[index]
+    const { texture } = sample
     const [u0, v0, u1, v1] = texture.uv
+    slot = textures?.get(texture.image.texture) ?? 0
+    if ('point' in sample) {
+      const { point } = sample
+      additive = Boolean(point.look.additive)
+      const [x, y, z] = point.position
+      const [width, height] = particleDimensions(point, texture.sizeFactor)
+      const w = width * .5, h = height * .5
+      batch.emission ||= (point.look.emission ?? 0) > 0
+      corner(point, x, y, z, u0, v0, -w, h)
+      corner(point, x, y, z, u0, v1, -w, -h)
+      corner(point, x, y, z, u1, v0, w, h)
+      corner(point, x, y, z, u1, v1, w, -h)
+      continue
+    }
+    const { segment } = sample
+    batch.emission ||= sample.emission
+    const { from, to } = segment
+    additive = Boolean(from.look.additive)
     const a = from.position, b = to.position
     if ('edge' in segment) {
       const left = THREE.MathUtils.lerp(u0, u1, segment.range[0])
@@ -263,6 +353,7 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
       const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2]
       if (dx * dx + dy * dy + dz * dz < 1e-8) continue
       const u = (u0 + u1) * .5
+      const ribbonEnd = !additive && miterEnd ? miterEnd : additiveEnd
       ribbonEnd(from, segment.before ?? a, b, texture.sizeFactor, u, v1, v0)
       ribbonEnd(to, a, segment.after ?? b, texture.sizeFactor, u, v1, v0)
     }

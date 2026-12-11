@@ -5,7 +5,13 @@ import type { Vec3 } from '../command/input.ts'
 import { MIN_PARTICLE_ALPHA, type Point } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
 import { FLOAT_MAX } from './particle-output.ts'
+import type { BillboardBatch } from './strands.ts'
 import { transparencyShader, type Transparency, type TransparencyPass } from './transparency.ts'
+
+export const QUAD_TEXTURE_COUNT = 4
+
+const quadTextureLookups = Array.from({ length: QUAD_TEXTURE_COUNT - 1 }, (_, slot) =>
+  `if (surface.x == ${slot}.0) return textureGrad(quadTextures[${slot}], pUv, dx, dy);`).join('\n')
 
 const vertex = `
   uniform bool bloom;
@@ -66,7 +72,12 @@ const vertex = `
   }
 `
 const fragment = `
-  uniform sampler2D sprite;
+  #ifdef QUAD_TEXTURES
+    uniform sampler2D quadTextures[QUAD_TEXTURES];
+    flat varying vec2 surface;
+  #else
+    uniform sampler2D sprite;
+  #endif
   uniform bool bloom;
   uniform float alphaCutoff;
   varying vec4 pColor;
@@ -92,8 +103,17 @@ const fragment = `
       return smoothstep(0.0, fadeDistance, gap);
     }
   #endif
+  vec4 sampleSprite() {
+    #ifdef QUAD_TEXTURES
+      vec2 dx = dFdx(pUv), dy = dFdy(pUv);
+      ${quadTextureLookups}
+      return textureGrad(quadTextures[QUAD_TEXTURES - 1], pUv, dx, dy);
+    #else
+      return texture2D(sprite, pUv);
+    #endif
+  }
   void main() {
-    vec4 texel = texture2D(sprite, pUv);
+    vec4 texel = sampleSprite();
     vec4 rgba = texel * pColor;
     #ifdef SAMPLE_SCENE_DEPTH
       rgba.a *= sceneAlpha();
@@ -103,8 +123,13 @@ const fragment = `
     #else
       if (rgba.a <= alphaCutoff) discard;
     #endif
-    if (bloom) gl_FragColor = vec4(rgba.rgb * rgba.a * emission, rgba.a);
-    else gl_FragColor = rgba;
+    #ifdef QUAD_TEXTURES
+      // Premultiplied Over with zero output alpha also implements additive blending.
+      gl_FragColor = vec4(rgba.rgb * rgba.a * (bloom ? emission : 1.0), surface.y == 0.0 ? rgba.a : 0.0);
+    #else
+      if (bloom) gl_FragColor = vec4(rgba.rgb * rgba.a * emission, rgba.a);
+      else gl_FragColor = rgba;
+    #endif
   }
 `
 const oitFragment = `
@@ -235,7 +260,7 @@ export class Sprites {
     this.depthWriteCutouts = depthWriteCutouts
   }
 
-  write(points: Point[], camera: THREE.Camera, order?: ParticleOrder) {
+  write(points: Point[], camera: THREE.Camera, order?: ParticleOrder, billboardBatch?: BillboardBatch) {
     this.frame++
     this.emits = false
     this.translucent = false
@@ -305,6 +330,16 @@ export class Sprites {
     }
     for (const [key, group] of grouped) {
       const { settings, samples } = group
+      // Keep the small instanced attribute layout for dense, uniform billboards.
+      if (billboardBatch && settings.model === plane && !settings.opaque &&
+        (samples.length < 32 || !sharesBillboardAppearance(samples, 0, samples.length)) &&
+        samples.every(({ point }) => axisAlignedBillboard(point))) {
+        const write = billboardBatch(settings)
+        if (write) {
+          queue.add(samples, settings.through, settings.additive, write)
+          continue
+        }
+      }
       let batchIndex = 0
       const write = (run: ParticleSample[], nextOrder: () => number) => {
         for (let start = 0; start < run.length; start += this.batchSize) {
@@ -418,6 +453,11 @@ export class Sprites {
 }
 
 const IDENTITY_ROTATION = [0, 0, 0, 1]
+
+function axisAlignedBillboard({ look, yaw, pitch, velocity }: Point) {
+  return look.billboard !== false && yaw === undefined && pitch === undefined &&
+    !(velocity && look.align_velocity !== false && (look.align_velocity || (look.stretch ?? 0) > 0))
+}
 
 function sharesBillboardAppearance(samples: ParticleSample[], start: number, count: number) {
   const { point: first, texture } = samples[start]
@@ -545,27 +585,30 @@ export function particlePassMaterial(batch: PassBatch, pass: ParticlePass) {
 }
 
 export function particleMaterials({ texture, alphaCutoff = .10 }: TextureSample['image'], vertexShader: string,
-  additive: boolean, opaque: boolean, through: boolean, transparency: Transparency, sceneMaterial = false, sceneDepth?: SceneDepthUniforms) {
-  const appearance = { sprite: { value: texture }, alphaCutoff: { value: opaque ? alphaCutoff : MIN_PARTICLE_ALPHA } }
-  const depthWriter = opaque ? { DEPTH_WRITER: 1 } : {}
+  additive: boolean, opaque: boolean, through: boolean, transparency: Transparency, sceneMaterial = false, sceneDepth?: SceneDepthUniforms,
+  quadTextures?: { value: THREE.Texture[] }) {
+  const appearance = { sprite: { value: texture }, alphaCutoff: { value: opaque ? alphaCutoff : MIN_PARTICLE_ALPHA },
+    ...(quadTextures ? { quadTextures } : {}) }
+  const defines = { ...(opaque ? { DEPTH_WRITER: 1 } : {}), ...(quadTextures ? { QUAD_TEXTURES: QUAD_TEXTURE_COUNT } : {}) }
   const material = new THREE.ShaderMaterial({
     uniforms: { ...appearance, bloom: { value: false }, ...(sceneMaterial ? sceneDepth : undefined) },
-    defines: { ...depthWriter, ...(sceneMaterial && sceneDepth ? { SAMPLE_SCENE_DEPTH: 1 } : {}) }, vertexShader, fragmentShader: fragment,
+    defines: { ...defines, ...(sceneMaterial && sceneDepth ? { SAMPLE_SCENE_DEPTH: 1 } : {}) }, vertexShader, fragmentShader: fragment,
     transparent: !opaque, depthTest: !through, depthWrite: opaque && !through,
     side: THREE.DoubleSide, forceSinglePass: true,
-    blending: additive ? THREE.CustomBlending : opaque ? THREE.NoBlending : THREE.NormalBlending,
-    blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    blending: additive || quadTextures ? THREE.CustomBlending : opaque ? THREE.NoBlending : THREE.NormalBlending,
+    blendSrc: quadTextures ? THREE.OneFactor : THREE.SrcAlphaFactor, blendDst: quadTextures ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
+    blendSrcAlpha: quadTextures ? THREE.OneFactor : THREE.ZeroFactor, blendDstAlpha: quadTextures ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
     toneMapped: false,
   })
   const emissionDepth = !through ? sceneDepth : undefined
   const emitter = new THREE.ShaderMaterial({
     uniforms: { ...appearance, bloom: { value: true }, ...emissionDepth },
-    defines: { ...depthWriter, ...(emissionDepth ? { SAMPLE_SCENE_DEPTH: 1 } : {}) }, vertexShader, fragmentShader: fragment,
+    defines: { ...defines, ...(emissionDepth ? { SAMPLE_SCENE_DEPTH: 1 } : {}) }, vertexShader, fragmentShader: fragment,
     transparent: true, depthWrite: false, depthTest: !through, side: THREE.DoubleSide, forceSinglePass: true,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, toneMapped: false,
   })
-  const oit = !through && !sceneMaterial && transparency.supported ? {
+  const oit = !quadTextures && !through && !sceneMaterial && transparency.supported ? {
     bounds: makePass('WRITE_BOUNDS', THREE.MaxEquation),
     transmittance: makePass('WRITE_ABSORPTION'),
     accumulate: makePass('WRITE_ACCUMULATION'),
@@ -574,7 +617,7 @@ export function particleMaterials({ texture, alphaCutoff = .10 }: TextureSample[
 
   function makePass(define: string, equation: THREE.BlendingEquation = THREE.AddEquation) {
     return new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, defines: { ...depthWriter, [define]: 1 },
+      glslVersion: THREE.GLSL3, defines: { ...defines, [define]: 1 },
       uniforms: { ...appearance, additiveSurface: { value: additive },
         boundsMap: { value: transparency.bounds.texture }, absorption0: { value: transparency.absorption.textures[0] },
         absorption1: { value: transparency.absorption.textures[1] } },
