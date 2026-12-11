@@ -95,6 +95,7 @@
   "copyCommands.title": "压缩后的命令",
   "copyCommands.close": "关闭命令窗口",
   "copyCommands.empty": "没有可复制的命令。",
+  "copyCommands.details": "第 {line} 条命令详情",
   "copyCommands.copy": "复制",
   "copyCommands.line": "复制第 {line} 条命令",
   "copyCommands.all": "全部复制",

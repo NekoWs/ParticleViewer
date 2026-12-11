@@ -225,7 +225,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .workspace { --split-gap: 16px; }
   .dock-choices button, .example-tabs button, .language-option,
   .share-actions button, .export-actions button, .color-footer button, .color-modes button, .copy-command-button,
-  .texture-choice, .texture-transport .icon-button, .formula-axes button { min-height: 44px; }
+  .copy-command-toggle, .texture-choice, .texture-transport .icon-button, .formula-axes button { min-height: 44px; }
   .lesson-panel #lesson-close { width: 36px; height: 36px; }
   .lesson-panel summary { min-height: 44px; padding-top: 13px; }
   #progress { height: 29px; }

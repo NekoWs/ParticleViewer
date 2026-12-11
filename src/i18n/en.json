@@ -95,6 +95,7 @@
   "copyCommands.title": "Compact commands",
   "copyCommands.close": "Close compact commands",
   "copyCommands.empty": "There are no commands to copy.",
+  "copyCommands.details": "Command {line} details",
   "copyCommands.copy": "Copy",
   "copyCommands.line": "Copy command {line}",
   "copyCommands.all": "Copy all",

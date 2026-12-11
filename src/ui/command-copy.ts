@@ -49,14 +49,31 @@ export function commandCopy(trigger: HTMLButtonElement, dialog: HTMLDialogElemen
       const entry = document.createElement('div')
       entry.className = 'copy-command-entry'
       const code = document.createElement('code')
+      code.className = 'copy-command-text'
+      code.id = `copy-command-text-${line}`
       code.textContent = text
+      code.hidden = true
+      const toggle = document.createElement('button')
+      toggle.type = 'button'
+      toggle.className = 'copy-command-toggle'
+      toggle.setAttribute('aria-label', t('copyCommands.details', { line }))
+      toggle.setAttribute('aria-controls', code.id)
+      toggle.setAttribute('aria-expanded', 'false')
+      const preview = document.createElement('code')
+      preview.textContent = text
+      toggle.append(icon('down'), preview)
+      toggle.addEventListener('click', () => {
+        const expanded = code.hidden
+        toggle.setAttribute('aria-expanded', String(expanded))
+        code.hidden = !expanded
+      })
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'copy-command-button'
       button.setAttribute('aria-label', t('copyCommands.line', { line }))
       button.append(icon('copy'), t('copyCommands.copy'))
       button.addEventListener('click', () => void copy(text, line))
-      entry.append(code, button)
+      entry.append(toggle, button, code)
       row.append(entry)
       rows.append(row)
     })
