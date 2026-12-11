@@ -53,6 +53,8 @@ Start each command with `pdraw` or `/pdraw`. A trailing `\` explicitly continues
 
 The preview also reads `execute as @p run pdraw camera …` in data pack functions. The camera and particles can share the same origin through relative coordinates.
 
+In `pdraw draw` and `pdraw particle draw`, a figure with no `at` uses the command origin (`at ~ ~ ~`). For example, `pdraw draw circle radius 3` centers the circle there. Each `also` figure can specify its own `at`. Use `from … to …` for line and beam endpoints.
+
 ### Particle color and transparency
 
 Both preview renderers sort translucent particles from back to front. `glow normal` and `glow none` use source-over blending, and `glow additive` adds light at its sorted depth. Opaque coverage and translucent layers also affect the light that reaches the bloom buffer. The WebGL renderer discards translucent fragments at an effective alpha of 0.001 or below. Add `?transparency=oit` to the viewer URL to enable the optional weighted WebGL path on supported hardware.

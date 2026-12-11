@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { commandCompletion } from '../src/command/completion.ts'
 import { formulaParameters } from '../src/command/formula-curves.ts'
+import { completionHint } from '../src/command/hints.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 
@@ -9,6 +11,39 @@ function preview(source: string) {
   assert.ok(parsed.command, parsed.issue?.key + ' at ' + parsed.issue?.offset)
   return createPreview(parsed.command)
 }
+
+test('standalone draw defaults at to the command origin in both forms and for each also figure', () => {
+  const quick = '/pdraw draw dot'
+  assert.deepEqual(preview(quick + ' life 30').frame(0), preview(quick + ' at ~ ~ ~ life 30').frame(0))
+  assert.deepEqual(preview(quick + ' life 30').frame(0).points.map(point => point.position), [[0, 0, 0]])
+
+  const full = '/pdraw particle draw dot as origin_default group_pivot ~9 ~8 ~7'
+  const last = ' life 30 also dot at ~1 ~2 ~3 life 30'
+  const frame = preview(full + ' life 30 also field count 1' + last).frame(0)
+  assert.deepEqual(frame, preview(full + ' at ~ ~ ~ life 30 also field at ~ ~ ~ count 1' + last).frame(0))
+  assert.deepEqual(frame.points.map(point => point.position), [[0, 0, 0], [0, 0, 0], [1, 2, 3]])
+
+  const anchored = preview('/pdraw particle draw field group_pivot ~9 ~8 ~7 at anchor count 1').frame(0)
+  assert.deepEqual(anchored.points.map(point => point.position), [[9, 8, 7]])
+  assert.deepEqual(preview('/pdraw draw dot at 1 2 3').frame(0).points.map(point => point.position), [[1.5, 2, 3.5]])
+})
+
+test('standalone draw suggests optional at alongside required geometry and preserves segment endpoints', () => {
+  const circle = '/pdraw particle draw circle '
+  const options = commandCompletion(circle, circle.length)?.options
+  const at = options?.find(option => option.label === 'at')
+  assert.ok(at)
+  assert.match(completionHint(at)?.messages.en ?? '', /~ ~ ~/)
+  assert.ok(options?.some(option => option.label === 'radius'))
+  assert.equal(parseCommand(circle + 'at ~ ~').issue?.kind, 'incomplete')
+  assert.equal(parseCommand(circle + 'count 2').issue?.args.label, 'radius')
+
+  const line = preview('/pdraw particle draw line from ~1 ~2 ~3 to ~4 ~5 ~6 count 2').frame(0)
+  assert.deepEqual(line.points.map(point => point.position), [[1, 2, 3], [4, 5, 6]])
+  assert.equal(parseCommand('/pdraw particle draw line count 2').issue?.args.label, 'from')
+  assert.equal(parseCommand('/pdraw particle draw beam from ~ ~ ~').issue?.args.label, 'to')
+  assert.equal(parseCommand('/pdraw particle group origin_default append dot').issue?.args.label, 'at')
+})
 
 test('standalone curve evaluates sample coordinates in each supported formula spelling', () => {
   const formula = 'vec3(sample.index + i, sample.u + u, sample.count + n)'

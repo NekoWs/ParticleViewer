@@ -69,33 +69,41 @@ export function parseDraw(input: CommandInput, quick: boolean, warnings: Set<str
   const shape = readShape(input)
   const name = input.take('as') ? input.name() : undefined
   const explicitPivot = input.take('group_pivot') ? input.position() : undefined
-  const figures = readFigures(input, quick, warnings, shape)
+  const figures = readFigures(input, quick ? 'quick' : 'draw', warnings, shape)
   const pivot = explicitPivot ?? (figures[0].atAnchor ? [0, 0, 0] : figures[0].origin)
   const actions = readActions(input)
   return { kind: 'draw', figures, pivot, actions, name, dryrun: input.finish() }
 }
 
-export function readFigures(input: CommandInput, quick: boolean, warnings: Set<string>, shape = readShape(input)) {
-  const figures = [readFigure(input, shape, quick, warnings)]
-  while (input.take('also')) figures.push(readFigure(input, readShape(input), quick, warnings))
+type DrawMode = 'quick' | 'draw' | 'append'
+
+export function readFigures(input: CommandInput, mode: DrawMode, warnings: Set<string>, shape = readShape(input)) {
+  const figures = [readFigure(input, shape, mode, warnings)]
+  while (input.take('also')) figures.push(readFigure(input, readShape(input), mode, warnings))
   return figures
 }
 
 function readShape(input: CommandInput) {
+  return withDrawHints(input, () => input.choice(shapes))
+}
+
+function withDrawHints<T>(input: CommandInput, read: () => T) {
   const previous = input.hintContext
   input.hintContext = 'draw'
   try {
-    return input.choice(shapes)
+    return read()
   } finally {
     input.hintContext = previous
   }
 }
 
 export function readComposeFigure(input: CommandInput, shape: Shape, warnings: Set<string>): Figure {
-  return readFigure(input, shape, true, warnings, true)
+  return readFigure(input, shape, 'compose', warnings)
 }
 
-function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings: Set<string>, local = false): Figure {
+function readFigure(input: CommandInput, shape: Shape, mode: DrawMode | 'compose', warnings: Set<string>): Figure {
+  const local = mode === 'compose'
+  const quick = local || mode === 'quick'
   const offset = input.last
   const segment = shape === 'line' || shape === 'beam'
   const required = (key: string) => {
@@ -110,7 +118,8 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
     return true
   }
   const coordinates = () => local ? input.vector('arg.position') : input.position()
-  const hasStart = placed(segment ? 'from' : 'at')
+  const hasStart = segment ? placed('from') :
+    local || mode === 'append' ? required('at') : withDrawHints(input, () => input.take('at'))
   const atAnchor = hasStart && !local && shape === 'field' && input.take('anchor')
   const position = hasStart && !atAnchor ? coordinates() : undefined
   const end: Vec3 = segment && placed('to') ? coordinates() : [-1.5, 1, 4]
@@ -142,14 +151,8 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
   let formula: Formula | undefined
   if (shape === 'expr') formula = readFormula(input, 'arg.formula', drawingVariables)
   else if (shape === 'curve') {
-    const parentContext = input.hintContext
-    input.hintContext = 'draw'
-    try {
-      formula = input.source[input.skip()] === '"' ? readFormula(input, 'arg.formula', curveVariables) :
-        new BlockInput(input).drawFormula(curveVariables, curveTerminators)
-    } finally {
-      input.hintContext = parentContext
-    }
+    formula = withDrawHints(input, () => input.source[input.skip()] === '"' ? readFormula(input, 'arg.formula', curveVariables) :
+      new BlockInput(input).drawFormula(curveVariables, curveTerminators))
     const inspection = input.formulas.at(-1)!
     inspection.sampleCount = data.count
     inspection.curveContext = { bindings: [], members: data.count }
@@ -173,8 +176,7 @@ function readFigure(input: CommandInput, shape: Shape, quick: boolean, warnings:
   if (!local && input.take('enter')) {
     entrance = { mode: input.choice(['fade', 'grow', 'fade_grow']), ticks: input.integer('arg.ticks', 1), ease: ease(input, 'ease_out_quad', false) }
   }
-  const height = planeFigures.has(shape) && plane !== 'xz' || ['sphere', 'cuboid', 'helix', 'text'].includes(shape) ? 1.6 : .3
-  const origin = position ?? (local ? [0, 0, 0] : segment ? [1.5, 1, 4] : [0, height, 4])
+  const origin = position ?? (segment ? [1.5, 1, 4] : [0, 0, 0])
   return { shape, origin, end, data, look, life, offset, plane, stagger, entrance, formula, text, facing, pointset,
     hollow, edges, edgeGap, taper, thickness, velocity, force, forceTicks, atAnchor }
 }

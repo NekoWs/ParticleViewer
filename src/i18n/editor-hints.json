@@ -51,6 +51,10 @@
     "en": "Draw a circular arc. Set its radius, start and end in turns, and sample count.",
     "zh-CN": "绘制一段圆弧。指定半径、以圈数表示的起止位置，以及采样点数。"
   },
+  "draw.keyword.at": {
+    "en": "Set the figure’s origin. Omit at to use ~ ~ ~.",
+    "zh-CN": "设置图元原点。省略 at 时使用 ~ ~ ~。"
+  },
   "compose.keyword.path": {
     "en": "Declare a circular guide with path circle, or use that guide in draw path and along path.",
     "zh-CN": "用 path circle 声明圆形导轨，供 draw path 绘制或 along path 排布。"

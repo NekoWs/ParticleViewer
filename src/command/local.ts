@@ -198,7 +198,7 @@ function readGroup(input: CommandInput, warnings: Set<string>): GroupOp {
     case 'status': return { name, op }
     case 'create':
     case 'reset': input.expect('at'); return { name, op, pivot: input.position() }
-    case 'append': return { name, op, figures: readFigures(input, false, warnings) }
+    case 'append': return { name, op, figures: readFigures(input, 'append', warnings) }
     case 'program': {
       const replace = input.take('replace')
       if (!replace) input.take('append')

@@ -53,6 +53,8 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 预览也识别数据包中的 `execute as @p run pdraw camera …`，镜头与粒子可使用同一命令原点的相对坐标。
 
+在 `pdraw draw` 和 `pdraw particle draw` 中，省略 `at` 的图元使用命令原点（`at ~ ~ ~`）。例如，`pdraw draw circle radius 3` 以该位置为圆心。每个 `also` 图元可单独指定 `at`。直线和光束的端点用 `from … to …` 指定。
+
 ### 粒子颜色和透明度
 
 两种预览渲染器默认按相机深度从后往前绘制半透明粒子。`glow normal` 和 `glow none` 使用标准 Over 混合，`glow additive` 在对应深度做加法混合。不透明表面和半透明图层也会遮挡或衰减后方写入泛光缓冲的光。WebGL 仅剔除有效 Alpha 小于或等于 0.001 的半透明片元。在支持的设备上，可在预览地址加 `?transparency=oit` 启用加权 OIT。
