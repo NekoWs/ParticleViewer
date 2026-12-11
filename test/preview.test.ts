@@ -34,24 +34,29 @@ test('cube UV cells follow the original emitter sample after filtering and acros
   }
 })
 
-test('the showcase components are localized and independently previewable', () => {
-  assert.equal(examples.length, 30)
+test('the built-in examples are localized and independently previewable', () => {
+  assert.equal(examples.length, 16)
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length)
-  assert.deepEqual(exampleGroups.map(group => group.id), ['armillary', 'supernova', 'gravity', 'prism'])
+  assert.deepEqual(exampleGroups.map(group => group.id), ['basics', 'compose', 'emitter', 'showcase'])
   const locales = ['en', 'zh-CN'].map(tag =>
     JSON.parse(readFileSync(new URL('../src/i18n/' + tag + '.json', import.meta.url), 'utf8')) as Record<string, string>)
+
+  for (const locale of locales) {
+    assert.ok(!Object.keys(locale).some(key => key.startsWith('lesson.') || key.endsWith('.step1') || key.endsWith('.step2')))
+  }
 
   for (const { id, entries } of exampleGroups) {
     assert.ok(locales.every(locale => locale['examples.group.' + id]?.trim()), id)
     for (const example of entries) {
       assert.ok(example.id.startsWith(id + '-'), example.id)
       const key = 'examples.' + example.id
-      assert.ok(locales.every(locale => ['', '.step1', '.step2'].every(suffix => locale[key + suffix]?.trim())), example.id)
+      assert.ok(locales.every(locale => locale[key]?.trim()), example.id)
       const copied = copyCommands(example.command)
       const model = preview(copied)
       assert.equal(model.camera, undefined, example.id)
       assert.ok(example.poster >= 0 && example.poster < model.duration, example.id)
       const frame = model.frame(example.poster)
+      assert.equal(frame.nonFinite, undefined, example.id)
       const visible = (point: typeof frame.points[number]) => point.color[3] > .025 && point.scale > 0 && !point.look.light_only
       assert.ok(frame.points.some(point => visible(point) && !hidesTrailHead(point.look)) ||
         frame.segments.some(({ from, to }) => visible(from) || visible(to)) || frame.trails?.length, example.id)
@@ -59,31 +64,28 @@ test('the showcase components are localized and independently previewable', () =
   }
 })
 
-test('armillary rails stay separate and the prism rift keeps its original ignition cue', () => {
-  const rails = examples.find(example => example.id === 'armillary-rings')!
-  const ringFrame = preview(rails.command).frame(rails.poster)
-  assert.equal(ringFrame.count, 18 * 81)
-  assert.equal(ringFrame.segments.length, 18 * 80)
+test('braided torus ribbons stay separate and firework shells trigger subemitted trails', () => {
+  const ribbons = examples.find(example => example.id === 'compose-ribbons')!
+  const ribbonFrame = preview(ribbons.command).frame(ribbons.poster)
+  assert.equal(ribbonFrame.count, 4 * 145)
+  assert.equal(ribbonFrame.segments.length, 4 * 144)
 
-  const ignition = examples.find(example => example.id === 'prism-break')!
-  const seam = preview(ignition.command)
-  assert.equal(seam.frame(16).count, 0)
-  assert.ok(seam.frame(ignition.poster).segments.length)
+  const fireworks = examples.find(example => example.id === 'emitter-fireworks')!
+  const burst = preview(fireworks.command)
+  assert.equal(burst.frame(1).count, 2)
+  assert.ok(burst.frame(fireworks.poster).count > 80)
+  assert.ok(burst.frame(fireworks.poster).trails?.length)
 })
 
-test('the composed jet example generates seeded directions for all 68 strands', () => {
-  const jets = examples.find(example => example.id === 'supernova-jets')!
-  const copied = copyCommands(jets.command)
+test('the supernova showcase combines core rings, ignition flash, shockwaves, and seeded plasma jets', () => {
+  const nova = examples.find(example => example.id === 'showcase-supernova')!
+  const copied = copyCommands(nova.command)
   const { command } = parseCommand(copied)
   assert.ok(command?.kind === 'compose')
-  assert.equal(command.emitters.length, 1)
-  assert.equal(command.emitters[0].strand, 39)
-  const frame = createPreview(command).frame(jets.poster)
-  assert.equal(frame.count, 68 * 39)
-  assert.equal(frame.segments.length, 68 * 38)
-  assert.deepEqual(preview(copied).frame(jets.poster).segments[0], frame.segments[0])
-  const reseeded = preview(copied.replace(/let seed_id = \d+/, '$& + 1')).frame(jets.poster)
-  assert.notDeepEqual(reseeded.segments[0].to.position, frame.segments[0].to.position)
+  const frame = createPreview(command).frame(nova.poster)
+  assert.equal(frame.count, 8 * 73 + 1 + 3 * 97 + 44 * 25)
+  assert.equal(frame.segments.length, 8 * 72 + 3 * 96 + 44 * 24)
+  assert.deepEqual(preview(copied).frame(nova.poster).segments.at(-1), frame.segments.at(-1))
 })
 
 test('repeat_each expands pointset seeds consecutively before resolving rate all and max all', () => {

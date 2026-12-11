@@ -100,18 +100,6 @@ export function mountLayout(root: HTMLElement) {
               ${button('editor-tools', 'more', 'editor.tools', 'icon-button editor-tools-trigger', ' aria-haspopup="dialog" aria-controls="editor-tools-sheet" aria-expanded="false"')}
             </div>
           </div>
-          <section class="lesson-panel" id="lesson-panel" aria-labelledby="lesson-title" hidden>
-            <details open>
-              <summary><span id="lesson-title"></span></summary>
-              <div class="lesson-body">
-                <ol class="lesson-steps">
-                  <li id="lesson-step-1"></li>
-                  <li id="lesson-step-2"></li>
-                </ol>
-              </div>
-            </details>
-            ${button('lesson-close', 'close', 'lesson.close')}
-          </section>
           <div class="command-input" id="editor"></div>
           <div class="diagnostics" id="diagnostics" aria-live="polite">
             <div class="diagnostic-content" id="diagnostic-content"></div>

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { commandCompletion } from '../src/command/completion.ts'
 import { copyCommands, formulaAt, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
-import { armillaryCore, armillaryFull, armillaryStars, armillaryTails } from '../src/presets/armillary-compose.ts'
+import { armillaryCore, armillaryFull, armillaryStars, armillaryTails } from './fixtures/armillary-compose.ts'
 import type { Point } from '../src/preview/model.ts'
 
 const old = (name: string) => readFileSync(new URL('./fixtures/armillary-' + name + '-legacy.mcfunction', import.meta.url), 'utf8')

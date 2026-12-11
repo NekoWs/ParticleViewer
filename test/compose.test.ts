@@ -6,7 +6,7 @@ import { composePackedSampleProgram, composeSampleProgram, useComposeSampleCache
 import { copyCommands, compileFormulaDraft, formulaAt, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import { emission } from '../src/preview/emission.ts'
-import { armillaryRails, armillaryMarks, armillaryRailsAndMarks } from '../src/presets/armillary-compose.ts'
+import { armillaryRails, armillaryMarks, armillaryRailsAndMarks } from './fixtures/armillary-compose.ts'
 import type { Point } from '../src/preview/model.ts'
 const legacyRails = readFileSync(new URL('./fixtures/armillary-rails-legacy.mcfunction', import.meta.url), 'utf8')
 const legacyMarks = readFileSync(new URL('./fixtures/armillary-marks-legacy.mcfunction', import.meta.url), 'utf8')

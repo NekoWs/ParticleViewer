@@ -153,7 +153,6 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
     height: min(var(--float-height, clamp(234px, 54dvh, 520px)), calc(100% - var(--workspace-pad-top) - var(--workspace-pad-bottom)));
   }
   #app[data-preview-only=true] .workspace { min-height: 0; height: var(--visual-height, 100dvh); }
-  .lesson-panel { max-height: min(246px, 47%); }
 }
 
 @media (max-width: 599px) {
@@ -196,7 +195,7 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   height: 100%;
   pointer-events: none;
 }
-:root[data-keyboard-editor] #app .workspace :is(.editor-splitter, .lesson-panel, .viewport-actions, .viewport-info,
+:root[data-keyboard-editor] #app .workspace :is(.editor-splitter, .viewport-actions, .viewport-info,
   #phone-tools, .axes, .timeline, .floating-title-zone, .floating-resize) { display: none; }
 :root[data-keyboard-editor] .viewport-empty { padding: 4px; font-size: .69rem; }
 :root[data-keyboard-editor] .viewport-empty svg { display: none; }
@@ -226,8 +225,6 @@ body:has(.phone-sheet[open]) { overflow: hidden; }
   .dock-choices button, .example-tabs button, .language-option,
   .share-actions button, .export-actions button, .color-footer button, .color-modes button, .copy-command-button,
   .copy-command-toggle, .texture-choice, .texture-transport .icon-button, .formula-axes button { min-height: 44px; }
-  .lesson-panel #lesson-close { width: 36px; height: 36px; }
-  .lesson-panel summary { min-height: 44px; padding-top: 13px; }
   #progress { height: 29px; }
   #progress::-webkit-slider-thumb { width: 18px; height: 18px; margin-top: -7px; }
   #progress::-moz-range-thumb { width: 17px; height: 17px; }

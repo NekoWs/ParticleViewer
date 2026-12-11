@@ -18,7 +18,6 @@ import { Viewport } from './preview/viewport.ts'
 import { makeEditor } from './ui/editor.ts'
 import { examples, type ExampleId } from './ui/examples.ts'
 import { exampleLibrary } from './ui/example-library.ts'
-import { lessonPanel } from './ui/lesson-panel.ts'
 import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
@@ -149,7 +148,6 @@ const languages = languagePicker(get('language-control'), refreshLocale)
 const compact = phoneTools(root)
 const sampleLibrary = exampleLibrary(get('example-control'), get<HTMLDialogElement>('examples-sheet'), compact, assets, chooseExample)
 animateDialogEscapes(root)
-const education = lessonPanel(get('lesson-panel'))
 let formatter = new Intl.NumberFormat(language())
 const number = (value: number) => formatter.format(value)
 function write(id: string, value: string) {
@@ -310,7 +308,6 @@ function toast(key: string) {
 function chooseExample(id: string, touch: boolean) {
   const example = examples.find(example => example.id === id)
   if (!example) return
-  education.show(example)
   if (editor.source !== example.command) editor.replace(example.command, !touch)
   pendingCommand = undefined
   refreshCommand(example.command, true)
@@ -324,7 +321,6 @@ function refreshLocale() {
   docking?.refresh()
   editor.setLanguage(t('editor.label'), t('editor.placeholder'))
   library.refreshLocale()
-  education.refreshLocale()
   formulaView.refreshLocale()
   updateTextureState()
   if (toastKey) get('viewport-toast').textContent = t(toastKey)
