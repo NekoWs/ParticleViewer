@@ -158,7 +158,7 @@ Existing embeds can still use `command`.
 
 Replace the local origin with your hosted URL when embedding on a remote page.
 
-**Save share PNG** captures the current view and stores the script, camera and time in PNG metadata. PNG filmstrips also carry this metadata. The optional dark dotted frame places the visual code above and below the image first and uses the sides when it needs more space. Visual encoding supports scripts up to 1 MiB of UTF-8 when the compressed payload fits in the frame. If it exceeds either limit, send the original PNG to preserve the metadata.
+The bottom of **Share preview** shows a still of the current view. Use **Copy image** or **Save share PNG** to share it. The PNG stores the script, camera and time in lossless metadata. PNG filmstrips also carry this metadata. The optional dark dotted frame places the visual code above and below the image first and uses the sides when it needs more space. Visual encoding supports scripts up to 1 MiB of UTF-8 when the compressed payload fits in the frame. If it exceeds either limit, send the original PNG to preserve the metadata.
 
 Open or drop a share image in the editor, or paste it from the clipboard. The editor also opens and drops `.mcfunction` scripts.
 

@@ -108,8 +108,8 @@ dialog.panel {
   transition: opacity var(--transition), translate var(--transition);
 }
 /* The dialog keeps its layout while display transitions to none after [open] is removed. */
-:is(.color-dialog, .export-dialog, .formula-dialog, .copy-commands-dialog) { flex-direction: column; }
-:is(.color-dialog, .export-dialog, .formula-dialog, .copy-commands-dialog)[open] { display: flex; }
+:is(.color-dialog, .export-dialog, .formula-dialog, .copy-commands-dialog, .share-dialog) { flex-direction: column; }
+:is(.color-dialog, .export-dialog, .formula-dialog, .copy-commands-dialog, .share-dialog)[open] { display: flex; }
 dialog.panel[open]:not([data-closing]) { opacity: 1; translate: none; pointer-events: auto; }
 dialog.panel::backdrop { opacity: 0; transition: opacity var(--transition); }
 dialog.panel[open]:not([data-closing])::backdrop { opacity: 1; }
@@ -509,16 +509,22 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 #copy-commands-all:disabled { opacity: .5; cursor: default; }
 
 :is(.share-dialog, .export-dialog) { width: min(400px, calc(100vw - 24px)); color: var(--text); padding: 0; }
+.share-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 28px); }
+.share-dialog .panel-heading { flex: none; }
+.share-body { min-height: 0; overflow: auto; }
 :is(.share-dialog, .export-dialog)::backdrop { background: #07080bbc; }
 :is(.share-body, .export-body) { display: grid; gap: 13px; padding: 14px; }
 .share-option { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: .86rem; cursor: pointer; }
 .share-option input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 :is(.share-actions, .export-actions) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 :is(.share-actions, .export-actions) button { min-height: 35px; gap: 7px; padding: 4px 10px; border: 1px solid var(--edge-light); border-radius: 6px; background: var(--surface-raised); cursor: pointer; font-size: .81rem; }
-:is(.share-actions, .export-actions) button:hover { background: #30343f; }
-:is(#share-link, #export-mp4) { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
-:is(#share-link, #export-mp4):hover { background: #e8ffa5; }
+:is(.share-actions, .export-actions) button:enabled:hover { background: #30343f; }
+:is(#share-link, #export-mp4, #share-image-copy) { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
+:is(#share-link, #export-mp4, #share-image-copy):enabled:hover { background: #e8ffa5; }
 :is(.share-actions, .export-actions) svg { width: 15px; height: 15px; }
+.share-image { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.share-image-preview { display: block; max-width: 100%; max-height: min(320px, 42dvh); margin-inline: auto; border: 1px solid var(--edge-light); border-radius: 6px; }
+.share-image-preview[hidden] { display: none; }
 :is(.share-value, .copy-commands-fallback) { padding: 8px; background: #13151d; color: var(--text); border: 1px solid var(--edge-light); border-radius: 6px; font: .78rem var(--mono); }
 .share-value { width: 100%; resize: vertical; }
 .copy-commands-fallback { resize: none; }
@@ -543,7 +549,7 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .export-filmstrip-preview { min-width: 0; width: fit-content; max-width: 100%; max-height: min(260px, 34dvh); overflow: auto; border: 1px solid var(--edge-light); border-radius: 6px; background: #0d0f15; }
 .export-filmstrip-preview canvas { display: block; height: auto; }
 #export-progress { width: 100%; accent-color: var(--accent); }
-.export-actions button:disabled { opacity: .5; cursor: default; }
+:is(.share-actions, .export-actions) button:disabled { opacity: .5; cursor: default; }
 
 .formula-dialog { color: var(--text); width: min(760px, calc(100vw - 24px)); max-height: min(880px, calc(100dvh - 28px)); padding: 0; overflow: visible; }
 .formula-dialog::backdrop { background: #07080bbc; }

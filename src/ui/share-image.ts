@@ -15,7 +15,7 @@ export async function encodeSharePng(canvas: HTMLCanvasElement, payload: Uint8Ar
   return new Blob([bytes], { type: 'image/png' })
 }
 
-export function renderShareImage(viewport: Viewport, frame: Frame, visualPayload?: Uint8Array | null) {
+export function captureShareImage(viewport: Viewport, frame: Frame) {
   const size = shareImageSize(viewport.aspect)
   const view = viewport.captureView(size)
   const shot = sceneCanvas(size.width, size.height)
@@ -24,8 +24,12 @@ export function renderShareImage(viewport: Viewport, frame: Frame, visualPayload
   } finally {
     if ('dispose' in view) view.dispose()
   }
-  const border = visualPayload && createShareVisualFrame(visualPayload, size)
-  if (!border) return { canvas: shot.canvas, omittedVisualCode: visualPayload !== undefined }
+  return shot.canvas
+}
+
+export function renderShareImage(shot: HTMLCanvasElement, visualPayload?: Uint8Array | null) {
+  const border = visualPayload && createShareVisualFrame(visualPayload, shot)
+  if (!border) return { canvas: shot, omittedVisualCode: visualPayload !== undefined }
 
   const canvas = document.createElement('canvas')
   canvas.width = border.width
@@ -34,7 +38,7 @@ export function renderShareImage(viewport: Viewport, frame: Frame, visualPayload
   const pixels = context.createImageData(border.width, border.height)
   pixels.data.set(border.data)
   context.putImageData(pixels, 0, 0)
-  context.drawImage(shot.canvas, border.insetX, border.insetY)
+  context.drawImage(shot, border.insetX, border.insetY)
   return { canvas, omittedVisualCode: false }
 }
 

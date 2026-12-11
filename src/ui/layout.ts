@@ -259,9 +259,16 @@ export function mountLayout(root: HTMLElement) {
         <textarea id="share-value" class="share-value" readonly hidden rows="3" data-label="share.value"></textarea>
         <p class="share-status" id="share-status" role="status" hidden></p>
         <div class="share-actions">
-          <button type="button" id="share-png"><i data-icon="download"></i><span data-i18n="share.png"></span></button>
           <button type="button" id="share-iframe"><i data-icon="code"></i><span data-i18n="share.iframe"></span></button>
           <button type="button" id="share-link"><i data-icon="copy"></i><span data-i18n="share.link"></span></button>
+        </div>
+        <div class="share-image">
+          <img class="share-image-preview" id="share-image-preview" alt="" data-label="share.imagePreview" hidden />
+          <p class="share-status" id="share-image-status" role="status" hidden></p>
+          <div class="share-actions">
+            <button type="button" id="share-png" disabled><i data-icon="download"></i><span data-i18n="share.png"></span></button>
+            <button type="button" id="share-image-copy" disabled><i data-icon="copy"></i><span data-i18n="share.imageCopy"></span></button>
+          </div>
         </div>
       </div>
     </dialog>

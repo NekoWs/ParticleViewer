@@ -26,6 +26,7 @@ import { playerControls } from './ui/player-controls.ts'
 import { commandCopy } from './ui/command-copy.ts'
 import { sharePreview } from './ui/share-preview.ts'
 import { readShareImage } from './ui/share-image.ts'
+import { readOriginalShareImage } from './ui/share-clipboard.ts'
 import type { ShareState } from './ui/share-payload.ts'
 import { exportPreview } from './ui/export-preview.ts'
 import { textureLibrary } from './ui/textures.ts'
@@ -151,7 +152,7 @@ const exportScene = () => {
   const current = currentScene()
   return current?.preview.duration ? current : undefined
 }
-sharePreview(shareButton, get('share-dialog'), shareState, currentScene)
+const refreshSharePreview = sharePreview(shareButton, get('share-dialog'), shareState, currentScene)
 exportPreview(exportButton, get('export-dialog'), exportScene, () => assets.prepareActive(), shareState)
 if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
 const library = textureLibrary(assets, () => { pendingCommand ??= { source: editor.source } }, toast)
@@ -228,6 +229,7 @@ function refreshReadouts() {
   get<HTMLButtonElement>('clear').disabled = !editor.source
   shareButton.disabled = !editor.source.trim()
   exportButton.disabled = !exportScene()
+  refreshSharePreview()
   get('endcode').textContent = timecode(player.duration)
   slider.max = String(Math.max(1, player.duration))
 }
@@ -412,7 +414,8 @@ if (!locationOptions.only) {
   document.addEventListener('paste', event => {
     const clipboard = event.clipboardData
     if (!clipboard) return
-    const image = Array.from(clipboard.files).find(isImageFile)
+    const image = readOriginalShareImage(clipboard)
+      ?? Array.from(clipboard.files).find(isImageFile)
       ?? Array.from(clipboard.items).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
     if (!image) return
     event.preventDefault()
