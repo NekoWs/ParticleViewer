@@ -27,6 +27,22 @@ export function completionHint(candidate: Candidate): Hint | undefined {
   if (kind === 'formula') return describe(label, `formula.${formulaNameKind(label)}`, hintContext)
 }
 
+export function argumentHintAt(source: string, position: number) {
+  const previous = source[position - 1] ?? ''
+  const gapEnd = /\s/.test(previous) ? position + /^\s*/.exec(source.slice(position))![0].length : position
+  let current: string | undefined
+  let upcoming: string | undefined
+  const chunk = parseCommandAt(source, position, (label, from, to) => {
+    if (from <= position && position <= to && (from < to || /[\s({=;]/.test(previous))) current ??= label
+    else if (position < from && from === gapEnd) upcoming ??= label
+  })
+  if (!chunk) return
+  const lineStart = position === 0 ? 0 : source.lastIndexOf('\n', position - 1) + 1
+  const comment = /^[\t ]*#/.exec(source.slice(lineStart))
+  if (comment && chunk.source[lineStart + comment[0].length - 1 - chunk.start] === ' ') return
+  return current ?? upcoming
+}
+
 export function commandHintAt(source: string, position: number, side: -1 | 1) {
   const offset = position + (side < 0 ? -1 : 0)
   const chunk = parseCommandAt(source, offset)

@@ -29,6 +29,7 @@ export class BlockInput {
 
   word(label: string, kind: 'keyword' | 'value' | 'variable' | 'number' = 'keyword') {
     const value = this.peek()
+    if (kind !== 'keyword') this.input.argument(label, this.input.cursor, this.input.cursor + value.length)
     if (!value) this.input.want(label)
     this.input.last = this.input.cursor
     this.input.cursor += value.length
@@ -182,8 +183,10 @@ export class BlockInput {
     }
     const to = this.input.cursor + (lookValue.exec(this.source.slice(this.input.cursor))?.[0].length ?? 0)
     this.input.cursor = to
-    const option = new CommandInput(key + ' ' + this.source.slice(from, to), {}, (tokens, kind, names, offset) =>
-      this.input.suggest(tokens, kind, names, offset === undefined ? offset : from + offset - key.length - 1))
+    const base = from - key.length - 1
+    const option = new CommandInput(key + ' ' + this.source.slice(from, to), {},
+      (tokens, kind, names, offset) => this.input.suggest(tokens, kind, names, offset === undefined ? undefined : base + offset), undefined,
+      (label, start, end) => this.input.argument(label, base + start, base + end))
     option.hintContext = this.input.hintContext
     try {
       const result = readLook(option, warnings, 'emitter')

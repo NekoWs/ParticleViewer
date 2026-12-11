@@ -265,6 +265,7 @@ export function readFormula(input: CommandInput, label = 'arg.formula', names?: 
 }
 
 export function readInlineFormula(input: CommandInput, start: number, end: number, label: string, names: ReadonlySet<string>) {
+  input.argument(label, start, end)
   const raw = input.source.slice(start, end)
   const value = raw.trim()
   const from = start + raw.length - raw.trimStart().length
@@ -312,6 +313,7 @@ export function readAssignmentBlock(input: CommandInput, label: string, targets:
     const target = /^[A-Za-z_][\w.]*/.exec(input.source.slice(from))?.[0] ?? ''
     input.cursor += target.length
     input.last = from
+    input.argument('arg.output', from, input.cursor)
     input.mark(from, input.cursor, 'variable')
     input.suggest(targets, 'value', undefined, from)
     if (!target) input.want(label)
@@ -332,6 +334,7 @@ export function readAssignmentBlock(input: CommandInput, label: string, targets:
     }
     input.cursor = end
     input.last = start
+    input.argument(target, start, end)
     const rawValue = input.source.slice(start, end).trimEnd()
     if (input.done) {
       const fragment = /[A-Za-z_]\w*$/.exec(input.source.slice(start, end))

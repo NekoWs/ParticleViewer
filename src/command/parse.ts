@@ -1,4 +1,4 @@
-import { chatCommand, CommandInput, CommandIssue, type CompletionSink, type Span } from './input.ts'
+import { chatCommand, CommandInput, CommandIssue, type ArgumentSink, type CompletionSink, type Span } from './input.ts'
 import { parseDraw, type DrawCommand, type ProgramTemplate } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
 import { parseCompose, type ComposeCommand } from './compose.ts'
@@ -146,8 +146,8 @@ const particleRoots = ['draw', 'emitter', 'compose', ...localVerbs, 'help', 'bin
 
 export function parseSingle(source: string, completions?: CompletionSink,
   templateParameters?: ReadonlyMap<string, ProgramTemplate['parameters']>,
-  blockBreaks?: CommandInput['blockBreaks']): Omit<ParseResult, 'command'> & { command?: Command } {
-  const input = new CommandInput(source, {}, completions, blockBreaks)
+  blockBreaks?: CommandInput['blockBreaks'], reportArgument?: ArgumentSink): Omit<ParseResult, 'command'> & { command?: Command } {
+  const input = new CommandInput(source, {}, completions, blockBreaks, reportArgument)
   const warnings = new Set<string>()
   try {
     input.suggest(['/pdraw', 'pdraw'])
@@ -207,7 +207,7 @@ export function formulaAt(source: string, position: number) {
   return parsedFormulaAt(source, position)?.formula
 }
 
-export function parseCommandAt(source: string, position: number) {
+export function parseCommandAt(source: string, position: number, reportArgument?: ArgumentSink) {
   const chunks = splitCommands(source)
   const index = chunks.findLastIndex(command => command.start <= position)
   const chunk = chunks[index]
@@ -220,7 +220,9 @@ export function parseCommandAt(source: string, position: number) {
       if (command) rememberTemplate(command, templateParameters)
     }
   }
-  return { ...chunk, parsed: parseSingle(chunk.source, undefined, templateParameters) }
+  const offsetArgument: ArgumentSink | undefined = reportArgument &&
+    ((label, from, to) => reportArgument(label, from + chunk.start, to + chunk.start))
+  return { ...chunk, parsed: parseSingle(chunk.source, undefined, templateParameters, undefined, offsetArgument) }
 }
 
 function parsedFormulaAt(source: string, position: number) {

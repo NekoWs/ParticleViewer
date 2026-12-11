@@ -6,7 +6,7 @@ import type { CommandIssue, Span } from '../command/input.ts'
 import type { FormulaInspection } from '../command/formula.ts'
 import { commandCompletion, type Candidate } from '../command/completion.ts'
 import { formatCommands } from '../command/format.ts'
-import { animatedTooltipHost, editorAutocomplete, keywordHover, tooltipViewport } from './editor-hints.ts'
+import { animatedTooltipHost, caretArgumentHint, editorAutocomplete, keywordHover, tooltipViewport } from './editor-hints.ts'
 import { editingKeys } from './editor-keys.ts'
 
 const followTouchCaret = ViewPlugin.fromClass(class {
@@ -121,6 +121,7 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
   }
   const extensions: Extension[] = [
     colors,
+    caretArgumentHint,
     keywordHover,
     followTouchCaret,
     lineNumbers(),

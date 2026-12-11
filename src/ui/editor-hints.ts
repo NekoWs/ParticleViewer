@@ -1,8 +1,8 @@
-import { Prec } from '@codemirror/state'
-import { hoverTooltip, keymap, type EditorView } from '@codemirror/view'
+import { Prec, StateEffect, StateField } from '@codemirror/state'
+import { EditorView, hoverTooltip, keymap, showTooltip, type Tooltip } from '@codemirror/view'
 import { acceptCompletion, autocompletion, completionKeymap, currentCompletions, selectedCompletionIndex, setSelectedCompletion, type Completion } from '@codemirror/autocomplete'
 import type { Candidate, CommandCompletion } from '../command/completion.ts'
-import { commandHintAt, completionHint, hintText } from '../command/hints.ts'
+import { argumentHintAt, commandHintAt, completionHint, hintText } from '../command/hints.ts'
 import { icon } from './layout.ts'
 import { t } from '../i18n/locale.ts'
 
@@ -91,6 +91,30 @@ function hintContent(label: string, message: string, owner: Document = document)
   body.append(title, text)
   return body
 }
+
+const argumentFocus = StateEffect.define<boolean>()
+const argumentTooltip = StateField.define<{ focused: boolean; tooltip: Tooltip | null }>({
+  create: () => ({ focused: false, tooltip: null }),
+  update(value, transaction) {
+    const focused = transaction.effects.find(effect => effect.is(argumentFocus))?.value ?? value.focused
+    if (focused === value.focused && (!focused || !transaction.docChanged && !transaction.selection)) return value
+    const { main } = transaction.newSelection
+    const label = focused && main.empty ? argumentHintAt(transaction.newDoc.toString(), main.head) : undefined
+    return { focused, tooltip: label ? {
+      pos: main.head, above: true,
+      create(view) {
+        const dom = view.dom.ownerDocument.createElement('div')
+        dom.className = 'command-argument-hint'
+        dom.setAttribute('role', 'tooltip')
+        dom.textContent = `[<${t(label)}>]`
+        return { dom, offset: { x: 0, y: 3 } }
+      },
+    } : null }
+  },
+  provide: field => showTooltip.from(field, value => value.tooltip),
+})
+
+export const caretArgumentHint = [argumentTooltip, EditorView.focusChangeEffect.of((_, focused) => argumentFocus.of(focused))]
 
 export const keywordHover = hoverTooltip((view, position, side) => {
   const hint = commandHintAt(view.state.doc.toString(), position, side)

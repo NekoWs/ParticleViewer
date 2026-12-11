@@ -1,11 +1,37 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { commandHintAt, completionHint, hintText } from '../src/command/hints.ts'
+import { argumentHintAt, commandHintAt, completionHint, hintText } from '../src/command/hints.ts'
 import { commandCompletion, isPendingCompletion } from '../src/command/completion.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { gameError } from '../src/i18n/diagnostics.ts'
 
 const labels = (source: string) => commandCompletion(source, source.length)?.options.map(option => option.insert)
+
+test('caret hints track the current or pending argument on the active command branch', () => {
+  const cases = [
+    ['/pdraw draw circle at |', 'arg.positionX'],
+    ['/pdraw draw circle at ~ |~ ~ radius 5', 'arg.positionY'],
+    ['/pdraw draw circle at ~ ~|', 'arg.positionY'],
+    ['/pdraw draw circle at ~ ~ |', 'arg.positionZ'],
+    ['/pdraw draw circle radius|', undefined],
+    ['/pdraw draw circle radius |  5 count 8', 'radius'],
+    ['/pdraw draw circle radius -|', 'radius'],
+    ['/pdraw draw circle radius 5 |count 8', undefined],
+    ['/pdraw draw circle radius 5 count 1|2', 'count'],
+    ['/pdraw draw text text "Hello |world', 'arg.text'],
+    ['/pdraw draw text text "Hello\n# |world"', 'arg.text'],
+    ['/pdraw draw dot\nthen expression local 4 "pos=vec3(0, |0,0)"', 'arg.formula'],
+    ['/pdraw draw circle radius 5\n# |comment\ncount 8', undefined],
+    ['/pdraw draw nonsense\n/pdraw draw circle radius |', 'radius'],
+    ['/pdraw draw circle \\\n  radius |', 'radius'],
+    ['/pdraw particle compose wave at ~ ~ ~ {\n draw curve (|vec3(0,0,0)) render points samples 5\n}', 'arg.formula'],
+    ['/pdraw particle compose wave at ~ ~ ~ {\n draw dot render points samples |\n}', 'samples'],
+    ['/pdraw particle compose wave at ~ ~ ~ { look { texture |particle/foo; } }', 'arg.texture'],
+  ] as const
+  for (const [marked, expected] of cases) {
+    assert.equal(argumentHintAt(marked.replace('|', ''), marked.indexOf('|')), expected, marked)
+  }
+})
 
 test('command completions follow the active branch, including continued and multiple commands', () => {
   assert.deepEqual(labels('/pdr'), ['/pdraw'])

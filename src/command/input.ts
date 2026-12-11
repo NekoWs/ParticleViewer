@@ -10,6 +10,7 @@ export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formu
 export type NameCatalog = 'pointset' | 'emitter' | 'emitterGroup' | 'group' | 'template' | 'program'
 export type CompletionSink = (values: Iterable<string>, kind: CompletionKind, names?: NameCatalog, from?: number,
   hintContext?: HintContext) => void
+export type ArgumentSink = (label: string, from: number, to: number) => void
 
 export class CommandIssue extends Error {
   declare key: string
@@ -54,13 +55,15 @@ export class CommandInput {
   substitutions: Readonly<Record<string, string>>
   hintContext?: HintContext
   private completions?: CompletionSink
+  private arguments?: ArgumentSink
 
   constructor(source: string, substitutions: Readonly<Record<string, string>> = {}, completions?: CompletionSink,
-    blockBreaks: CommandInput['blockBreaks'] = []) {
+    blockBreaks: CommandInput['blockBreaks'] = [], reportArgument?: ArgumentSink) {
     this.source = source
     this.substitutions = substitutions
     this.completions = completions
     this.blockBreaks = blockBreaks
+    this.arguments = reportArgument
   }
 
   suggest(values: Iterable<string>, kind: CompletionKind = 'keyword', names?: NameCatalog, from?: number) {
@@ -68,7 +71,7 @@ export class CommandInput {
   }
 
   fork(substitutions: Readonly<Record<string, string>>, end = this.source.length) {
-    const input = new CommandInput(this.source.slice(0, end), substitutions, this.completions, this.blockBreaks)
+    const input = new CommandInput(this.source.slice(0, end), substitutions, this.completions, this.blockBreaks, this.arguments)
     input.cursor = this.cursor
     input.hintContext = this.hintContext
     return input
@@ -92,6 +95,10 @@ export class CommandInput {
     const span: Span = { from, to, kind }
     if (this.hintContext && (kind === 'keyword' || kind === 'variable')) span.hintContext = this.hintContext
     this.spans.push(span)
+  }
+
+  argument(label: string, from: number, to: number) {
+    this.arguments?.(label, from, to)
   }
 
   fail(key: string, args: MessageArgs = {}, offset = this.last, kind?: IssueKind): never {
@@ -127,8 +134,17 @@ export class CommandInput {
     return this.read(choices.join('/'), kind).value as T
   }
 
-  read(label: string, kind: SyntaxKind | null = 'value') {
+  read(label: string, kind: SyntaxKind | null = 'value', hintLabel = label) {
     const from = this.skip()
+    if (!this.arguments || kind === 'keyword') return this.readToken(label, kind, from)
+    try {
+      return this.readToken(label, kind, from)
+    } finally {
+      this.argument(hintLabel, from, Math.min(this.cursor, this.source.length))
+    }
+  }
+
+  private readToken(label: string, kind: SyntaxKind | null, from: number) {
     if (this.done) this.expectMore(label)
     const quoted = this.source[from] === '"'
     let value = ''
@@ -203,12 +219,13 @@ export class CommandInput {
   position(): Vec3 {
     const first = this.skip()
     const values: Vec3 = [0, 0, 0]
+    const labels = ['arg.positionX', 'arg.positionY', 'arg.positionZ']
     let marker: string | undefined
     for (let i = 0; i < 3; i++) {
       const left = 3 - i
       if (i === 0) this.suggest(['~ ~ ~', '^ ^ ^'], 'number')
       else if (marker === '~' || marker === '^') this.suggest([Array(left).fill(marker).join(' ')], 'number')
-      const { value, from } = this.read('arg.position', 'number')
+      const { value, from } = this.read('arg.position', 'number', labels[i])
       const prefix = value[0]
       if (i === 0) marker = prefix
       const relative = prefix === '~' || prefix === '^'
