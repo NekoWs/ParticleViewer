@@ -1,4 +1,4 @@
-import { evaluateFormula } from '../command/formula.ts'
+import { evaluateFormula, FormulaSlotLayout } from '../command/formula.ts'
 import { CommandIssue, MAX_POINTSET_POINTS, type Vec3 } from '../command/input.ts'
 import type { LocalOperation } from '../command/local.ts'
 import type { PointResolver, PointTarget } from '../command/morph.ts'
@@ -11,7 +11,11 @@ const numberBits = new DataView(new ArrayBuffer(8))
 export function pointSource(target: PointTarget, count: number, resolve?: PointResolver): Vec3[] {
   if (target.kind === 'formula') {
     const n = target.count ?? count
-    return Array.from({ length: n }, (_, i) => evaluateFormula(target.position, { i, n, u: progress(i, n), t: 0 }, 'vector', 'finite'))
+    const slots = new FormulaSlotLayout(new Set(['i', 'n', 'u', 't']))
+    const position = slots.bind(target.position)
+    const frame = slots.frame()
+    return Array.from({ length: n }, (_, i) =>
+      evaluateFormula(position, slots.attach({ i, n, u: progress(i, n), t: 0 }, frame), 'vector', 'finite'))
   }
   if (target.kind === 'text') return textPoints(target.text, target.height, target.count ?? count)
   if (target.kind === 'points') return target.points

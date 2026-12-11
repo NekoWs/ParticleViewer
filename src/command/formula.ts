@@ -79,8 +79,80 @@ const constants: Record<string, number | boolean> = {
 const mathFunctions = ['abs', 'acos', 'asin', 'atan', 'atan2', 'ceil', 'cos', 'cosh', 'exp', 'floor', 'log',
   'log10', 'max', 'min', 'pow', 'round', 'sign', 'sin', 'sinh', 'sqrt', 'tan', 'tanh', 'trunc'] as const
 const functions: Record<string, (...args: never[]) => Value> = Object.fromEntries(mathFunctions.map(name => [name, Math[name]]))
+
+function scalar(value: Value): number {
+  if (typeof value !== 'number') throw new TypeError('Expected a scalar')
+  return value
+}
+
+const formulaColors = new WeakSet<number[]>()
+
+export function formulaColor<T extends number[]>(value: T): T {
+  formulaColors.add(value)
+  return value
+}
+
+function numericComponents(value: Value): value is number[] {
+  return Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every(x => typeof x === 'number')
+}
+
+function isVector(value: Value): value is number[] {
+  return numericComponents(value) && !formulaColors.has(value)
+}
+
+function vectorNorm(a: number[], b?: number[]) {
+  const x = b === undefined ? a[0] : a[0] - b[0]
+  const y = b === undefined ? a[1] : a[1] - b[1]
+  let squares = x * x + y * y
+  for (let i = 2; i < a.length; i++) {
+    const d = b === undefined ? a[i] : a[i] - b[i]
+    squares += d * d
+  }
+  return Math.sqrt(squares)
+}
+
+const clampUnit = (x: number) => Math.min(Math.max(x, 0), 1)
+const hsvChannel = (hue: number, chroma: number, value: number, offset: number) => {
+  const sector = offset + hue
+  const k = sector - 6 * Math.floor(sector / 6)
+  return value - chroma * clampUnit(Math.min(k, 4 - k))
+}
+
+function bezier(...args: Value[]): Value {
+  const t = scalar(args.pop()!)
+  const u = 1 - t
+  const weights = args.length === 3 ? [u * u, 2 * u * t, t * t] :
+    [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
+  const p0 = args[0]
+  if (args.every(point => typeof point === 'number')) {
+    let sum = weights[0] * (p0 as number)
+    for (let i = 1; i < args.length; i++) sum += weights[i] * (args[i] as number)
+    return sum
+  }
+  if (isVector(p0) && args.every(point => isVector(point) && point.length === p0.length)) {
+    return p0.map((x, axis) => {
+      let sum = weights[0] * x
+      for (let i = 1; i < args.length; i++) sum += weights[i] * (args[i] as number[])[axis]
+      return sum
+    })
+  }
+  throw new TypeError('Expected scalar control points or vectors of the same dimension')
+}
+
 Object.assign(functions, {
-  rgb: (r: number, g: number, b: number) => [r, g, b],
+  rgb: (r: Value, g: Value, b: Value) => [scalar(r), scalar(g), scalar(b)],
+  hsv: (h: Value, s: Value, v: Value) => {
+    const hue = scalar(h), saturation = clampUnit(scalar(s)), value = clampUnit(scalar(v))
+    const sector = (hue - Math.floor(hue)) * 6, chroma = value * saturation
+    return [hsvChannel(sector, chroma, value, 5), hsvChannel(sector, chroma, value, 3), hsvChannel(sector, chroma, value, 1)]
+  },
+  hypot: (...args: Value[]) => {
+    const a = scalar(args[0]), b = scalar(args[1]), squares = a * a + b * b
+    if (args.length === 2) return Math.sqrt(squares)
+    const c = scalar(args[2])
+    return Math.sqrt(squares + c * c)
+  },
+  bezier,
   vec2: (x: number, y = x) => [x, y],
   vec3: (x: number, y = x, z = x) => [x, y, z],
   polar: (r: number, theta: number, y = 0) => {
@@ -93,7 +165,7 @@ Object.assign(functions, {
     return [radial * Math.cos(theta), r * Math.sin(phi), radial * Math.sin(theta)]
   },
   vec4: (x: number, y = x, z = x, w = x) => [x, y, z, w],
-  color: (r: number, g: number, b: number, a = 1) => [r, g, b, a],
+  color: (r: number, g: number, b: number, a = 1) => formulaColor([r, g, b, a]),
   vec: (...values: number[]) => values,
   ln: Math.log,
   random: Math.random,
@@ -122,7 +194,15 @@ Object.assign(functions, {
     return ((x ^ x >>> 16) & 0x7fffffff) / 2147483648
   },
   clamp: (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi),
-  mix: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
+  mix: (a: Value, b: Value, amount: Value) => {
+    const t = scalar(amount)
+    if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * t
+    if (numericComponents(a) && numericComponents(b) && a.length === b.length && formulaColors.has(a) === formulaColors.has(b)) {
+      const mixed = a.map((x, i) => x + (b[i] - x) * t)
+      return formulaColors.has(a) ? formulaColor(mixed) : mixed
+    }
+    throw new TypeError('Expected two numbers or matching vectors')
+  },
   lerp: (a: Value, b: Value, t: number) => combine(a, b, (x, y) => x + (y - x) * t),
   fract: (x: number) => x - Math.floor(x),
   mod: (x: number, y: number) => x - y * Math.floor(x / y),
@@ -131,7 +211,14 @@ Object.assign(functions, {
     const t = Math.min(Math.max((x - lo) / (hi - lo), 0), 1)
     return t * t * (3 - 2 * t)
   },
-  length: (v: number[]) => Math.hypot(...v),
+  length: (v: Value) => {
+    if (!isVector(v)) throw new TypeError('Expected a vector')
+    return vectorNorm(v)
+  },
+  distance: (a: Value, b: Value) => {
+    if (!isVector(a) || !isVector(b) || b.length !== a.length) throw new TypeError('Expected vectors of the same dimension')
+    return vectorNorm(a, b)
+  },
   normalize: (v: number[]) => v.map(x => x / (Math.hypot(...v) || 1)),
   dot: (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0),
   cross: (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
@@ -194,22 +281,56 @@ const commandMathCalls = new Set([
   'floor', 'ceil', 'round', 'fract', 'pow', 'min', 'max', 'clamp', 'map_range', 'remap', 'int', 'float',
   'bool', 'step', 'smoothstep', 'mod', 'noise', 'fbm', 'rand', 'random', 'hash', 'color', 'vec2', 'vec3',
   'vec4', 'vec', 'polar', 'spherical', 'norm', 'ease_linear', 'ease_in_out', 'ease_out_back',
+  'hypot', 'length', 'distance', 'rgb', 'hsv', 'mix', 'bezier',
 ])
-const authoringMathCalls = new Set(['rgb', 'mix'])
-const validMathCall = (name: string, authoring = false, composeLengthAlias = false) =>
-  commandMathCalls.has(name) || authoring && authoringMathCalls.has(name) || composeLengthAlias && name === 'length'
-export const formulaMathMembers = (hintContext?: HintContext) => [
-  ...Object.keys(mathConstants), ...commandMathCalls,
-  ...(hintContext === 'compose' || hintContext === 'phased' ? authoringMathCalls : []),
-  ...(hintContext === 'compose' ? ['length'] : []),
-]
-// Game vector length is sqrt(sum of squares), not a scaled hypot: threshold tests need the same rounding.
-const composeLength = (v: Value) => Array.isArray(v) && v.length >= 2 && v.length <= 4 ?
-  Math.sqrt(v.reduce((sum, x) => sum + x * x, 0)) : NaN
-const numericCalls = new Set([composeLength, ...[...mathFunctions, 'ln', 'random', 'noise', 'fbm', 'int', 'float', 'norm',
+export const formulaMathMembers = () => [...Object.keys(mathConstants), ...commandMathCalls]
+const callArity = new Map([
+  [functions.hypot, [2, 3]], [functions.length, [1]], [functions.distance, [2]], [functions.hsv, [3]],
+  [functions.bezier, [4, 5]], [functions.rgb, [3]], [functions.mix, [3]], [functions.polar, [2, 3]], [functions.spherical, [3]],
+])
+const numericCalls = new Set([...mathFunctions, 'ln', 'random', 'noise', 'fbm', 'int', 'float', 'norm',
   'remap', 'hash', 'clamp', 'fract', 'mod', 'step', 'smoothstep',
-  'length', 'dot', 'rand'].map(name => functions[name])])
+  'hypot', 'length', 'distance', 'dot', 'rand'].map(name => functions[name]))
+const scalarOrVectorCall = (fn: FormulaCall) => fn === functions.mix || fn === functions.lerp || fn === functions.bezier
+const vectorWidths = new Map([
+  [functions.vec2, 2], [functions.vec3, 3], [functions.vec4, 4], [functions.rgb, 3], [functions.hsv, 3],
+  [functions.polar, 3], [functions.spherical, 3],
+])
 const composeInternalName = (name: string) => name.startsWith('__pd')
+
+function knownArgumentShape(node: FormulaNode): number | 'scalar' | 'color' | 'other' | undefined {
+  if (node.kind === 'literal') return typeof node.value === 'number' ? 'scalar' : 'other'
+  if (node.kind === 'vector') return 'other'
+  if (node.kind === 'unary') return node.operator === '!' ? 'other' : knownArgumentShape(node.operand)
+  if (node.kind === 'binary' && knownArgumentShape(node.left) === 'scalar' &&
+    node.steps.every(step => knownArgumentShape(step.right) === 'scalar')) {
+    return node.steps.every(step => operators[step.operator][0] >= 5) ? 'scalar' : undefined
+  }
+  if (node.kind !== 'call') return
+  if (numericCalls.has(node.fn)) return 'scalar'
+  if (node.fn === functions.bool) return 'other'
+  if (node.fn === functions.color) return 'color'
+  if (node.fn === functions.bezier || node.fn === functions.mix) return knownArgumentShape(node.args[0])
+  return vectorWidths.get(node.fn)
+}
+
+function invalidLibraryArguments(fn: FormulaCall, args: FormulaNode[]) {
+  const shapes = args.map(knownArgumentShape)
+  const known = (shape: typeof shapes[number]) => shape !== undefined
+  const vector = (shape: typeof shapes[number]) => typeof shape === 'number' && shape >= 2 && shape <= 4
+  if (fn === functions.hypot || fn === functions.hsv || fn === functions.rgb) return shapes.some(shape => known(shape) && shape !== 'scalar')
+  if (fn === functions.length || fn === functions.distance) {
+    const dims = shapes.filter(known)
+    return dims.some(shape => !vector(shape) || shape !== dims[0])
+  }
+  if (fn === functions.bezier || fn === functions.mix) {
+    const t = shapes.pop()
+    const points = shapes.filter(known)
+    return known(t) && t !== 'scalar' || points.some(shape => shape !== points[0] ||
+      shape !== 'scalar' && !vector(shape) && !(fn === functions.mix && shape === 'color'))
+  }
+  return false
+}
 
 export function formulaNameKind(name: string) {
   if (name === 'rand01' || Object.hasOwn(functions, name)) return 'function'
@@ -294,7 +415,7 @@ export function readInlineFormula(input: CommandInput, start: number, end: numbe
       ...(names.has('particle') ? ['particle.ageTicks', 'particle.lifeTicks', 'particle.progress',
         'particle.scale', 'particle.glow', 'particle.light'] : []),
       ...(names.has('path') ? ['path.u'] : []),
-      ...formulaMathMembers(input.hintContext).map(name => 'math.' + name),
+      ...formulaMathMembers().map(name => 'math.' + name),
     ]
     input.suggest([...Object.keys(functions), ...(names.has('rand01') ? ['rand01'] : []), ...members, ...Object.keys(constants), ...names],
       'formula', undefined, fragment ? from + fragment.index : to)
@@ -304,8 +425,8 @@ export function readInlineFormula(input: CommandInput, start: number, end: numbe
 }
 
 function compileInspected({ value, offsets, from, tokens, inspection }: ReturnType<typeof inspectFormula>,
-  names?: ReadonlySet<string>, compose = false, composeLengthAlias = false) {
-  const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens, compose, composeLengthAlias)
+  names?: ReadonlySet<string>, compose = false, composeRandom = false) {
+  const evaluate = compileFormula(value, names, index => offsets[index] ?? from, tokens, compose, composeRandom)
   evaluate.offset = from
   inspection.evaluate = evaluate
   return evaluate
@@ -405,7 +526,7 @@ function inputNames(tokens: FormulaToken[], assigned: readonly string[] = []) {
       (root === 'else' && next === '->') || Object.hasOwn(constants, root)) continue
     if (root === 'math' && next === '.' &&
       (Object.hasOwn(mathConstants, tokens[i + 2]?.text) ||
-        validMathCall(tokens[i + 2]?.text, true, true) && tokens[i + 3]?.text === '(')) continue
+        commandMathCalls.has(tokens[i + 2]?.text) && tokens[i + 3]?.text === '(')) continue
     let name = root
     while (tokens[i + 1]?.text === '.' && identifier.test(tokens[i + 2]?.text ?? '') && tokens[i + 3]?.text !== '(') {
       name += '.' + tokens[i + 2].text
@@ -417,7 +538,7 @@ function inputNames(tokens: FormulaToken[], assigned: readonly string[] = []) {
 }
 
 export function compileFormula(source: string, names?: ReadonlySet<string>, mapOffset = (index: number) => index,
-  tokens = formulaTokens(source), compose = false, composeLengthAlias = false): Formula {
+  tokens = formulaTokens(source), compose = false, composeRandom = false): Formula {
   const stream = tokens.filter(({ text }) => !text.startsWith('//') && !text.startsWith('/*'))
   let cursor = 0
   const peek = () => stream[cursor]?.text
@@ -479,9 +600,9 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         cursor += 2
         return { kind: 'literal', value: mathConstants[member] }
       }
-      if (validMathCall(member, compose, composeLengthAlias) && stream[cursor + 2]?.text === '(') {
+      if (commandMathCalls.has(member) && stream[cursor + 2]?.text === '(') {
         cursor += 3
-        return call(composeLengthAlias && member === 'length' ? composeLength : functions[member])
+        return call(functions[member], stream[cursor - 2])
       }
     }
     if (take('(')) {
@@ -493,7 +614,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
         return { kind: 'rand01', channel: value }
       }
       if (!Object.hasOwn(functions, text)) fail(token)
-      return call(composeLengthAlias && text === 'length' ? composeLength : functions[text])
+      return call(functions[text], token)
     }
     if (Object.hasOwn(constants, text)) {
       return { kind: 'literal', value: constants[text] }
@@ -502,15 +623,16 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
     return { kind: 'variable', name: text }
   }
 
-  function call(implementation: (...args: never[]) => Value): FormulaNode {
+  function call(implementation: (...args: never[]) => Value, name: FormulaToken): FormulaNode {
     const argumentsList: FormulaNode[] = []
     if (peek() !== ')') {
       do argumentsList.push(expression())
       while (take(','))
     }
-    if (implementation === composeLength && argumentsList.length !== 1) fail()
-    if (implementation === functions.polar && (argumentsList.length < 2 || argumentsList.length > 3)) fail()
-    if (implementation === functions.spherical && argumentsList.length !== 3) fail()
+    if (callArity.get(implementation)?.includes(argumentsList.length) === false) fail()
+    if (callArity.has(implementation) && invalidLibraryArguments(implementation as FormulaCall, argumentsList)) {
+      throw new CommandIssue('issue.formulaArguments', mapOffset(name.from), { name: name.text })
+    }
     expect(')')
     return { kind: 'call', fn: implementation as FormulaCall, args: argumentsList }
   }
@@ -531,13 +653,12 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
           do args.push(expression())
           while (take(','))
         }
-        if (composeLengthAlias && ['length', 'len'].includes(member.text) && args.length) fail()
+        if (['length', 'len'].includes(member.text) && args.length) fail()
         expect(')')
         const name = ({ len: 'length' } as Record<string, string>)[member.text] ?? member.text
         if (!formulaMethods.includes(member.text)) fail(member)
         if (['rotateX', 'rotateY', 'rotateZ'].includes(name) && args.length !== 1) fail(member)
-        const fn = composeLengthAlias && name === 'length' ? composeLength : functions[name]
-        left = { kind: 'call', fn: fn as FormulaCall, args: [base, ...args] }
+        left = { kind: 'call', fn: functions[name] as FormulaCall, args: [base, ...args] }
         continue
       }
       members = members && [...members, member.text]
@@ -580,7 +701,7 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
     evaluate.inputs = [...new Set([...evaluate.inputs, 'sample.ordinal'])]
   }
   if (stream.some((token, i) => stream[i + 1]?.text === '(' &&
-    (token.text === 'random' || composeLengthAlias && token.text === 'rand' && stream[i + 2]?.text === ')'))) evaluate.usesRandom = true
+    (token.text === 'random' || composeRandom && token.text === 'rand' && stream[i + 2]?.text === ')'))) evaluate.usesRandom = true
   return evaluate
 }
 
@@ -807,6 +928,12 @@ export function formulaReturnsNumber(formula: Formula, numeric: ReadonlySet<stri
   return tree !== undefined && nodeReturnsNumber(tree, numeric)
 }
 
+export function formulaVectorWidth(formula: Formula) {
+  const node = formulaTrees.get(formula)
+  const width = node?.kind === 'vector' ? node.items.length : node && knownArgumentShape(node)
+  return typeof width === 'number' && width >= 2 && width <= 4 ? width : undefined
+}
+
 function nodeReturnsNumber(tree: FormulaNode, numeric: ReadonlySet<string>): boolean {
   return isNumber(tree)
 
@@ -816,7 +943,7 @@ function nodeReturnsNumber(tree: FormulaNode, numeric: ReadonlySet<string>): boo
       case 'variable': return numeric.has(node.name)
       case 'rand01': return true
       case 'call': return numericCalls.has(node.fn as (...args: never[]) => Value) ||
-        ((node.fn === functions.mix || node.fn === functions.lerp) && node.args.length === 3 && node.args.every(isNumber))
+        (scalarOrVectorCall(node.fn) && node.args.every(isNumber))
       case 'member': return Boolean(node.qualified && numeric.has([node.qualified.root, ...node.qualified.members].join('.')))
       case 'unary': return node.operator !== '!' && isNumber(node.operand)
       case 'binary': return isNumber(node.left) && node.steps.every(({ operator, right }) =>
@@ -969,6 +1096,18 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
   }
   const bind = (value: FormulaCall | QualifiedMember) => `bindings[${bindings.push(value) - 1}]`
 
+  const norm = (parts: string[]) => save(`Math.sqrt(${parts.map(x => `${x} * ${x}`).join(' + ')})`, true)
+
+  function bezierWeights(t: string, count: number) {
+    const u = save(`1 - ${t}`, true)
+    return (count === 3 ? [`${u} * ${u}`, `2 * ${u} * ${t}`, `${t} * ${t}`] :
+      [`${u} * ${u} * ${u}`, `3 * ${u} * ${u} * ${t}`, `3 * ${u} * ${t} * ${t}`, `${t} * ${t} * ${t}`])
+      .map(weight => save(weight, true))
+  }
+
+  const bezierSum = (points: string[], weights: string[]) =>
+    save(points.map((point, i) => `${weights[i]} * ${point}`).join(' + '), true)
+
   // Append statements in evaluation order and return a reference to their result.
   // Only emit compiler syntax, allowlisted operators, and encoded literals. Bind callable values separately.
   function emit(node: FormulaNode): string {
@@ -998,16 +1137,18 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
       if (components) for (const value of components) numeric.add(value)
       return components
     }
-    if (capture && node.kind === 'conditional') {
+    if (node.kind === 'conditional') {
       const condition = emit(node.condition)
-      const result = Array.from({ length: 3 }, local)
-      lines.push(`let ${result.join(', ')};`, `if (${condition}) {`)
+      const declaration = lines.length
+      lines.push('', `if (${condition}) {`)
       const whenTrue = emitVector(node.whenTrue)
-      if (whenTrue?.length !== 3) return
+      if (!whenTrue?.length) return
+      const result = whenTrue.map(local)
+      lines[declaration] = `let ${result.join(', ')};`
       result.forEach((id, axis) => lines.push(`${id} = ${whenTrue[axis]};`))
       lines.push('} else {')
       const whenFalse = emitVector(node.whenFalse)
-      if (whenFalse?.length !== 3) return
+      if (whenFalse?.length !== result.length) return
       result.forEach((id, axis) => lines.push(`${id} = ${whenFalse[axis]};`))
       lines.push('}')
       result.forEach(id => numeric.add(id))
@@ -1015,6 +1156,24 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
     }
     if (node.kind === 'vector') return node.items.map(item => save(`Number(${emit(item)})`, true))
     if (node.kind === 'call') {
+      if (node.fn === functions.hsv) {
+        const [h, s, v] = node.args.map(emit)
+        if (![h, s, v].every(arg => numeric.has(arg))) return
+        const value = save(`Math.min(Math.max(${v}, 0), 1)`, true)
+        const chroma = save(`${value} * Math.min(Math.max(${s}, 0), 1)`, true)
+        const hue = save(`(${h} - Math.floor(${h})) * 6`, true)
+        const channel = bind(hsvChannel as FormulaCall)
+        return [5, 3, 1].map(offset => save(`${channel}(${hue}, ${chroma}, ${value}, ${offset})`, true))
+      }
+      if (node.fn === functions.bezier) {
+        const points = node.args.slice(0, -1).map(emitVector)
+        const first = points[0]
+        if (!first || first.length < 2 || first.length > 4 || !points.every(p => p?.length === first.length)) return
+        const t = emit(node.args.at(-1)!)
+        if (!numeric.has(t)) return
+        const weights = bezierWeights(t, points.length)
+        return first.map((_, axis) => bezierSum(points.map(point => point![axis]), weights))
+      }
       if (node.fn === functions.polar || node.fn === functions.spherical) {
         const args = node.args.map(emit)
         if (!args.every(arg => numeric.has(arg))) return
@@ -1025,15 +1184,14 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
         const y = spherical ? save(`${r} * Math.sin(${elevation})`, true) : elevation ?? save('0', true)
         return [x, y, save(`${radial} * Math.sin(${theta})`, true)]
       }
-      const width = node.fn === functions.vec2 ? 2 : node.fn === functions.vec3 || node.fn === functions.rgb ? 3 : 0
+      const width = vectorWidths.get(node.fn) ?? 0
       if (width && node.args.length > 0 && node.args.length <= width) {
-        if (node.fn === functions.rgb && node.args.length !== width) return
         const args = node.args.map(emit)
         if (!args.every(arg => numeric.has(arg))) return
         while (args.length < width) args.push(args[0])
         return args
       }
-      if ((node.fn === functions.mix || node.fn === functions.lerp) && node.args.length === 3) {
+      if (scalarOrVectorCall(node.fn) && node.args.length === 3) {
         const a = emitVector(node.args[0])
         const b = emitVector(node.args[1])
         if (!a || !b || a.length !== b.length) return
@@ -1092,10 +1250,25 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
       }
       case 'rand01': return save(`sampleRandom(vars, ${node.channel})`)
       case 'call': {
+        if (node.fn === functions.length || node.fn === functions.distance) {
+          const start = lines.length
+          const a = emitVector(node.args[0])
+          if (a && a.length >= 2 && a.length <= 4) {
+            if (node.fn === functions.length) return norm(a)
+            const b = emitVector(node.args[1])
+            if (b?.length === a.length) return norm(a.map((x, i) => save(`${x} - ${b[i]}`, true)))
+          }
+          lines.length = start
+        }
         const args = node.args.map(emit)
+        const scalarArgs = args.every(arg => numeric.has(arg))
+        if (scalarArgs && node.fn === functions.hypot) return norm(args)
+        if (scalarArgs && node.fn === functions.bezier) {
+          const points = args.slice(0, -1)
+          return bezierSum(points, bezierWeights(args.at(-1)!, points.length))
+        }
         const scalar = numericCalls.has(node.fn as (...args: never[]) => Value) ||
-          ((node.fn === functions.mix || node.fn === functions.lerp) && args.length === 3 &&
-            args.every(arg => numeric.has(arg)))
+          (scalarOrVectorCall(node.fn) && scalarArgs)
         const math = capture && mathFunctions.find(name => functions[name] === node.fn)
         return save(`${math ? 'Math.' + math : bind(node.fn)}(${args.join(', ')})`, scalar)
       }

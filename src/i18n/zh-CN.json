@@ -249,6 +249,7 @@
   "issue.range": "{label} 超出有效范围（{min}–{max}）。",
   "issue.coordinates": "局部坐标的三个分量都需要使用 ^。",
   "issue.formula": "公式在“{token}”附近无法解析。",
+  "issue.formulaArguments": "“{name}”的参数类型不匹配。",
   "issue.formulaLength": "公式最长为 2048 个字符。",
   "issue.formulaResult": "公式必须返回有效的{label}。",
   "issue.formulaColor": "颜色公式的 RGB 分量必须介于 0 和 1 之间。",

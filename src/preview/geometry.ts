@@ -1,6 +1,6 @@
 import type { Figure } from '../command/draw.ts'
 import { CommandIssue, MAX_POINTSET_POINTS, type Vec3 } from '../command/input.ts'
-import { evaluateFormula, type Variables } from '../command/formula.ts'
+import { evaluateFormula, FormulaSlotLayout } from '../command/formula.ts'
 import { mix } from '../command/appearance.ts'
 import type { PointResolver } from '../command/morph.ts'
 
@@ -211,17 +211,19 @@ export function sampleFigure(
     }
     case 'sin':
     case 'expr':
-    case 'curve':
+    case 'curve': {
+      const slots = new FormulaSlotLayout(new Set(['i', 'n', 'u', 'sample.index', 'sample.ordinal', 'sample.count', 'sample.u']))
+      const formula = f.formula && slots.bind(f.formula)
+      const frame = formula && slots.frame()
       for (let i = 0; i < p.count; i++) {
         const u = progress(i, p.count)
-        let pos: Vec3
-        if (f.formula) {
-          const vars: Variables = { i, n: p.count, u, sample: { index: i, ordinal: i, count: p.count, u } }
-          pos = evaluateFormula(f.formula, vars, 'vector')
-        } else pos = plane((u - .5) * p.width, Math.sin(u * tau * p.cycles) * p.height)
+        const pos = formula ? evaluateFormula(formula, slots.attach(
+          { i, n: p.count, u, sample: { index: i, ordinal: i, count: p.count, u } }, frame), 'vector') :
+          plane((u - .5) * p.width, Math.sin(u * tau * p.cycles) * p.height)
         place(pos, u)
       }
       break
+    }
   }
   if (!points.length) throw new CommandIssue('issue.geometry', f.offset, { token: f.shape })
   return points

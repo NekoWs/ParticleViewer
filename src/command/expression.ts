@@ -1,4 +1,5 @@
-import { compileFormula, formulaTokens, readFormulaText, reservedFormulaConstant, type Formula, type FormulaToken, type Value, type Variables } from './formula.ts'
+import { compileFormula, formulaColor, FormulaSlotLayout, formulaTokens, readFormulaText, reservedFormulaConstant,
+  type Formula, type FormulaToken, type Value, type Variables } from './formula.ts'
 import { CommandIssue, type CommandInput, type Vec3 } from './input.ts'
 import type { RGBA } from './appearance.ts'
 
@@ -32,10 +33,14 @@ export function readExpression(input: CommandInput, variables: Iterable<string> 
   const uses = (root: string) => tokens.some((token, i) => token.text === root && tokens[i + 1]?.text === '.')
   const readsSample = uses('sample')
   const readsTime = uses('time')
+  const slots = new FormulaSlotLayout(new Set(['i', 'n', 't', 'scale', 'light', 'sample.index', 'sample.ordinal', 'sample.count',
+    'sample.u', 'time.ms', 'time.s', ...targetGroups.pos, ...targetGroups.color]))
   const statements: Assignment[] = []
   for (const { tokens: statement } of expressionStatements(text.value, tokens)) {
-    statements.push(compile(statement, text.value, offset))
+    const compiled = compile(statement, text.value, offset)
+    statements.push({ ...compiled, program: compiled.program.map(formula => slots.bind(formula)) })
   }
+  const frame = slots.frame()
   if (!statements.length) input.fail('issue.formula', { token: '…' }, text.from)
   const assigned = [...new Set(statements.flatMap(statement => statement.targets))]
   text.inspection.assigned = assigned
@@ -54,7 +59,7 @@ export function readExpression(input: CommandInput, variables: Iterable<string> 
 
   function evaluateScope(variables: Variables) {
     const position: Vec3 = [0, 0, 0]
-    const color: RGBA = [1, 1, 1, 1]
+    const color = formulaColor<RGBA>([1, 1, 1, 1])
     const scope: Variables = { ...variables, pos: position, color, scale: 1, velocity: [0, 0, 0], glow: 0, light: 0 }
     if (readsSample) scope.sample = {
       get index() { return Number(scope.i) },
@@ -66,17 +71,24 @@ export function readExpression(input: CommandInput, variables: Iterable<string> 
       get ms() { return Number(scope.t) },
       get s() { return Number(scope.t) / 1000 },
     }
+    slots.attach(scope, frame)
     for (const { targets, program, operator, from } of statements) {
       const evaluate = (formula: Formula) => {
         try { return formula(scope) } catch { throw new CommandIssue('issue.formulaResult', from, { label: 'arg.scalar' }) }
       }
+      const assign = (name: string, value: Value) => {
+        write(name, value, operator, from, scope)
+        slots.refresh(scope, name.split('.')[0])
+        if (name === 'i' || name === 'n') slots.refresh(scope, 'sample')
+        if (name === 't') slots.refresh(scope, 'time')
+      }
       if (program.length > 1) {
-        program.forEach((formula, i) => write(targets[i], evaluate(formula), operator, from, scope))
+        program.forEach((formula, i) => assign(targets[i], evaluate(formula)))
         continue
       }
       const value = evaluate(program[0])
       if (targets.length > 1 && !Array.isArray(value)) throw new CommandIssue('issue.formulaResult', from, { label: 'arg.vector' })
-      targets.forEach((name, i) => write(name, targets.length > 1 ? (value as number[])[i] : value, operator, from, scope))
+      targets.forEach((name, i) => assign(name, targets.length > 1 ? (value as number[])[i] : value))
     }
     return { position, color, scope }
   }

@@ -763,10 +763,6 @@
     "en": "clamp(x, min, max) keeps x inside the given bounds.",
     "zh-CN": "clamp(x, min, max) 把 x 限制在最小值和最大值之间。"
   },
-  "formula.function.mix": {
-    "en": "mix(a, b, t) interpolates numbers or vector components. t = 0 gives a, and t = 1 gives b.",
-    "zh-CN": "mix(a, b, t) 对数字或向量分量做线性插值。t = 0 得到 a，t = 1 得到 b。"
-  },
   "formula.function.lerp": {
     "en": "lerp(a, b, t) interpolates numbers or vector components. t = 0 gives a, and t = 1 gives b.",
     "zh-CN": "lerp(a, b, t) 对数字或向量分量做线性插值。t = 0 得到 a，t = 1 得到 b。"
@@ -835,17 +831,9 @@
     "en": "spherical(r, theta, phi) returns a three-dimensional position. Both angles are in radians, with theta from +X toward +Z and phi above the XZ plane.",
     "zh-CN": "spherical(r, theta, phi) 将球坐标转为三维向量。theta 是从 +X 朝 +Z 的方位角，phi 是从 XZ 平面向上的仰角，均使用弧度。"
   },
-  "formula.function.rgb": {
-    "en": "rgb(r, g, b) creates a color from red, green, and blue channels, usually in the range 0 to 1.",
-    "zh-CN": "rgb(r, g, b) 用红、绿、蓝三个通道组成颜色，各通道通常取 0 到 1。"
-  },
   "formula.function.color": {
     "en": "color(r, g, b, a) creates a color with opacity. Omit a for full opacity.",
     "zh-CN": "color(r, g, b, a) 创建带不透明度的颜色。省略 a 时完全不透明。"
-  },
-  "formula.function.length": {
-    "en": "length(v) returns the magnitude of a vector.",
-    "zh-CN": "length(v) 返回向量的长度。"
   },
   "formula.function.normalize": {
     "en": "normalize(v) scales a vector to unit length while keeping its direction.",

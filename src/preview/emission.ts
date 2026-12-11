@@ -2,7 +2,7 @@ import { clamp01, curveAt, mix, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeScratchSampleProgram, composeSamplesAreStatic, composeSelectedSamples,
   writeComposeSamples } from '../command/compose.ts'
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
-import { evaluateFormula, FormulaSlotLayout, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
+import { evaluateFormula, formulaColor, FormulaSlotLayout, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
 import { gridSeedPositions } from '../command/grid-seeds.ts'
 import { sampleAdaptiveCurve } from '../command/curve-sampling.ts'
 import { CommandIssue, MAX_COMPOSE_SAMPLES, MAX_PARTICLES, MAX_RECIPE_SEEDS, type Vec3 } from '../command/input.ts'
@@ -1029,6 +1029,7 @@ function particleVars(command: EmitterCommand, state: State, p: Particle, age: n
     pos: p.position, velocity: p.velocity, acceleration: p.acceleration, color, scale,
     glow, light, sx: pos[0], sy: pos[1], sz: pos[2],
   }
+  if (!roots || roots.has('color')) formulaColor(color)
   if (!roots || roots.has('time')) scope.time = formulaTime(t)
   if (!roots || roots.has('particle')) scope.particle = {
     ageTicks: age, lifeTicks: command.life, progress, scale, glow, light,

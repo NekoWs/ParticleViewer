@@ -250,6 +250,7 @@
   "issue.range": "{label} is outside the valid range ({min}–{max}).",
   "issue.coordinates": "Use ^ for all three local coordinates.",
   "issue.formula": "Could not parse the formula near “{token}”.",
+  "issue.formulaArguments": "“{name}” received incompatible argument types.",
   "issue.formulaLength": "Formulas are limited to 2,048 characters.",
   "issue.formulaResult": "The formula must return a valid {label}.",
   "issue.formulaColor": "RGB components from a color formula must be between 0 and 1.",

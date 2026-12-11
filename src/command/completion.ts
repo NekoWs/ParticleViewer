@@ -82,7 +82,7 @@ function validString(token: string) {
 }
 
 function formulaMemberNames(namespace: string, names: readonly string[], context: FormulaInspection['completion'], label?: string): readonly string[] {
-  if (namespace === 'math') return formulaMathMembers(context?.hintContext)
+  if (namespace === 'math') return formulaMathMembers()
   const root = namespace.split('.')[0]
   if (!names.includes(root)) return []
   if (context?.repeatAliases?.includes(namespace)) return indexedMembers
@@ -148,6 +148,8 @@ export function commandCompletion(source: string, caret: number, textures: Reado
   const from = token?.index ?? cursor
   const to = token ? from + token[0].length : cursor
   const prefix = text.slice(from, cursor)
+  const formulaNamespace = /(?:^|[^\w.])math\s*\.\s*\w*$/.test(prefix) ? 'math.' : ''
+  const fragmentInFormula = formulaFragment(prefix, Boolean(formulaNamespace))
   const options = new Map<string, Candidate>()
   let formula = false
   parseSingle(text.slice(0, from), (values, kind, names, explicitFrom, hintContext) => {
@@ -167,18 +169,21 @@ export function commandCompletion(source: string, caret: number, textures: Reado
       }
       return
     }
-    if (kind === 'formula') formula = true
-    const fragment = kind === 'formula' ? formulaFragment(prefix) : prefix.toLowerCase()
+    const formulaCandidate = kind === 'formula'
+    if (formulaCandidate) formula = true
+    const fragment = formulaCandidate ? fragmentInFormula : prefix.toLowerCase()
     if (fragment === undefined) return
-    for (const value of values) {
+    let candidates = values
+    if (formulaCandidate) candidates = formulaNamespace ? formulaMathMembers() : [...values, 'math']
+    for (const value of candidates) {
       if (!value.toLowerCase().startsWith(fragment.toLowerCase()) || value === fragment && to === cursor || options.has(value)) continue
       if (!prefix && value === 'pdraw' && options.has('/pdraw')) continue
-      options.set(value, { label: value, insert: value, kind, hintContext })
+      options.set(value, { label: formulaCandidate ? formulaNamespace + value : value, insert: value, kind, hintContext })
     }
   })
   if (!options.size) return
   if (formula && [...options.values()].every(option => option.kind === 'formula')) {
-    const fragment = formulaFragment(prefix) ?? ''
+    const fragment = fragmentInFormula ?? ''
     const rest = /^\w*/.exec(text.slice(cursor))?.[0].length ?? 0
     return { from: caret - fragment.length, to: caret + rest, options: [...options.values()] }
   }
@@ -209,9 +214,9 @@ function availableNames(chunks: ReturnType<typeof splitCommands>, kind: NameCata
   return [...names].sort((a, b) => a.localeCompare(b))
 }
 
-function formulaFragment(prefix: string) {
+function formulaFragment(prefix: string, member: boolean) {
   if (prefix.length > 1 && /[^\\]"$/.test(prefix)) return
-  return /[A-Za-z_]\w*$/.exec(prefix)?.[0] ?? (prefix === '' || prefix === '"' ? '' : undefined)
+  return /[A-Za-z_]\w*$/.exec(prefix)?.[0] ?? (prefix === '' || prefix === '"' || member ? '' : undefined)
 }
 
 export function isPendingCompletion(source: string, issue: CommandIssue) {

@@ -7,6 +7,36 @@ import { gameError } from '../src/i18n/diagnostics.ts'
 
 const labels = (source: string) => commandCompletion(source, source.length)?.options.map(option => option.insert)
 
+test('math helpers have matching bilingual completion and hover hints in ordinary formulas', () => {
+  const emitter = '/pdraw particle emitter wave sample count 3 spawn "'
+  const signatures = [
+    ['hypot', '3,4'], ['length', 'vec2(3,4)'], ['distance', 'vec2(0,0),vec2(3,4)'],
+    ['hsv', '0,1,1'], ['bezier', '0,1,2,.5'], ['rgb', '1,0,0'], ['mix', '0,1,.5'],
+  ]
+  for (const [name, args] of signatures) {
+    for (const namespace of ['', 'math.']) {
+      const head = emitter + 'vec3(' + namespace
+      const draft = head + name.slice(0, 2)
+      const completion = commandCompletion(draft, draft.length)!
+      const candidate = completion.options.find(option => option.label === namespace + name)!
+      assert.equal(completion.from, head.length)
+      assert.equal(candidate.insert, name)
+      const component = name === 'hsv' || name === 'rgb' ? '.x' : ''
+      const source = head + name + '(' + args + ')' + component + ',0,0)" burst'
+      const result = parseCommand(source)
+      assert.equal(result.issue, undefined)
+      assert.ok(result.spans.some(span => span.from === head.length && span.kind === 'function'))
+      const hover = commandHintAt(source, head.length, 1)!
+      assert.ok(hintText(hover, 'en').startsWith(name + '('))
+      assert.match(hintText(hover, 'zh-CN'), /\p{Script=Han}/u)
+      for (const locale of ['en', 'zh-CN'] as const) {
+        assert.equal(hintText(hover, locale), hintText(completionHint(candidate)!, locale))
+      }
+    }
+  }
+  assert.ok(labels(emitter + 'math.')?.includes('bezier'))
+})
+
 test('caret hints track the current or pending argument on the active command branch', () => {
   const cases = [
     ['/pdraw draw circle at |', 'arg.positionX'],

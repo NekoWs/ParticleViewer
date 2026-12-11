@@ -2,7 +2,7 @@ import editor from '../i18n/editor-hints.json' with { type: 'json' }
 import game from '../i18n/game-tooltips.json' with { type: 'json' }
 import { language, type Language } from '../i18n/locale.ts'
 import type { Candidate } from './completion.ts'
-import { formulaNameKind } from './formula.ts'
+import { formulaMathMembers, formulaNameKind } from './formula.ts'
 import type { HintContext } from './input.ts'
 import { parseCommandAt } from './parse.ts'
 
@@ -24,7 +24,16 @@ function describe(label: string, kind: string, context?: HintContext): Hint | un
 export function completionHint(candidate: Candidate): Hint | undefined {
   const { label, kind, hintContext } = candidate
   if (kind === 'keyword') return describe(label, kind, hintContext)
-  if (kind === 'formula') return describe(label, `formula.${formulaNameKind(label)}`, hintContext)
+  if (kind === 'formula') return describeFormula(label, hintContext)
+}
+
+function describeFormula(label: string, context?: HintContext): Hint | undefined {
+  const member = label.startsWith('math.') ? label.slice(5) : undefined
+  if (member && formulaMathMembers().includes(member) && formulaNameKind(member) === 'function') {
+    const hint = describe(member, 'formula.function', context)
+    if (hint) return { ...hint, label }
+  }
+  return describe(label, `formula.${formulaNameKind(label)}`, context)
 }
 
 export function argumentHintAt(source: string, position: number) {
@@ -62,7 +71,7 @@ export function commandHintAt(source: string, position: number, side: -1 | 1) {
       const suffix = /^(?:\s*\.\s*[A-Za-z_]\w*)+/.exec(chunk.source.slice(to, formula.to))?.[0] ?? ''
       if (prefix || suffix) {
         const member = (prefix + label + suffix).replace(/\s+/g, '')
-        hint = describe(member, 'formula.variable', span.hintContext)
+        hint = describeFormula(member, span.hintContext)
         if (hint) return { ...hint, from: from - prefix.length + chunk.start, to: to + suffix.length + chunk.start }
         return
       }

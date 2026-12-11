@@ -4,7 +4,7 @@ import { sampleAdaptiveCurve } from './curve-sampling.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
 import { compileNumericFormulaSteps, evaluateFormula, formulaReturnsBoolean, formulaReturnsNumber, FormulaSlotLayout, formulaScopeSnapshot,
-  reservedFormulaConstant, resetFormulaLocals, setFormulaVariable, validFormulaIdentifier, type Formula, type FormulaInspection,
+  formulaVectorWidth, reservedFormulaConstant, resetFormulaLocals, setFormulaVariable, validFormulaIdentifier, type Formula, type FormulaInspection,
   type NumericFormulaStep, type Value, type Variables } from './formula.ts'
 import { gridSeedPositions } from './grid-seeds.ts'
 import { CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, MAX_RECIPE_SEEDS, type Vec3 } from './input.ts'
@@ -439,10 +439,16 @@ function adaptiveParameters(position: Formula, chain: Scope[], gap: number, copi
   }
   const lets = bindings.filter((_, i) => needed.has(i))
   const time = { ms: 0, s: 0, deltaTicks: 1 }
+  const numeric = new Set(['sample.u', 'time.ms', 'time.s', 'time.deltaTicks', 't'])
+  for (const { name } of lets) numeric.delete(name)
+  const slots = new FormulaSlotLayout(numeric)
+  const evaluate = slots.bind(position)
+  const locals = lets.map(({ name, formula }) => [name, slots.bind(formula)] as const)
+  const frame = slots.frame()
   const sampled = sampleAdaptiveCurve(u => {
-    const scope: Variables = { sample: { u }, time, t: 0 }
-    for (const { name, formula } of lets) setFormulaVariable(scope, name, formula(scope))
-    const point = evaluateFormula(position, scope, 'vector', 'finite')
+    const scope = slots.attach({ sample: { u }, time, t: 0 }, frame)
+    for (const [name, formula] of locals) setFormulaVariable(scope, name, evaluateFormula(formula, scope, 'value'))
+    const point = evaluateFormula(evaluate, scope, 'vector', 'finite')
     if (!point.every(value => Number.isFinite(Math.fround(value)))) {
       throw new CommandIssue('issue.formulaResult', position.offset ?? 0, { label: 'arg.vector' })
     }
@@ -959,7 +965,7 @@ function compilePackedCurve(draw: Draw, chain: Scope[], strides: number[],
     const vector = !boolean && !formulaReturnsNumber(formula, numeric)
     const mask = formula.inputs.reduce((mask, name) =>
       mask | (dependence[before.inputs.get(name) ?? before.vectors.get(name)?.[0] ?? -1] ?? -1), 0)
-    const members = [['x', 'r'], ['y', 'g'], ['z', 'b']]
+    const members = [['x', 'r'], ['y', 'g'], ['z', 'b'], ['w', 'a']]
     for (const names of members) for (const member of names) inputs.delete(name + '.' + member)
     inputs.delete(name)
     vectors.delete(name)
@@ -968,7 +974,7 @@ function compilePackedCurve(draw: Draw, chain: Scope[], strides: number[],
     let targets: string[]
     if (vector) {
       const slots: number[] = []
-      targets = members.map(([axis, color]) => {
+      targets = members.slice(0, formulaVectorWidth(formula) ?? 3).map(([axis, color]) => {
         const slot = locals.length
         slots.push(slot)
         const target = allocate(name + '.' + axis, mask)

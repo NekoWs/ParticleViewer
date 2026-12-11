@@ -1,5 +1,5 @@
 import { clamp01, mix } from '../command/appearance.ts'
-import { evaluateFormula } from '../command/formula.ts'
+import { evaluateFormula, FormulaSlotLayout, type Formula } from '../command/formula.ts'
 import { CommandIssue, type Vec3 } from '../command/input.ts'
 import type { MorphOptions, PointResolver } from '../command/morph.ts'
 import { add, mixPosition, multiply, progress, subtract, tau } from './geometry.ts'
@@ -36,16 +36,22 @@ function prepareSlots(options: MorphOptions, members: number, anchor: Vec3, sour
     return () => slots
   }
   const count = target.count ?? members
+  const slots = new FormulaSlotLayout(new Set(['i', 'n', 'u', 't']))
+  const optional = (formula?: Formula) => formula && slots.bind(formula)
+  const positionFormula = slots.bind(target.position)
+  const sizeFormula = optional(options.size), yaw = optional(options.yaw), pitch = optional(options.pitch)
+  const control1 = optional(options.control1), control2 = optional(options.control2)
+  const frame = slots.frame()
   return (ticks: number): Slot[] => Array.from({ length: count }, (_, i) => {
-    const vars = { i, n: count, u: progress(i, count), t: ticks * 50 }
-    const position = evaluateFormula(target.position, vars, 'vector', 'finite')
-    const size = options.size && evaluateFormula(options.size, vars, 'scalar', 'finite')
+    const vars = slots.attach({ i, n: count, u: progress(i, count), t: ticks * 50 }, frame)
+    const position = evaluateFormula(positionFormula, vars, 'vector', 'finite')
+    const size = sizeFormula && evaluateFormula(sizeFormula, vars, 'scalar', 'finite')
     if (size !== undefined && (size < 0 || size > 3.402823466e38)) throw new CommandIssue('issue.morphSize', options.size?.offset ?? options.offset)
     return { position, size,
-      yaw: options.yaw && evaluateFormula(options.yaw, vars, 'scalar', 'finite'),
-      pitch: options.pitch && evaluateFormula(options.pitch, vars, 'scalar', 'finite'),
-      control1: options.control1 && evaluateFormula(options.control1, vars, 'vector', 'finite'),
-      control2: options.control2 && evaluateFormula(options.control2, vars, 'vector', 'finite') }
+      yaw: yaw && evaluateFormula(yaw, vars, 'scalar', 'finite'),
+      pitch: pitch && evaluateFormula(pitch, vars, 'scalar', 'finite'),
+      control1: control1 && evaluateFormula(control1, vars, 'vector', 'finite'),
+      control2: control2 && evaluateFormula(control2, vars, 'vector', 'finite') }
   })
 }
 

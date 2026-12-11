@@ -14,6 +14,19 @@ function editor(source: string, original: string) {
   }
 }
 
+test('ordinary formula drafts complete the shared bare and math-qualified helpers', () => {
+  const source = '/pdraw particle emitter wave sample count 3 spawn "vec3(0,0,0)" burst'
+  const complete = editor(source, 'vec3')
+  for (const name of ['hypot', 'length', 'distance', 'hsv', 'bezier', 'rgb', 'mix']) {
+    for (const namespace of ['', 'math.']) {
+      const completion = complete(namespace + name.slice(0, 2) + '|' + name.slice(2))!
+      assert.equal(completion.from, namespace.length)
+      assert.equal(completion.to, namespace.length + name.length)
+      assert.equal(completion.options.find(option => option.label === namespace + name)?.insert, name)
+    }
+  }
+})
+
 test('compose completions follow the draw scope and use draft ranges for members', () => {
   const source = `/pdraw particle compose wave at ~ ~ ~ {
     path circle radius (2)
