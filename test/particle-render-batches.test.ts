@@ -203,7 +203,7 @@ test('strand batches retain a trail after a full set of strand segments', () => 
     [2048, 2048, 2048, 2048, 1])
 })
 
-test('standard strand depth routing uses the start node alpha and the selected texture crop', () => {
+test('standard centerline strands write depth only when both ends and the texture crop are opaque', () => {
   const scene = new Scene()
   const fixture = new ParticleAssets(() => {})
   const white = fixture.sample(undefined, undefined, 0, 1)
@@ -233,10 +233,8 @@ test('standard strand depth routing uses the start node alpha and the selected t
   const visible = () => (scene.children as Mesh<InstancedBufferGeometry, ShaderMaterial>[]).filter(mesh => mesh.visible)
   strands.draw('opaque')
   assert.equal(visible().length, 1)
-  assert.equal(visible()[0].geometry.drawRange.count, 24)
+  assert.equal(visible()[0].geometry.drawRange.count, 18)
   assert.equal(visible()[0].material.depthWrite, true)
-  assert.equal(visible()[0].geometry.getAttribute('tint').getW(10), .5)
-  assert.equal(visible()[0].geometry.getAttribute('tint').getW(15), .5)
   strands.draw('scene-materials')
   assert.equal(visible().length, 1)
   assert.equal(visible()[0].material.depthWrite, false)
@@ -244,10 +242,12 @@ test('standard strand depth routing uses the start node alpha and the selected t
   assert.equal(visible().length, 1)
   assert.equal(visible()[0].material.depthTest, false)
 
-  strands.write([{ from: { ...from, color: faded.color }, to }], [], new Vector3())
-  strands.draw('opaque')
-  assert.equal(strands.hasOpaque, false)
-  assert.equal(visible().length, 0)
+  for (const segment of [{ from, to: faded }, { from: { ...from, color: faded.color }, to }]) {
+    strands.write([segment], [], new Vector3())
+    strands.draw('opaque')
+    assert.equal(strands.hasOpaque, false)
+    assert.equal(visible().length, 0)
+  }
 })
 
 test('indexed strand quads preserve corner positions, UVs and triangle winding after a degenerate segment', () => {

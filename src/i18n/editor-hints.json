@@ -8,8 +8,8 @@
     "zh-CN": "选择采样点的绘制方式。points 绘制独立粒子，ribbon 将相邻点连接成带。"
   },
   "keyword.ribbon": {
-    "en": "Connect adjacent samples of this shape into a continuous ribbon. Requires at least 2 samples and uses additive blending.",
-    "zh-CN": "把当前形状的相邻采样点连成连续光带。至少需要 2 个采样点，使用加法混合。"
+    "en": "Connect at least two samples into a continuous ribbon. The default is glow additive. Use glow normal or glow none for ordinary blending.",
+    "zh-CN": "把至少两个相邻采样点连成连续条带。默认 glow additive，可用 glow normal 或 glow none 切换到普通混合。"
   },
   "keyword.samples": {
     "en": "Set the number of sampled points per shape. For a ribbon, more samples give finer segments.",

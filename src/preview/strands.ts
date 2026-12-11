@@ -3,6 +3,7 @@ import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts
 import type { Vec3 } from '../command/input.ts'
 import type { Point, Segment, Trail } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
+import { RibbonMiter } from './ribbon-miter.ts'
 import { trailSegments } from './trails.ts'
 import { floatOffset, opaqueSample, particleDimensions, particleMaterials, particlePassMaterial, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
 import type { Transparency } from './transparency.ts'
@@ -95,9 +96,8 @@ export class Strands {
         (edge?.[0].look.emission ?? 0) > 0 || (edge?.[1].look.emission ?? 0) > 0
       const sceneMaterial = !through && ((look.depth_fade ?? 0) > 0 || (segment.to.look.depth_fade ?? 0) > 0 ||
         (edge?.[0].look.depth_fade ?? 0) > 0 || (edge?.[1].look.depth_fade ?? 0) > 0)
-      // Standard PD strands use the starting node's layer, including its entire selected texture region.
       const opaque = !trailTexture && !through && !additive && !sceneMaterial &&
-        !look.trail && segment.from.color[3] >= 1 && opaqueSample(texture)
+        !look.trail && segment.from.color[3] >= 1 && (edge !== undefined || segment.to.color[3] >= 1) && opaqueSample(texture)
       if (!previousGroup || previousGroup.image !== image || previousGroup.additive !== additive ||
         previousGroup.through !== through || previousGroup.sceneMaterial !== sceneMaterial || previousGroup.opaque !== opaque) {
         const key = `${image.id}/${Number(additive)}${Number(through)}${Number(sceneMaterial)}${Number(opaque)}`
@@ -139,7 +139,9 @@ export class Strands {
           batch.frame = this.frame
           batch.object.renderOrder = nextOrder()
           batch.emission = chunk.some(sample => sample.emission)
-          batch.object.position.fromArray(chunk[0].segment.from.position)
+          // Keep shared cross-sections identical even when depth sorting splits a ribbon across draws.
+          if (additive) batch.object.position.fromArray(chunk[0].segment.from.position)
+          else batch.object.position.copy(camera)
           const vertices = writeVertices(chunk, batch, camera)
           batch.geometry.setDrawRange(0, vertices / 4 * 6)
           for (const attribute of [batch.position, batch.tint, batch.uv, batch.effects]) {
@@ -209,6 +211,7 @@ function makeBatch({ segment, texture }: Sample, capacity: number, transparency:
 
 function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vector3) {
   const tangent = new THREE.Vector3(), across = new THREE.Vector3(), view = new THREE.Vector3()
+  const miter = batch.additive ? undefined : new RibbonMiter()
   const origin = batch.object.position
   let i = 0
 
@@ -221,7 +224,7 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
     batch.effects.setXYZ(i++, point.look.emission ?? 0, point.look.depth_fade ?? 0, light)
   }
 
-  function ribbonEnd(point: Point, before: Vec3, after: Vec3, density: number, u: number, top: number, bottom: number) {
+  function additiveEnd(point: Point, before: Vec3, after: Vec3, density: number, u: number, top: number, bottom: number) {
     const [x, y, z] = point.position
     tangent.set(after[0] - before[0], after[1] - before[1], after[2] - before[2])
     if (tangent.lengthSq() < 1e-8) tangent.set(x - before[0], y - before[1], z - before[2])
@@ -234,6 +237,13 @@ function writeVertices(samples: Sample[], batch: StrandBatch, camera: THREE.Vect
     corner(point, x + across.x, y + across.y, z + across.z, u, top)
     corner(point, x - across.x, y - across.y, z - across.z, u, bottom)
   }
+
+  const ribbonEnd: typeof additiveEnd = miter ? (point, before, after, density, u, top, bottom) => {
+    const [x, y, z] = point.position
+    const offset = miter.offset(point.position, before, after, camera, particleDimensions(point, density)[1] * .5)
+    corner(point, x + offset.x, y + offset.y, z + offset.z, u, top)
+    corner(point, x - offset.x, y - offset.y, z - offset.z, u, bottom)
+  } : additiveEnd
 
   for (const { segment, texture } of samples) {
     const { from, to } = segment

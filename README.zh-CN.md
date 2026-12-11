@@ -84,6 +84,8 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 浑天仪的光环和刻度示例使用 `pdraw particle compose`。重复组提供 `index`、`u`、`count`，共用变换写在外层。用 `path circle` 声明一条不绘制的引导圆，再用 `along path count ... as ...` 均匀摆放装饰、用 `draw path at (圈数) render points samples 1` 画单点，或用 `draw path from (起点) to (终点) render ribbon samples N` 画一段有方向的丝带。圈数在插值前不取模，可以倒着走，也可以跨过圆的接缝。偏移和外观里的 `path.u` 是当前圈数，`sample.u` 则是这一条丝带自己的 0 到 1。单条绘制可以覆盖自己的 `look` 字段或偏移，不影响同组其他元素。
 
+条带默认使用 `glow additive`。`glow normal` 以全亮颜色和其他粒子从后往前做普通混合，`glow none` 使用普通材质并在 Minecraft 内接受环境光照。每条 `draw` 都能继承或覆盖外层 `look`。`additive false` 关闭加法混合并保留光照设置。即使 `compose` 末尾指定 `burst instanced`，也会逐条选择模式。符合条件的加法条带仍用实例化，普通条带用共用折角截面的标准 `burst`。采样位置非有限或有效不透明度不超过 `0.001` 时，普通条带在该点断开，采样恢复后重新连接。
+
 在编辑器打开[完整浑天仪示例](examples/armillary-full.mcfunction)。改 `repeat 6 as ring` 会让光轨、刻度、星点和星尾一起增减；只改 `tailTurns` 就能调尾迹长度。也可以从[光轨和刻度的短示例](examples/armillary-compose.mcfunction)入门。长指令建议用示例函数文件。游戏内运行需要支持这些命令的版本。
 
 [网格筛选示例](examples/compose-grid-where.mcfunction)使用 `where`，只保留满足公式的点。网格点数由范围与步长决定，写 `render points` 时不用再加 `samples`。有轴的起讫坐标相同就能画成平面或线；步长能到达上界时，会包含上界。采样顺序是 X 最快、Y 次之、Z 最慢。

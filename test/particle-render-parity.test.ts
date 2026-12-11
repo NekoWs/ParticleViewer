@@ -7,8 +7,9 @@ import { createServer } from 'vite'
 import type {} from '../tools/render-page.ts'
 
 const fixture = new URL('./fixtures/render-parity.mcfunction', import.meta.url)
+const ribbonFixture = new URL('./fixtures/compose-ribbon-parity.mcfunction', import.meta.url)
 
-test('scene pixels preserve display RGB, ordered emission, soft alpha, and valid formula samples', async t => {
+test('scene pixels preserve display RGB, ordered emission, soft alpha, ribbon joins, and valid formula samples', async t => {
   let browser: Browser
   try {
     browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
@@ -22,7 +23,8 @@ test('scene pixels preserve display RGB, ordered emission, soft alpha, and valid
   t.after(() => server.close())
   await server.listen()
   const { port } = server.httpServer!.address() as AddressInfo
-  const source = await readFile(fixture, 'utf8')
+  const [source, ribbonSource] = await Promise.all([readFile(fixture, 'utf8'), readFile(ribbonFixture, 'utf8')])
+  const ribbonPixels = new Map<string, Awaited<ReturnType<typeof readRibbonPixels>>>()
   for (const mode of ['webgl', 'cpu', 'oit'] as const) await t.test(mode, async () => {
     const page = await browser.newPage({ viewport: { width: 640, height: 360 }, reducedMotion: 'reduce' })
     try {
@@ -89,8 +91,58 @@ test('scene pixels preserve display RGB, ordered emission, soft alpha, and valid
       assert.deepEqual(result.diagnostics?.fields, [{
         layer: 'nonfinite', field: 'pos.x', nan: 1, positiveInfinity: 0, negativeInfinity: 0, floatOverflow: 0,
       }])
+
+      await page.goto(`http://127.0.0.1:${port}/tools/render-scene.html`)
+      const ribbons = await page.evaluate(readRibbonPixels, ribbonSource)
+      ribbonPixels.set(mode, ribbons)
+      t.diagnostic(JSON.stringify(ribbons))
+      assert.deepEqual(errors, [])
+      assert.ok(ribbons.dark99[2][0] + 75 < ribbons.half[2][0] && ribbons.half[2][0] + 20 < ribbons.clear[0])
+      for (const bend of [ribbons.dark99, ribbons.half]) {
+        assert.ok(bend.every(rgb => difference(rgb, bend[2]) <= 13), JSON.stringify(bend))
+      }
+      assert.ok(ribbons.reference.every(rgb => difference(rgb, [64, 128, 191]) <= 1))
+      assert.ok(ribbons.emission.every(rgb => difference(rgb, ribbons.emission[2]) <= 10))
+      assert.ok(ribbons.emission[2][2] > ribbons.reference[2][2] + 35)
+      assert.ok(ribbons.halos[0][2] > ribbons.halos[1][2] + 7)
+      const [normal, additive, none, implicit] = ribbons.mixed
+      assert.deepEqual(normal, [51, 166, 102])
+      assert.ok(none[1] < normal[1] && additive[1] > normal[1] && implicit[1] > normal[1])
     } finally {
       await page.close()
     }
   })
+  const webgl = ribbonPixels.get('webgl'), cpu = ribbonPixels.get('cpu')
+  if (webgl && cpu) {
+    for (const field of ['dark99', 'half', 'emission', 'reference', 'mixed'] as const) {
+      assert.ok(webgl[field].every((rgb, i) => difference(rgb, cpu[field][i]) <= 15), field)
+    }
+  }
 })
+
+function difference(a: number[], b: number[]) {
+  return Math.max(...a.map((channel, i) => Math.abs(channel - b[i])))
+}
+
+async function readRibbonPixels(source: string) {
+  await window.particleRender.prepare(source, false)
+  const canvas = document.createElement('canvas')
+  canvas.width = 640
+  canvas.height = 360
+  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  const image = new Image()
+  image.src = window.particleRender.image(.1)
+  await image.decode()
+  context.drawImage(image, 0, 0)
+  function rgb(x: number, y: number) {
+    const scale = 180 / Math.tan(Math.PI / 8) / 14
+    const [r, g, b] = context.getImageData(Math.floor(320 + (x - .5) * scale), Math.floor(180 - (y - 128) * scale), 1, 1).data
+    return [r, g, b]
+  }
+  const bend = (x: number, y: number) => [-.35, -.025, 0, .025, .35].map(offset => rgb(x + offset, y - .75 * Math.abs(offset)))
+  return {
+    dark99: bend(-3.2, 131), half: bend(3.2, 131), clear: rgb(0, 131),
+    emission: bend(-3.2, 128), reference: bend(3.2, 128), halos: [-3.2, 3.2].map(x => rgb(x, 128.48)),
+    mixed: [-5.65, -2.05, 1.55, 5.15].map(x => rgb(x, 125)),
+  }
+}

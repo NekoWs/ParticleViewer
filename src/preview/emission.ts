@@ -9,7 +9,7 @@ import type { PointCloud, PointResolver } from '../command/morph.ts'
 import { composeTextPoints } from './compose-text.ts'
 import { independentGridEmission } from './grid-emission.ts'
 import { add, multiply, progress, sampleFigure, subtract, textPoints } from './geometry.ts'
-import { EMPTY_FRAME, WHITE, type Frame, type Point, type Preview } from './model.ts'
+import { EMPTY_FRAME, MIN_PARTICLE_ALPHA, WHITE, type Frame, type Point, type Preview } from './model.ts'
 import { finiteAppearance, FLOAT_MAX, ParticleOutput, validPosition } from './particle-output.ts'
 import type { ForceQuery } from './fields.ts'
 import type { Phase } from '../command/emitter-block.ts'
@@ -114,6 +114,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const rate = command.rate < 0 ? Math.min(seeds.count, MAX_EMISSION_RATE) : command.rate
   const maximum = command.maximum < 0 ? seeds.count : command.maximum
   const strand = command.strand < 0 ? seeds.count : command.strand
+  const breakInvisibleStrand = strand && !command.edgePairs && !look.additive
   const trail = look.trail ?? 0
   // The whole candidate set has one birth tick even when most candidates fail the filter.
   const fullInstancedBurst = command.action === 'burst' && command.mode === 'instanced' && !curve && !trail && !subemit &&
@@ -490,8 +491,9 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         history = usableHistory(history)
         if (look.uv_grid) view.uvGridIndex = p.seed.i
         if (history && history.length > 1) (frame.trails ??= []).push({ point: view, history, partial: fraction || 1, opacity: 1 })
-        if (keyed) keyed.set(p.serial, view)
-        else points.push(view)
+        if (keyed) {
+          if (!breakInvisibleStrand || color[3] > MIN_PARTICLE_ALPHA) keyed.set(p.serial, view)
+        } else points.push(view)
       }
       if (keyed) {
         for (const [index, from] of keyed) {

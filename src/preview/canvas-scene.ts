@@ -3,16 +3,20 @@ import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts
 import { clamp01, hidesTrailHead, mix, mixColor, type Look } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
 import { CanvasBloom } from './canvas-bloom.ts'
+import { CanvasRibbons, type RibbonCorners } from './canvas-ribbon.ts'
 import { CanvasSprites, tintColor, type CanvasContext, type SpriteImage } from './canvas-sprites.ts'
-import type { Frame, Point, Segment } from './model.ts'
+import { MIN_PARTICLE_ALPHA, type Frame, type Point, type Segment } from './model.ts'
 import type { PreviewRenderer, SceneCanvas, SceneGrid, SceneSize } from './render-surface.ts'
-import { MIN_PARTICLE_ALPHA, particleDimensions } from './sprites.ts'
+import { RibbonMiter } from './ribbon-miter.ts'
+import { particleDimensions } from './sprites.ts'
 import { trailSegments } from './trails.ts'
 
 type Pixel = { x: number; y: number }
 type Projected = Pixel & { depth: number }
 type Sprite = Projected & { point: Point; texture: TextureSample; width: number; height: number; shade: number }
-type Strand = { depth: number; segment: Segment; texture: TextureSample; corners: [Pixel, Pixel, Pixel, Pixel] }
+type Strand = { depth: number; segment: Segment; texture: TextureSample } & (
+  { corners: [Pixel, Pixel, Pixel, Pixel]; mitered?: false } | { corners: RibbonCorners; mitered: true }
+)
 type ProjectedItem = Sprite | Strand
 type Appearance = { age: number; life: number; texture: TextureSample }
 
@@ -26,6 +30,8 @@ const degrees = Math.PI / 180
 export class CanvasSceneRenderer implements PreviewRenderer {
   private context: CanvasContext
   private bloom?: CanvasBloom
+  private ribbons?: CanvasRibbons
+  private miter?: RibbonMiter
   private readonly sprites = new CanvasSprites()
   private readonly appearances = new Map<Look, Appearance>()
   private readonly white: TextureSample['image']
@@ -68,6 +74,7 @@ export class CanvasSceneRenderer implements PreviewRenderer {
   dispose() {
     this.canvas.width = this.canvas.height = 1
     this.bloom = undefined
+    this.ribbons = undefined
   }
 
   draw(frame: Frame, camera: PerspectiveCamera, target: Vector3, grid?: SceneGrid) {
@@ -269,6 +276,16 @@ export class CanvasSceneRenderer implements PreviewRenderer {
       if (edgeA && edgeB) return { segment, texture, depth, corners: [start, edgeA, end, edgeB] }
       return
     }
+    if (!from.look.additive) {
+      if (from.color[3] <= MIN_PARTICLE_ALPHA || to.color[3] <= MIN_PARTICLE_ALPHA) return
+      const dx = from.position[0] - to.position[0], dy = from.position[1] - to.position[1]
+      const dz = from.position[2] - to.position[2]
+      if (dx * dx + dy * dy + dz * dz < 1e-8) return
+      const [a, b] = this.projectRibbonSection(from, segment.before, to.position, texture, camera, lens)
+      const [c, d] = this.projectRibbonSection(to, from.position, segment.after, texture, camera, lens)
+      if (a && b && c && d) return { segment, texture, depth, corners: [a, b, c, d], mitered: true }
+      return
+    }
     const dx = end.x - start.x, dy = end.y - start.y
     const length = Math.hypot(dx, dy)
     if (!(length > 0)) return
@@ -280,10 +297,27 @@ export class CanvasSceneRenderer implements PreviewRenderer {
     ] }
   }
 
-  private drawStrand({ corners: [a, b, c, d], segment, texture }: Strand, exposure: number) {
+  private projectRibbonSection(point: Point, before: Vec3 | undefined, after: Vec3 | undefined,
+    texture: TextureSample, camera: PerspectiveCamera, lens: number) {
+    this.miter ??= new RibbonMiter()
+    const halfWidth = particleDimensions(point, texture.sizeFactor)[1] * .5
+    const offset = this.miter.offset(point.position, before, after, camera.position, halfWidth)
+    const [x, y, z] = point.position
+    return [this.project([x + offset.x, y + offset.y, z + offset.z], camera, lens),
+      this.project([x - offset.x, y - offset.y, z - offset.z], camera, lens)] as const
+  }
+
+  private drawStrand(item: Strand, exposure: number) {
+    const { corners: [a, b, c, d], segment, texture } = item
     const { from, to } = segment
     const { context } = this
     const light = gain(from, exposure)
+    if (item.mitered) {
+      this.ribbons ??= new CanvasRibbons()
+      this.ribbons.draw(context, item.corners, from, to, texture, texture.image === this.white,
+        light, gain(to, exposure), exposure > 0)
+      return
+    }
     if (texture.image === this.white) {
       context.globalAlpha = 1
       const start = center(a, b), end = center(c, d)

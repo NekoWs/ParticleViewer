@@ -128,7 +128,9 @@ test('compose render modes explain what gets connected in hover and completion',
       assert.equal(hintText(hint, locale), hintText(completionHint(suggestion)!, locale))
     }
   }
-  assert.match(hintText(commandHintAt(source, prefix.length, 1)!, 'zh-CN'), /相邻采样点.*光带.*至少需要 2/)
+  const ribbonText = hintText(commandHintAt(source, prefix.length, 1)!, 'zh-CN')
+  assert.match(ribbonText, /至少两个相邻采样点.*连续条带/)
+  assert.match(ribbonText, /默认 glow additive.*glow normal.*glow none/)
   const target = '/pdraw draw circle then morph target points 1 0 0 0'
   assert.match(hintText(commandHintAt(target, target.indexOf('points'), 1)!, 'zh-CN'), /x y z 坐标/)
 })

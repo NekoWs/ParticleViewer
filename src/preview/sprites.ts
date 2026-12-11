@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { ParticleAssets, type TextureSample } from '../assets/particle-assets.ts'
 import { hidesTrailHead, type Look } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
-import type { Point } from './model.ts'
+import { MIN_PARTICLE_ALPHA, type Point } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
 import { FLOAT_MAX } from './particle-output.ts'
 import { transparencyShader, type Transparency, type TransparencyPass } from './transparency.ts'
@@ -65,8 +65,6 @@ const vertex = `
     #endif
   }
 `
-export const MIN_PARTICLE_ALPHA = .001
-
 const fragment = `
   uniform sampler2D sprite;
   uniform bool bloom;

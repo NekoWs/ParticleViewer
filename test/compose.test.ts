@@ -196,11 +196,55 @@ test('compose rejects unsupported combinations and caps the entire expansion bef
   assert.equal(range?.key, 'issue.range')
   assert.equal(parseCommand(wrap('draw line radial from 0 to 1 render ribbon samples 5;')).issue?.key, 'issue.expected')
   assert.equal(parseCommand(wrap('draw curve (vec3(0)) render points samples 1 seam duplicate;')).issue?.key, 'issue.option')
-  assert.equal(parseCommand(wrap('draw circle radius (2) render ribbon samples 3; look { glow none; }')).issue?.key, 'issue.option')
   const invalid = parseCommand(wrap('draw circle radius (missing) render ribbon samples 3;')).issue
   assert.equal(invalid?.key, 'issue.formula')
   const dryrun = createPreview(read(wrap('draw circle radius (2) render ribbon samples 3;') + ' dryrun'))
   assert.equal(dryrun.frame(0).count, 0)
+})
+
+test('compose lowers each ribbon after resolving glow and additive inheritance', () => {
+  const ribbon = 'draw line from 0 0 0 to 1 0 0 render ribbon samples 3'
+  const command = read(`pdraw particle compose blend at ~ ~ ~ {
+    look { glow normal; }
+    ${ribbon};
+    ${ribbon} { look { glow additive; } }
+    ${ribbon} { look { glow none; } }
+    ${ribbon} { look { additive false; glow additive; } }
+    ${ribbon} { look { glow additive; additive false; } }
+    ${ribbon} { look { glow additive; emission 0.5; } }
+    burst instanced;
+  }`)
+  assert.equal(command.kind, 'compose')
+  assert.deepEqual(command.emitters.map(({ name, action, mode, look }) => [name, action, mode, look.glow, look.additive]), [
+    ['blend', 'burst', 'standard', true, false],
+    ['blend.2', 'burst', 'instanced', true, true],
+    ['blend.3', 'burst', 'standard', false, false],
+    ['blend.4', 'burst', 'standard', true, false],
+    ['blend.5', 'burst', 'standard', true, false],
+    ['blend.6', 'burst', 'standard', true, true],
+  ])
+  for (const [look, mode, additive] of [['', 'instanced', true], ['look { additive false; }', 'standard', false]] as const) {
+    const result = read(`pdraw particle compose ribbon at ~ ~ ~ { ${ribbon}; ${look} }`)
+    assert.equal(result.kind, 'compose')
+    assert.equal(result.emitters[0].mode, mode)
+    assert.deepEqual(result.emitters[0].look, { additive, glow: true })
+  }
+})
+
+test('ordinary centerline ribbons break at invalid or invisible samples and reconnect on recovery', () => {
+  const command = read(`pdraw particle compose gaps at 0.0 0.0 0.0 {
+    draw curve vec3(sample.index == 2 && time.s < 1 ? pow(-1, 0.5) : sample.index, 0, 0)
+      render ribbon samples 8 { look { glow normal; alpha = sample.index == 5 && time.s < 1 ? 0.001 : 0.5; } }
+  }`)
+  const preview = createPreview(command)
+  const broken = preview.frame(0).segments
+  assert.deepEqual(broken.map(({ from, to }) => [from.position[0], to.position[0]]), [[0, 1], [3, 4], [6, 7]])
+  for (const segment of broken) {
+    assert.ok(!('edge' in segment))
+    assert.equal(segment.before, undefined)
+    assert.equal(segment.after, undefined)
+  }
+  assert.equal(preview.frame(20).segments.length, 7)
 })
 
 

@@ -53,6 +53,7 @@ export function composeSampleCache(command: EmitterCommand, tick: number) {
   return sampleCaches.get(command.lets)?.(tick)
 }
 const scopeWords = ['let', 'repeat', 'transform', 'path', 'along', 'draw', 'look']
+const composeLookWords = [...blockLookWords, 'additive'] as const
 const curveTerminators = new Set(['offset', 'where', 'render'])
 const numericNames = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i
 
@@ -259,7 +260,7 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
     for (;;) {
       breaks()
       if (accept('}')) return p
-      const key = choose(blockLookWords)
+      const key = choose(composeLookWords)
       const at = input.last
       if (key === 'let') p.lets.push(binding(names, used))
       else {
@@ -270,7 +271,9 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
         } else if (key === 'glow') {
           const mode = choose(glowModes, 'issue.composeGlowMode')
           p.look.glow = mode !== 'none'
-          p.look.additive = mode === 'additive'
+          if (!used.has('additive')) p.look.additive = mode === 'additive'
+        } else if (key === 'additive') {
+          p.look.additive = choose(['true', 'false'] as const) === 'true'
         } else {
           if (key === 'texture' && p.look.style || key === 'style' && p.look.texture) {
             input.fail('issue.duplicate', { label: 'texture/style' }, at)
@@ -415,9 +418,8 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     Object.assign(inheritedLook, paint.look)
   }
   if (draw.ribbon) {
-    if (inheritedLook.additive === false) throw new CommandIssue('issue.option', draw.at, { label: 'ribbon requires glow additive' })
-    inheritedLook.additive = true
-    inheritedLook.glow = true
+    inheritedLook.additive ??= true
+    inheritedLook.glow ??= true
   }
   const paintFields = new Map<ColorField, { scope: typeof paintScopes[number]; formula: Formula }>()
   for (const scope of paintScopes) for (const field of ['color', 'alpha', 'scale'] as const) {
@@ -701,8 +703,9 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const otherRoots = new Set(rootNames.filter(name => name !== 'i' && name !== 't' && name !== 'time' && name !== 'sample'))
   if (draw.shape.kind !== 'figure' && sourceFormulas.every(formula =>
     !formula?.inputs?.some(input => otherRoots.has(input.split('.')[0])))) sampleOnlyPrograms.set(lets, sampleProgram)
+  const standard = hasSceneMaterial(inheritedLook) || (draw.ribbon && !(inheritedLook.glow && inheritedLook.additive))
   return { ...base, origin, look: inheritedLook, dryrun, compose: true, action: 'burst',
-    mode: hasSceneMaterial(inheritedLook) ? 'standard' : 'instanced', life,
+    mode: standard ? 'standard' : 'instanced', life,
     sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
     lets, birth: motion, motion }
 }

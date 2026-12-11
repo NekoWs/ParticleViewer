@@ -33,5 +33,6 @@ export interface Preview {
 }
 
 export const TICKS_PER_SECOND = 20
+export const MIN_PARTICLE_ALPHA = .001
 export const EMPTY_FRAME: Frame = { points: [], segments: [], count: 0 }
 export const WHITE: RGBA = [1, 1, 1, 1]
