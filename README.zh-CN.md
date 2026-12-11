@@ -159,6 +159,8 @@ pdraw particle emitter sparks at ~ ~ ~ {
 
 嵌入远程页面时，将本地域名换成站点的部署地址。
 
+只需播放一条独立的 `pdraw draw` 或 `pdraw particle draw` 时，可用 `draw.html?preview=1`。它复用相同的绘制和渲染代码，支持下方父窗口控制，省去编辑器、时间轴界面和组合文字字库。多命令脚本、发射器和组合绘制仍用主页面。
+
 在 `preview=1` 的 iframe 上设置 `controller` 后，父窗口会收到 `{ type: 'particleviewer:ready' }`。检查事件的 `origin` 和 `source`，再用 `iframe.contentWindow.postMessage(message, viewerOrigin)` 发送控制消息。两端均使用完整来源（协议、域名和非默认端口）。
 
 - `{ type: 'particleviewer:load', command: '/pdraw draw circle', playing: true }` 原地替换脚本并回到起点。传 `false` 时停在首帧。脚本非空，最多 1,048,576 个 UTF-16 码元。加载结果由 `particleviewer:loaded` 或 `particleviewer:error` 消息返回。

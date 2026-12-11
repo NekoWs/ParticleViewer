@@ -161,6 +161,8 @@ Existing embeds can still use `command`.
 
 Replace the local origin with your hosted URL when embedding on a remote page.
 
+For a single self-contained `pdraw draw` or `pdraw particle draw` command, use `draw.html?preview=1` to omit the editor, timeline UI, and compose font. It uses the same drawing and rendering code and accepts the parent controls below. Use the main page for scripts with multiple commands, emitters, or compose blocks.
+
 With `preview=1` and `controller` set, the iframe sends `{ type: 'particleviewer:ready' }` to its parent. Check the event's `origin` and `source`, then send controls with `iframe.contentWindow.postMessage(message, viewerOrigin)`. Use the exact origin on both sides, including the scheme and any non-default port.
 
 - `{ type: 'particleviewer:load', command: '/pdraw draw circle', playing: true }` replaces the scene and starts at tick zero. Pass `false` to hold the first frame. Supply a nonempty string of up to 1,048,576 UTF-16 code units. The iframe responds with `particleviewer:loaded` or `particleviewer:error`.
