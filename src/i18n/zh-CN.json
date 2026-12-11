@@ -233,7 +233,7 @@
   "issue.composeGridSamples": "网格的采样数量由范围和步长决定，请省略 samples。",
   "issue.composeWhereStatic": "where 只能读取固定的候选样本和静态 let 变量，这里不能使用 {token}。",
   "issue.composeGap": "max_gap 必须大于零。",
-  "issue.composeAdaptiveInput": "自适应曲线可以读取 sample.u、时钟及由它们推导的值。采样时无法使用 {token}。",
+  "issue.composeAdaptiveInput": "自适应曲线可以读取 sample.u、时钟、外层 repeat 和 along path 的副本变量，以及由这些输入推导的 let 绑定。采样时无法使用 {token}。",
   "issue.composeAdaptiveLimit": "这条曲线无法在所有副本合计 {limit} 个采样点以内满足 max_gap。",
   "issue.composeFigureCount": "请省略 compose 图形中的 count，用 render points samples 设置采样数量。若图形支持 count，可在 particle draw 中使用。",
   "issue.composeGlowMode": "请指定一种 glow 模式（{label}）。",

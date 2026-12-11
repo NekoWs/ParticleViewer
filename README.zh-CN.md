@@ -98,6 +98,10 @@ draw grid from -4 0 -4 to 4 0 4 step 0.2
 
 其他点绘制也可加 `where`，并保留自己的 `samples`。条件只在生成时算一次：`sample.pos` 是初始图形中尚未应用偏移、旋转或导轨摆放的局部位置。条件也能读取采样索引、重复组参数和静态 `let`，但不能读取时钟或非确定性随机值。通过的点保留原来的 `sample.index`、`sample.ordinal`、`sample.u` 和 `sample.count`，之后仍能播放位置和外观动画。丝带不支持筛选，以免连接被筛掉的点两侧。
 
+`draw curve ... render points max_gap` 和 `render ribbon max_gap` 在第 0 刻按局部三维弧长细分，之后沿用确定的参数。曲线公式及其 `let` 可以读取 `sample.u`、时钟，以及外层 `repeat` 和 `along path` 的 `index`、`count`、`u`。曲线公式中仍禁止 `random`、`rand`、`rand01` 和依赖最终点数的 `sample.index`、`sample.ordinal`、`sample.count`。
+
+依赖副本变量时，点绘制每个副本独立细分，索引和点数属于当前副本，`i` 按整条绘制在筛选前的顺序递增。丝带在任一副本需要细分的区间同步细分，所有丝带共享同一张参数表并保持顶点数一致。不读取副本变量的曲线也只计算一张表。`compose` 在筛选前最多可展开 1,048,576 个采样点。丝带和不依赖副本变量的自适应绘制仍沿用每条绘制 65,536 点的上限。
+
 
 大型 `compose` 可在 `.mcfunction` 中声明大量 `let`，按原顺序计算中间值。若游戏提示每类公式或变量最多 64 项，请更新 ParticleDrawing。多人联机时服务端和客户端都需要更新。
 

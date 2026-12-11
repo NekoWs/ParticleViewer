@@ -233,7 +233,7 @@
   "issue.composeGridSamples": "A grid uses its bounds and step to calculate the sample count; omit samples.",
   "issue.composeWhereStatic": "where can only use fixed candidate inputs and static let values; {token} is unavailable here.",
   "issue.composeGap": "max_gap must be greater than zero.",
-  "issue.composeAdaptiveInput": "An adaptive curve can use sample.u, the clock, and values derived from them. {token} is unavailable while sampling.",
+  "issue.composeAdaptiveInput": "An adaptive curve can use sample.u, the clock, enclosing repeat and along path bindings, and lets derived from those inputs. {token} is unavailable while sampling.",
   "issue.composeAdaptiveLimit": "This curve cannot meet max_gap within the limit of {limit} samples across its copies.",
   "issue.composeFigureCount": "Omit count in compose and set the sample count with render points samples. To use count on a shape that supports it, use particle draw.",
   "issue.composeGlowMode": "Specify one of the glow modes ({label}).",

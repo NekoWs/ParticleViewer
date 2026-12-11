@@ -50,7 +50,7 @@ export const validFormulaIdentifier = (name: string) =>
 export const reservedFormulaConstant = (name: string) =>
   name === 'undefined' || name === 'this' || name === 'when' || Object.hasOwn(constants, name)
 export const formulaTime = (ms: number, deltaTicks = 1) => ({ ms, s: ms / 1000, deltaTicks })
-export interface Formula { (variables: Variables): Value; offset?: number; usesRandom?: true; inputs?: readonly string[] }
+export interface Formula { (variables: Variables): Value; offset?: number; usesRandom?: true; randomCall?: string; inputs?: readonly string[] }
 export type FormulaInspection = {
   from: number; to: number; source: string; label: string
   evaluate?: Formula; assigned?: string[]; expandedSource?: string; sampleCount?: number
@@ -697,6 +697,10 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
   const evaluate: Formula = compose ? vars => (ordinary ??= compileFormulaNode(node))(vars) : compileFormulaNode(node)
   formulaTrees.set(evaluate, node)
   evaluate.inputs = inputNames(stream)
+  if (composeRandom) {
+    const random = stream.find((token, i) => ['random', 'rand', 'rand01'].includes(token.text) && stream[i + 1]?.text === '(')
+    if (random) evaluate.randomCall = random.text
+  }
   if (names?.has('rand01') && stream.some((token, i) => token.text === 'rand01' && stream[i + 1]?.text === '(')) {
     evaluate.inputs = [...new Set([...evaluate.inputs, 'sample.ordinal'])]
   }
@@ -1015,7 +1019,9 @@ export type NumericFormulaStep = {
 
 /** The caller supplies generated local and output slot names, never formula text. */
 export function compileNumericFormulaSteps(steps: readonly NumericFormulaStep[], setup: string, finish: string,
-  parameters?: readonly number[]) {
+  parameters?: readonly number[], copySamples?: {
+    parameters: Float64Array; ordinals: Uint32Array; indices: Uint32Array; counts: Uint32Array
+  }) {
   if (!canGenerateFormula) return
   const captures: { bindings: (FormulaCall | QualifiedMember)[]; literals: (boolean | number | string)[] }[] = []
   const fragments: string[] = []
@@ -1046,12 +1052,12 @@ export function compileNumericFormulaSteps(steps: readonly NumericFormulaStep[],
     if (!closed || fragments.length !== stepIndex + 1) return
   }
   try {
-    const factory = new Function('captures', 'memberValue', 'numericUnary', 'binary', 'matches', 'issue', 'parameters',
+    const factory = new Function('captures', 'memberValue', 'numericUnary', 'binary', 'matches', 'issue', 'parameters', 'copySamples',
       `"use strict";\n${declarations.join('\n')}\nreturn (flat, time, output, offset, cached) => {
         ${setup}\n${fragments.join('\n')}\n${finish}
       };`)
     return factory(captures, memberValue, numericUnary, binary, matches, (offset: number) =>
-      new CommandIssue('issue.formulaResult', offset, { label: 'arg.scalar' }), parameters) as
+      new CommandIssue('issue.formulaResult', offset, { label: 'arg.scalar' }), parameters, copySamples) as
       (flat: number, time: number, output: Float64Array | Float32Array, offset: number, cached?: Float64Array) => void
   } catch (error) {
     if (!(error instanceof EvalError)) throw error

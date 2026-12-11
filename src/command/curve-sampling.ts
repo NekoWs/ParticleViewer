@@ -7,12 +7,22 @@ function precedes(a: Interval, b: Interval) {
   return a.length === b.length ? a.lo < b.lo : a.length > b.length
 }
 
-/** Start with a coarse grid and split the largest estimated arc lengths first. */
 export function sampleAdaptiveCurve(position: (u: number) => Vec3, maxGap: number, limit: number) {
-  const initial = Math.min(33, limit)
-  const parameters = Array.from({ length: initial }, (_, i) => i / (initial - 1))
+  return sampleAdaptiveIntervals(curveLengths(position), maxGap, limit)
+}
+
+export function sampleAdaptiveCurveEnvelope(position: (copy: number, u: number) => Vec3,
+  copies: number, maxGap: number, limit: number) {
+  const lengths = Array.from({ length: copies }, (_, copy) => curveLengths(u => position(copy, u)))
+  return sampleAdaptiveIntervals((lo, hi, midpoint) => {
+    let longest = 0
+    for (const length of lengths) longest = Math.max(longest, length(lo, hi, midpoint))
+    return longest
+  }, maxGap, limit)
+}
+
+function curveLengths(position: (u: number) => Vec3) {
   const positions = new Map<number, Vec3>()
-  const gaps: Interval[] = []
   function point(u: number) {
     let value = positions.get(u)
     if (!value) {
@@ -25,12 +35,23 @@ export function sampleAdaptiveCurve(position: (u: number) => Vec3, maxGap: numbe
     const x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]
     return Math.sqrt(x * x + y * y + z * z)
   }
-  function enqueue(lo: number, hi: number) {
+  return (lo: number, hi: number, midpoint: number) => {
     const width = hi - lo
-    const midpoint = lo + width * 0.5
     const a = point(lo), b = point(lo + width * probeFraction), c = point(midpoint)
     const d = point(hi - width * probeFraction), e = point(hi)
-    const length = distance(a, b) + distance(b, c) + distance(c, d) + distance(d, e)
+    return distance(a, b) + distance(b, c) + distance(c, d) + distance(d, e)
+  }
+}
+
+/** Start with a coarse grid and split the largest estimated arc lengths first. */
+function sampleAdaptiveIntervals(estimate: (lo: number, hi: number, midpoint: number) => number,
+  maxGap: number, limit: number) {
+  const initial = Math.min(33, limit)
+  const parameters = Array.from({ length: initial }, (_, i) => i / (initial - 1))
+  const gaps: Interval[] = []
+  function enqueue(lo: number, hi: number) {
+    const midpoint = lo + (hi - lo) * 0.5
+    const length = estimate(lo, hi, midpoint)
     if (length <= maxGap) return
     const next = { lo, hi, midpoint, length }
     let index = gaps.length
