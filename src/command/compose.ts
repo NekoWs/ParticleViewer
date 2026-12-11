@@ -1,12 +1,13 @@
 import { blockLookWords, glowModes, hasSceneMaterial, type Look } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
+import { sampleAdaptiveCurve } from './curve-sampling.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
 import { compileNumericFormulaSteps, evaluateFormula, formulaReturnsBoolean, formulaReturnsNumber, FormulaSlotLayout, formulaScopeSnapshot,
-  reservedFormulaConstant, resetFormulaLocals, validFormulaIdentifier, type Formula, type FormulaInspection,
+  reservedFormulaConstant, resetFormulaLocals, setFormulaVariable, validFormulaIdentifier, type Formula, type FormulaInspection,
   type NumericFormulaStep, type Value, type Variables } from './formula.ts'
 import { gridSeedPositions } from './grid-seeds.ts'
-import { CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, type Vec3 } from './input.ts'
+import { CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, MAX_RECIPE_SEEDS, type Vec3 } from './input.ts'
 
 type Plane = 'xz' | 'xy' | 'yz'
 type Axis = 'x' | 'y' | 'z'
@@ -21,7 +22,7 @@ type Copy = { count: number; name: string; guide?: Circle; phase?: Formula }
 type Rotation = { axis: Axis; angle: Formula }
 type Paint = { look: Look; lets: Binding[]; fields: Partial<Record<ColorField, Formula>> }
 type Draw = { shape: Shape; offsets: [OffsetAxis, Formula][]; samples: number; ribbon: boolean; at: number
-  paint?: Paint; where?: Formula }
+  paint?: Paint; where?: Formula; maxGap?: number; parameters?: number[]; inspections: FormulaInspection[] }
 type Scope = { lets: Binding[]; copy?: Copy; rotations: Rotation[]; guide?: Circle; paint?: Paint; children: (Scope | Draw)[] }
 type Frame = { radial: Vec3; normal: Vec3; tangent: Vec3 }
 export type ComposeCommand = { kind: 'compose'; name: string; dryrun: boolean; emitters: EmitterCommand[] }
@@ -125,7 +126,9 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
   const dryrun = input.finish()
   const emitters: EmitterCommand[] = []
   let total = 0
+  let adaptive = false
   collect(root, [], 1)
+  if (adaptive) attachCurveContexts(root, input.formulas, life)
   if (!emitters.length) input.fail('issue.expected', { label: 'draw' })
   return { kind: 'compose', name, dryrun, emitters }
 
@@ -227,12 +230,17 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
           take('render')
           const ribbon = choose(where || shape.kind === 'grid' ? ['points'] : ['ribbon', 'points']) === 'ribbon'
           let samples: number
+          let maxGap: number | undefined
           if (shape.kind === 'grid') {
             if (matches('samples')) input.fail('issue.composeGridSamples', {}, input.skip())
             samples = shape.count
           } else {
-            take('samples')
-            samples = integer('samples', ribbon ? 2 : 1, MAX_COMPOSE_SAMPLES)
+            const sampling = choose(shape.kind === 'curve' ? ['samples', 'max_gap'] : ['samples'])
+            if (sampling === 'max_gap') {
+              maxGap = number('max_gap')
+              if (maxGap <= 0) input.fail('issue.composeGap')
+              samples = 0
+            } else samples = integer('samples', ribbon ? 2 : 1, MAX_COMPOSE_SAMPLES)
           }
           if (matches('seam')) {
             take('seam'); take('duplicate')
@@ -242,8 +250,9 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
             input.fail('issue.option', { label: 'draw path at requires render points samples 1' }, at)
           }
           const drawPaint = matches('{') ? drawBody(drawnNames) : undefined
-          for (const formula of input.formulas.slice(firstFormula)) formula.sampleCount = samples
-          item.children.push({ shape, offsets, samples, ribbon, at, paint: drawPaint, where })
+          const inspections = input.formulas.slice(firstFormula)
+          for (const formula of inspections) if (samples) formula.sampleCount = samples
+          item.children.push({ shape, offsets, samples, ribbon, at, paint: drawPaint, where, maxGap, inspections })
           break
         }
         case 'look':
@@ -362,10 +371,15 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
 
   function scalar(names: Set<string>) {
     if (source[input.skip()] === '(') return parens(names)
-    const value = token('arg.number', 'number')
-    if (!numericNames.test(value) || !Number.isFinite(Number(value))) input.fail('issue.number', { label: 'arg.number' })
-    const n = Number(value)
+    const n = number('arg.number')
     return () => n
+  }
+
+  function number(label: string) {
+    const raw = token(label, 'number')
+    const value = Number(raw)
+    if (!numericNames.test(raw) || !Number.isFinite(value)) input.fail('issue.number', { label })
+    return value
   }
 
   function collect(item: Scope, outer: Scope[], count: number) {
@@ -375,6 +389,12 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
     for (const child of item.children) {
       if (!('shape' in child)) collect(child, chain, product)
       else {
+        if (child.maxGap !== undefined && child.shape.kind === 'curve') {
+          adaptive = true
+          child.parameters = adaptiveParameters(child.shape.position, chain, child.maxGap, product, total)
+          child.samples = child.parameters.length
+          for (const formula of child.inspections) formula.sampleCount = child.samples
+        }
         total += product * child.samples
         if (total > MAX_COMPOSE_SAMPLES) input.fail('issue.range', { label: 'samples', min: 1, max: MAX_COMPOSE_SAMPLES }, child.at)
         const emitterName = emitters.length ? name + '.' + (emitters.length + 1) : name
@@ -382,6 +402,56 @@ export function parseCompose(input: CommandInput, warnings: Set<string>): Compos
       }
     }
   }
+}
+
+function adaptiveParameters(position: Formula, chain: Scope[], gap: number, copies: number, used: number) {
+  const bindings = chain.flatMap(scope => scope.lets)
+  const definitions = new Map<string, number[]>()
+  for (const [index, { name }] of bindings.entries()) {
+    const locations = definitions.get(name)
+    if (locations) locations.push(index)
+    else definitions.set(name, [index])
+  }
+  const aliases = new Set(chain.flatMap(scope => scope.copy ? [scope.copy.name] : []))
+  const needed = new Set<number>()
+  const budget = Math.min(MAX_RECIPE_SEEDS, MAX_COMPOSE_SAMPLES - used)
+  const limit = Math.floor(budget / copies)
+  const fail = (token: string): never => {
+    throw new CommandIssue('issue.composeAdaptiveInput', position.offset ?? 0, { token })
+  }
+  if (limit < 2) throw new CommandIssue('issue.composeAdaptiveLimit', position.offset ?? 0, { limit: budget })
+  const pending = [{ formula: position, before: bindings.length }]
+  while (pending.length) {
+    const { formula, before } = pending.pop()!
+    if (formula.usesRandom) fail('random()/rand()')
+    for (const input of formula.inputs ?? []) {
+      if (['sample.u', 'time.ms', 'time.s', 'time.deltaTicks'].includes(input)) continue
+      const [root, member] = input.split('.')
+      if (member && aliases.has(root) && copyMembers.some(key => key === member)) fail(input)
+      const local = definitions.get(root)?.findLast(index => index < before)
+      if (local !== undefined) {
+        if (!needed.has(local)) {
+          needed.add(local)
+          pending.push({ formula: bindings[local].formula, before: local })
+        }
+      } else if (input !== 't') fail(input)
+    }
+  }
+  const lets = bindings.filter((_, i) => needed.has(i))
+  const time = { ms: 0, s: 0, deltaTicks: 1 }
+  const sampled = sampleAdaptiveCurve(u => {
+    const scope: Variables = { sample: { u }, time, t: 0 }
+    for (const { name, formula } of lets) setFormulaVariable(scope, name, formula(scope))
+    const point = evaluateFormula(position, scope, 'vector', 'finite')
+    if (!point.every(value => Number.isFinite(Math.fround(value)))) {
+      throw new CommandIssue('issue.formulaResult', position.offset ?? 0, { label: 'arg.vector' })
+    }
+    return point
+  }, gap, limit)
+  if (sampled.limited) {
+    throw new CommandIssue('issue.composeAdaptiveLimit', position.offset ?? 0, { limit: budget })
+  }
+  return sampled.parameters.sort((a, b) => a - b)
 }
 
 function attachCurveContexts(root: Scope, inspections: FormulaInspection[], life: number) {
@@ -664,7 +734,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     let sample: { index: number; ordinal: number; count: number; u: number; pos?: Vec3 } | undefined
     if (!selecting) sample = sampleValues.get(index)
     if (!sample) {
-      sample = { index, ordinal: index, count: draw.samples, u: index / Math.max(1, draw.samples - 1) }
+      sample = { index, ordinal: index, count: draw.samples, u: draw.parameters?.[index] ?? index / Math.max(1, draw.samples - 1) }
       if (!selecting) sampleValues.set(index, sample)
     }
     const { u } = sample
@@ -869,7 +939,7 @@ function compilePackedCurve(draw: Draw, chain: Scope[], strides: number[],
   input('sample.index', 'index', 1)
   inputs.set('sample.ordinal', inputs.get('sample.index')!)
   input('sample.count', String(draw.samples))
-  input('sample.u', `index / ${Math.max(1, draw.samples - 1)}`, 1)
+  input('sample.u', draw.parameters ? 'parameters[index]' : `index / ${Math.max(1, draw.samples - 1)}`, 1)
   input('i', 'flat', 4)
   input('time.ms', 'time', 2)
   inputs.set('t', inputs.get('time.ms')!)
@@ -950,11 +1020,11 @@ function compilePackedCurve(draw: Draw, chain: Scope[], strides: number[],
   const declaration = `let ${locals.join(', ')};`
   const withCache = (except?: number) => [declaration, ...setup, ...cachedReads.flatMap(({ target, index, mask, boolean }) =>
     mask === except ? [] : [`${target} = cached[${index}]${boolean ? ' !== 0' : ''};`])].join('\n')
-  const kernel = compileNumericFormulaSteps(steps, withCache(), '')
+  const kernel = compileNumericFormulaSteps(steps, withCache(), '', draw.parameters)
   if (!kernel) return
   if (!cachedWidth) return kernel
   const groups = [...hoisted].sort(([a], [b]) => a - b).map(([mask, group]) => ({
-    compute: compileNumericFormulaSteps(group.steps, withCache(mask), group.writes.join('\n')),
+    compute: compileNumericFormulaSteps(group.steps, withCache(mask), group.writes.join('\n'), draw.parameters),
     domain: domains.get(mask & ~2)!, timed: Boolean(mask & 2),
   }))
   if (groups.some(group => !group.compute)) return
@@ -1023,14 +1093,16 @@ function selectionPrerequisites(where: Formula, shape: Shape, chain: Scope[]) {
         path = true
         continue
       }
-      const local = definitions.get(input)?.findLast(entry => entry.scope.revision < env.revision)
+      const [root, member, remaining] = input.split('.')
+      if (!remaining && env.aliases.has(root) && ['index', 'count', 'u'].includes(member)) continue
+      if (stage === 'geometry' && clockMembers.has(input) && input !== 't') continue
+      const local = definitions.get(clockMembers.has(input) ? input : root)
+        ?.findLast(entry => entry.scope.revision < env.revision)
       if (local) {
         bindings.add(local.formula)
         check(local.formula, local.scope, stage)
         continue
       }
-      const [root, member, remaining] = input.split('.')
-      if (!remaining && env.aliases.has(root) && ['index', 'count', 'u'].includes(member)) continue
       if (stage === 'geometry' && clockMembers.has(input)) continue
       fail(input)
     }

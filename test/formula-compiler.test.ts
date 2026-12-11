@@ -73,6 +73,27 @@ test('vector rotation kernels keep each formula’s constants, functions and out
   }
 })
 
+test('polar and spherical constructors keep the same coordinates in the slot compiler', () => {
+  const slots = new FormulaSlotLayout(new Set(['r', 'theta', 'elevation']))
+  const vars = { r: 2, theta: Math.PI / 2, elevation: Math.PI / 6 }
+  for (const [source, cartesian] of [
+    ['polar(r, theta)', 'vec3(r*cos(theta), 0, r*sin(theta))'],
+    ['math.polar(r, theta, elevation)', 'vec3(r*cos(theta), elevation, r*sin(theta))'],
+    ['math.spherical(r, theta, elevation)', 'vec3(r*cos(elevation)*cos(theta), r*sin(elevation), r*cos(elevation)*sin(theta))'],
+  ]) {
+    const formula = compileFormula(source)
+    const output: [number, number, number] = [0, 0, 0]
+    const borrowed = slots.bindVectorOutput(formula, output)!
+    const expected = compileFormula(cartesian)(vars)
+    assert.deepEqual(formula(vars), expected)
+    assert.equal(borrowed(slots.attach(vars)), output)
+    assert.deepEqual(output, expected)
+  }
+  for (const invalid of ['polar(2)', 'polar(2, 0, 3, 4)', 'spherical(2, 0)', 'math.spherical(2, 0, 0, 1)']) {
+    assert.throws(() => compileFormula(invalid), { key: 'issue.formula' })
+  }
+})
+
 test('compose slots keep dynamic string results and inherited paint bindings across samples', async () => {
   const { parseCommand } = await import('../src/command/parse.ts')
   const { createPreview } = await import('../src/preview/create-preview.ts')

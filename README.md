@@ -90,6 +90,10 @@ Open [the full Armillary sample](examples/armillary-full.mcfunction) in the edit
 
 Use a [grid with a `where` condition](examples/compose-grid-where.mcfunction) to keep only the points that satisfy a formula. Grid bounds and step determine its sample count, so use `render points` without `samples`. Equal bounds on an axis make a plane or line; a reachable upper bound is included, with X advancing first, then Y, then Z.
 
+Use `draw curve polar(2, 2 * PI * sample.u^2) render points max_gap 0.05` to sample by estimated arc length in three-dimensional space. The same option works for ribbons. Sampling measures the local curve at time zero, before offsets, transforms, and filtering. During animation, `sample.u` keeps its sampled value. The curve formula and the lets it reads can use `sample.u` and the clock. Use `samples N` if the curve itself reads the sample index, sample count, or a repeat alias. Adaptive draws support up to 65,536 samples across all copies before filtering.
+
+`polar(r, theta, y)` gives a point in the XZ plane at height `y`, which defaults to zero. `spherical(r, theta, phi)` adds elevation `phi` above that plane. Both take angles in radians.
+
 ```text
 draw grid from -4 0 -4 to 4 0 4 step 0.2
   where (length(sample.pos) >= 2 && length(sample.pos) <= 4)

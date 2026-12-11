@@ -39,6 +39,10 @@
     "en": "Draw a curve from a position formula that returns a 3D vector. Use sample.u to move from the start to the end.",
     "zh-CN": "用返回三维向量的公式绘制曲线。sample.u 从 0 到 1，沿曲线从起点走到终点。"
   },
+  "compose.keyword.max_gap": {
+    "en": "Set the approximate spacing in blocks along the local 3D curve at time zero.",
+    "zh-CN": "指定初始时刻沿三维局部曲线的近似采样间距，单位是格。"
+  },
   "draw.keyword.curve": {
     "en": "After count, enter a position formula such as vec3(sample.u,0,0). sample.u runs from 0 to 1 along the curve.",
     "zh-CN": "在 count 之后写位置公式，例如 vec3(sample.u,0,0)。sample.u 沿曲线从 0 变化到 1。"
@@ -822,6 +826,14 @@
   "formula.function.vec4": {
     "en": "vec4(x, y, z, w) creates a four-component vector.",
     "zh-CN": "vec4(x, y, z, w) 创建四维向量。"
+  },
+  "formula.function.polar": {
+    "en": "polar(r, theta, y) returns an XZ-plane polar position with height y (default 0). Theta is in radians from +X toward +Z.",
+    "zh-CN": "polar(r, theta, y) 将 XZ 平面极坐标转为三维向量，高度 y 默认为 0。theta 使用弧度，从 +X 朝 +Z 测量。"
+  },
+  "formula.function.spherical": {
+    "en": "spherical(r, theta, phi) returns a three-dimensional position. Both angles are in radians, with theta from +X toward +Z and phi above the XZ plane.",
+    "zh-CN": "spherical(r, theta, phi) 将球坐标转为三维向量。theta 是从 +X 朝 +Z 的方位角，phi 是从 XZ 平面向上的仰角，均使用弧度。"
   },
   "formula.function.rgb": {
     "en": "rgb(r, g, b) creates a color from red, green, and blue channels, usually in the range 0 to 1.",

@@ -83,6 +83,15 @@ Object.assign(functions, {
   rgb: (r: number, g: number, b: number) => [r, g, b],
   vec2: (x: number, y = x) => [x, y],
   vec3: (x: number, y = x, z = x) => [x, y, z],
+  polar: (r: number, theta: number, y = 0) => {
+    if (typeof r !== 'number' || typeof theta !== 'number' || typeof y !== 'number') return [NaN, NaN, NaN]
+    return [r * Math.cos(theta), y, r * Math.sin(theta)]
+  },
+  spherical: (r: number, theta: number, phi: number) => {
+    if (typeof r !== 'number' || typeof theta !== 'number' || typeof phi !== 'number') return [NaN, NaN, NaN]
+    const radial = r * Math.cos(phi)
+    return [radial * Math.cos(theta), r * Math.sin(phi), radial * Math.sin(theta)]
+  },
   vec4: (x: number, y = x, z = x, w = x) => [x, y, z, w],
   color: (r: number, g: number, b: number, a = 1) => [r, g, b, a],
   vec: (...values: number[]) => values,
@@ -184,7 +193,7 @@ const commandMathCalls = new Set([
   'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sqrt', 'abs', 'sign', 'exp', 'log', 'ln',
   'floor', 'ceil', 'round', 'fract', 'pow', 'min', 'max', 'clamp', 'map_range', 'remap', 'int', 'float',
   'bool', 'step', 'smoothstep', 'mod', 'noise', 'fbm', 'rand', 'random', 'hash', 'color', 'vec2', 'vec3',
-  'vec4', 'vec', 'norm', 'ease_linear', 'ease_in_out', 'ease_out_back',
+  'vec4', 'vec', 'polar', 'spherical', 'norm', 'ease_linear', 'ease_in_out', 'ease_out_back',
 ])
 const authoringMathCalls = new Set(['rgb', 'mix'])
 const validMathCall = (name: string, authoring = false, composeLengthAlias = false) =>
@@ -500,6 +509,8 @@ export function compileFormula(source: string, names?: ReadonlySet<string>, mapO
       while (take(','))
     }
     if (implementation === composeLength && argumentsList.length !== 1) fail()
+    if (implementation === functions.polar && (argumentsList.length < 2 || argumentsList.length > 3)) fail()
+    if (implementation === functions.spherical && argumentsList.length !== 3) fail()
     expect(')')
     return { kind: 'call', fn: implementation as FormulaCall, args: argumentsList }
   }
@@ -876,7 +887,8 @@ export type NumericFormulaStep = {
 }
 
 /** The caller supplies generated local and output slot names, never formula text. */
-export function compileNumericFormulaSteps(steps: readonly NumericFormulaStep[], setup: string, finish: string) {
+export function compileNumericFormulaSteps(steps: readonly NumericFormulaStep[], setup: string, finish: string,
+  parameters?: readonly number[]) {
   if (!canGenerateFormula) return
   const captures: { bindings: (FormulaCall | QualifiedMember)[]; literals: (boolean | number | string)[] }[] = []
   const fragments: string[] = []
@@ -907,12 +919,12 @@ export function compileNumericFormulaSteps(steps: readonly NumericFormulaStep[],
     if (!closed || fragments.length !== stepIndex + 1) return
   }
   try {
-    const factory = new Function('captures', 'memberValue', 'numericUnary', 'binary', 'matches', 'issue',
+    const factory = new Function('captures', 'memberValue', 'numericUnary', 'binary', 'matches', 'issue', 'parameters',
       `"use strict";\n${declarations.join('\n')}\nreturn (flat, time, output, offset, cached) => {
         ${setup}\n${fragments.join('\n')}\n${finish}
       };`)
     return factory(captures, memberValue, numericUnary, binary, matches, (offset: number) =>
-      new CommandIssue('issue.formulaResult', offset, { label: 'arg.scalar' })) as
+      new CommandIssue('issue.formulaResult', offset, { label: 'arg.scalar' }), parameters) as
       (flat: number, time: number, output: Float64Array | Float32Array, offset: number, cached?: Float64Array) => void
   } catch (error) {
     if (!(error instanceof EvalError)) throw error
@@ -1003,6 +1015,16 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
     }
     if (node.kind === 'vector') return node.items.map(item => save(`Number(${emit(item)})`, true))
     if (node.kind === 'call') {
+      if (node.fn === functions.polar || node.fn === functions.spherical) {
+        const args = node.args.map(emit)
+        if (!args.every(arg => numeric.has(arg))) return
+        const [r, theta, elevation] = args
+        const spherical = node.fn === functions.spherical
+        const radial = spherical ? save(`${r} * Math.cos(${elevation})`, true) : r
+        const x = save(`${radial} * Math.cos(${theta})`, true)
+        const y = spherical ? save(`${r} * Math.sin(${elevation})`, true) : elevation ?? save('0', true)
+        return [x, y, save(`${radial} * Math.sin(${theta})`, true)]
+      }
       const width = node.fn === functions.vec2 ? 2 : node.fn === functions.vec3 || node.fn === functions.rgb ? 3 : 0
       if (width && node.args.length > 0 && node.args.length <= width) {
         if (node.fn === functions.rgb && node.args.length !== width) return

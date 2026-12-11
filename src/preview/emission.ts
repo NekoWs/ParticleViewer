@@ -4,6 +4,7 @@ import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeScratchSampleProgram,
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, FormulaSlotLayout, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
 import { gridSeedPositions } from '../command/grid-seeds.ts'
+import { sampleAdaptiveCurve } from '../command/curve-sampling.ts'
 import { CommandIssue, MAX_COMPOSE_SAMPLES, MAX_PARTICLES, MAX_RECIPE_SEEDS, type Vec3 } from '../command/input.ts'
 import { mulberry } from '../command/noise.ts'
 import type { PointCloud, PointResolver } from '../command/morph.ts'
@@ -867,17 +868,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
   let params: number[] | undefined
   const curveAtTime = sample.kind === 'curve' ? curveEvaluator(sample.formula) : undefined
   if (sample.kind === 'curve' && sample.gap !== undefined) {
-    const { gap } = sample
-    const position = (u: number) => curveAtTime!(u, 0)
-    const initialCount = Math.min(33, count)
-    params = Array.from({ length: initialCount }, (_, i) => progress(i, initialCount))
-    let i = 0
-    while (params.length < count && i < params.length - 1) {
-      const a = params[i]
-      const b = params[i + 1]
-      if (Math.hypot(...subtract(position(a), position(b))) > gap && b - a > 1e-8) params.splice(i + 1, 0, (a + b) / 2)
-      else i++
-    }
+    params = sampleAdaptiveCurve(u => curveAtTime!(u, 0), sample.gap, count).parameters
     count = params.length
   }
   if (!count) throw new CommandIssue('issue.geometry', 0, { token: sample.kind })
