@@ -49,7 +49,7 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
   then spin 0 1 0 2
 ```
 
-Start each command with `pdraw` or `/pdraw`. A trailing `\` explicitly continues the command on the next line. You can also wrap a command across lines without the marker. **Copy command** puts each command on one line with a leading slash and keeps the separators required by Minecraft chat.
+Start each command with `pdraw` or `/pdraw`. A trailing `\` explicitly continues the command on the next line. You can also wrap a command across lines without the marker. **Copy command** opens a dialog with each command compressed to one line, including the leading slash and the separators Minecraft chat requires. Copy any command on its own or use **Copy all** to copy them together.
 
 The preview also reads `execute as @p run pdraw camera …` in data pack functions. The camera and particles can share the same origin through relative coordinates.
 

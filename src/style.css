@@ -108,8 +108,8 @@ dialog.panel {
   transition: opacity var(--transition), translate var(--transition);
 }
 /* The dialog keeps its layout while display transitions to none after [open] is removed. */
-:is(.color-dialog, .export-dialog, .formula-dialog) { flex-direction: column; }
-:is(.color-dialog, .export-dialog, .formula-dialog)[open] { display: flex; }
+:is(.color-dialog, .export-dialog, .formula-dialog, .copy-commands-dialog) { flex-direction: column; }
+:is(.color-dialog, .export-dialog, .formula-dialog, .copy-commands-dialog)[open] { display: flex; }
 dialog.panel[open]:not([data-closing]) { opacity: 1; translate: none; pointer-events: auto; }
 dialog.panel::backdrop { opacity: 0; transition: opacity var(--transition); }
 dialog.panel[open]:not([data-closing])::backdrop { opacity: 1; }
@@ -439,6 +439,68 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 .color-footer .color-apply { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
 .color-footer button:disabled { opacity: .5; cursor: default; }
 
+.copy-commands-dialog {
+  width: min(820px, calc(100vw - 24px));
+  max-height: min(720px, calc(100dvh - 28px));
+  padding: 0;
+  color: var(--text);
+}
+.copy-commands-dialog::backdrop { background: #07080bbc; }
+.copy-commands-dialog .panel-heading { flex: none; }
+.copy-commands-list {
+  min-height: 0;
+  margin: 0;
+  padding: 6px 14px 6px 44px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.copy-commands-list li::marker { color: var(--muted); font: .75rem var(--mono); }
+.copy-commands-list li + li { border-top: 1px solid var(--edge); }
+.copy-command-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 9px 0;
+}
+.copy-command-entry code {
+  align-self: center;
+  color: var(--text);
+  font: .8rem/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.copy-commands-empty { margin: 0; padding: 16px; color: var(--muted); font-size: .85rem; }
+.copy-commands-fallback { flex: none; max-height: 20dvh; margin: 0 14px 10px; }
+.copy-commands-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--edge);
+}
+.copy-commands-status { margin: 0; color: var(--muted); font-size: .8rem; }
+.copy-command-button {
+  flex: none;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 9px;
+  border: 1px solid var(--edge-light);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  cursor: pointer;
+  font-size: .81rem;
+  white-space: nowrap;
+}
+.copy-command-button svg { width: 15px; height: 15px; }
+.copy-command-button:hover { background: #30343f; }
+#copy-commands-all { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
+#copy-commands-all:enabled:hover { background: #e8ffa5; }
+#copy-commands-all:disabled { opacity: .5; cursor: default; }
+
 :is(.share-dialog, .export-dialog) { width: min(400px, calc(100vw - 24px)); color: var(--text); padding: 0; }
 :is(.share-dialog, .export-dialog)::backdrop { background: #07080bbc; }
 :is(.share-body, .export-body) { display: grid; gap: 13px; padding: 14px; }
@@ -450,7 +512,9 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 :is(#share-link, #export-mp4) { background: var(--accent); border-color: #e5f99f; color: #222918; font-weight: 650; }
 :is(#share-link, #export-mp4):hover { background: #e8ffa5; }
 :is(.share-actions, .export-actions) svg { width: 15px; height: 15px; }
-.share-value { width: 100%; resize: vertical; padding: 8px; background: #13151d; color: var(--text); border: 1px solid var(--edge-light); border-radius: 6px; font: .78rem var(--mono); }
+:is(.share-value, .copy-commands-fallback) { padding: 8px; background: #13151d; color: var(--text); border: 1px solid var(--edge-light); border-radius: 6px; font: .78rem var(--mono); }
+.share-value { width: 100%; resize: vertical; }
+.copy-commands-fallback { resize: none; }
 :is(.share-status, .export-status) { margin: 0; color: var(--muted); font-size: .8rem; }
 
 .export-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

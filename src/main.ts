@@ -7,7 +7,7 @@ import { isPendingCompletion } from './command/completion.ts'
 import { commandColorAt, replaceColor } from './command/color-edit.ts'
 import { ParticleAssets } from './assets/particle-assets.ts'
 import { pointAssets } from './assets/point-assets.ts'
-import { compileFormulaDraft, copyCommands, formulaAt, parseCommand } from './command/parse.ts'
+import { compileFormulaDraft, formulaAt, parseCommand } from './command/parse.ts'
 import { formulaDraftCompletion } from './command/completion.ts'
 import { language, localize, t } from './i18n/locale.ts'
 import { locatedDiagnosticText } from './i18n/diagnostics.ts'
@@ -24,6 +24,7 @@ import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
 import { editorLink, previewLocation } from './ui/preview-location.ts'
 import { playerControls } from './ui/player-controls.ts'
+import { commandCopy } from './ui/command-copy.ts'
 import { sharePreview } from './ui/share-preview.ts'
 import { exportPreview } from './ui/export-preview.ts'
 import { textureLibrary } from './ui/textures.ts'
@@ -97,7 +98,6 @@ let lastReload = ''
 let playShown: boolean | undefined
 let toastKey = ''
 let toastTimeout = 0
-let copiedTimeout = 0
 let previousOutputFields = ''
 const formulaView = formulaInspector(get('formula-dialog'))
 const colors = colorPicker(get('color-dialog'))
@@ -138,6 +138,7 @@ const syncWrapButton = () => wrapButton.setAttribute('aria-pressed', String(edit
 wrapButton.addEventListener('click', () => { editor.toggleLineWrapping(); syncWrapButton() })
 syncWrapButton()
 const loadPoints = pointAssets(assets, () => { pendingCommand ??= { source: editor.source } })
+commandCopy(get('copy'), get('copy-commands-dialog'), () => editor.source)
 sharePreview(shareButton, get('share-dialog'), () => editor.source)
 const exportScene = () => viewport && preview?.duration && !issue && !pendingCommand && !preparingFrame
   ? { preview, viewport } : undefined
@@ -394,21 +395,6 @@ get('inspect-command').addEventListener('click', () => {
   if (!editor.inspectSelection()) toast('editor.inspectHint')
 })
 get('format-command').addEventListener('click', event => editor.format(!touchActivation(event)))
-get('copy').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(copyCommands(editor.source))
-    const copyButton = get('copy')
-    copyButton.replaceChildren(icon('check'))
-    copyButton.dataset.tip = 'editor.copied'
-    localize(root)
-    clearTimeout(copiedTimeout)
-    copiedTimeout = window.setTimeout(() => {
-      copyButton.replaceChildren(icon('copy'))
-      copyButton.dataset.tip = 'editor.copy'
-      localize(root)
-    }, 1200)
-  } catch { toast('editor.copyError') }
-})
 gridButton.addEventListener('click', () => {
   const enabled = gridButton.getAttribute('aria-pressed') !== 'true'
   gridButton.setAttribute('aria-pressed', String(enabled))

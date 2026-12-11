@@ -94,7 +94,7 @@ export function mountLayout(root: HTMLElement) {
                 ${button('open-command', 'folder', 'editor.open')}
                 ${button('format-command', 'format', 'editor.format', 'icon-button', ' aria-keyshortcuts="Alt+Shift+F"')}
                 ${button('wrap-lines', 'wrap', 'editor.wrapLines', 'icon-button', ' aria-pressed="true"')}
-                ${button('copy', 'copy', 'editor.copy')}
+                ${button('copy', 'copy', 'editor.copy', 'icon-button', ' aria-haspopup="dialog" aria-controls="copy-commands-dialog"')}
                 ${button('clear', 'clear', 'editor.clear')}
               </div>
               ${button('editor-tools', 'more', 'editor.tools', 'icon-button editor-tools-trigger', ' aria-haspopup="dialog" aria-controls="editor-tools-sheet" aria-expanded="false"')}
@@ -244,6 +244,19 @@ export function mountLayout(root: HTMLElement) {
       <div class="panel-heading">
         <h2 id="editor-tools-title" data-i18n="editor.tools"></h2>
         ${button('editor-tools-close', 'close', 'header.closeTools')}
+      </div>
+    </dialog>
+    <dialog class="panel copy-commands-dialog" id="copy-commands-dialog" aria-labelledby="copy-commands-title">
+      <div class="panel-heading">
+        <div class="heading-label"><i data-icon="copy"></i><h2 id="copy-commands-title" data-i18n="copyCommands.title"></h2></div>
+        ${button('copy-commands-close', 'close', 'copyCommands.close', 'icon-button', ' autofocus')}
+      </div>
+      <ol class="copy-commands-list" id="copy-commands-list"></ol>
+      <p class="copy-commands-empty" id="copy-commands-empty" data-i18n="copyCommands.empty" hidden></p>
+      <textarea class="copy-commands-fallback" id="copy-commands-fallback" readonly rows="3" data-label="copyCommands.title" hidden></textarea>
+      <div class="copy-commands-footer">
+        <p class="copy-commands-status" id="copy-commands-status" role="status"></p>
+        <button class="copy-command-button" type="button" id="copy-commands-all"><i data-icon="copy"></i><span data-i18n="copyCommands.all"></span></button>
       </div>
     </dialog>
     <dialog class="panel share-dialog" id="share-dialog" aria-labelledby="share-title">

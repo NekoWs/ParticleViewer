@@ -27,8 +27,8 @@ export function editorTools(root: HTMLElement) {
   sheet.addEventListener('click', event => {
     if (event.target === sheet || (event.target as Element).closest('#editor-tools-close')) void closeDialog(sheet)
   })
-  actions.addEventListener('click', event => {
-    if (sheet.open && !(event.target as Element).closest('#copy')) void closeDialog(sheet, true)
+  actions.addEventListener('click', () => {
+    if (sheet.open) void closeDialog(sheet, true)
   }, true)
   touch.addEventListener('change', adapt)
   new ResizeObserver(adapt).observe(heading)
