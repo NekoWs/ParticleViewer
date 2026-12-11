@@ -6,6 +6,7 @@ export type ShareState = { source: string; camera?: ShareCamera; tick?: number }
 const maxJsonBytes = 16 * 1024 * 1024
 const maxCompressedBytes = maxJsonBytes + 64 * 1024
 const inflateChunkSize = 8 * 1024
+const maxVisualSourceBytes = 1024 * 1024
 const encoder = new TextEncoder()
 
 // The byte sequence and order are part of visual payload version 1.
@@ -83,6 +84,13 @@ export function encodeVisualSharePayload({ source, camera, tick }: ShareState): 
   payload[0] = visualPayloadVersion
   payload.set(compressed, 1)
   return payload
+}
+
+export function prepareVisualSharePayload(state: ShareState): Uint8Array | null {
+  const { source } = state
+  if (source.length > maxVisualSourceBytes ||
+    (source.length * 3 > maxVisualSourceBytes && encoder.encode(source).length > maxVisualSourceBytes)) return null
+  return encodeVisualSharePayload(state)
 }
 
 function inflateJson(bytes: Uint8Array, dictionary?: Uint8Array) {

@@ -3,8 +3,10 @@ import test from 'node:test'
 import { deflateSync } from 'fflate'
 import { basics } from '../src/presets/basics.ts'
 import {
-  decodeSharePayload, decodeVisualSharePayload, encodeSharePayload, encodeVisualSharePayload, type ShareState,
+  decodeSharePayload, decodeVisualSharePayload, encodeSharePayload, encodeVisualSharePayload, prepareVisualSharePayload,
+  type ShareState,
 } from '../src/ui/share-payload.ts'
+import { createShareVisualFrame, readShareVisualFrame } from '../src/ui/share-visual-frame.ts'
 
 const camera = [3.1251, -5.2501, 7.75, 0.25, 1.5, -2.125, 2] as const
 const roundedCamera = [3.125, -5.25, 7.75, 0.25, 1.5, -2.125, 2] as const
@@ -63,4 +65,20 @@ test('visual payload expands dictionary-backed large scripts across inflater chu
   const bytes = encodeVisualSharePayload(state)
   assert.ok(bytes.length > 8 * 1024)
   assert.deepEqual(decodeVisualSharePayload(bytes), state)
+})
+
+test('the frame carries 1 MiB of compressible source and measures the source limit in UTF-8 bytes', () => {
+  const limit = 1024 * 1024
+  const prefix = '/pdraw draw circle radius 3 count 96 life 100\n#'
+  const state: ShareState = { source: prefix.padEnd(limit, 'x'), camera: [7, 6, 12, 0, 0, 0, 43], tick: 12 }
+  const bytes = prepareVisualSharePayload(state)
+  assert.ok(bytes)
+  const frame = createShareVisualFrame(bytes, { width: 720, height: 1280 })
+  assert.ok(frame && frame.insetX > 9)
+  const restored = readShareVisualFrame(frame)
+  assert.ok(restored)
+  assert.deepEqual(decodeVisualSharePayload(restored), state)
+
+  assert.equal(prepareVisualSharePayload({ source: state.source + 'x' }), null)
+  assert.equal(prepareVisualSharePayload({ source: '粒'.repeat(Math.floor(limit / 3)) + 'é' }), null)
 })

@@ -27,14 +27,33 @@ export function shareImageSize(aspect: number) {
 
 const columnCount = (width: number) => (width - margin * 2) / pitch
 const trimHeight = (dataRows: number) => 2 * padding + (dataRows + 1) * pitch
+const trimRows = (height: number) => Math.round((height - trimHeight(0)) / pitch)
 const blockCount = (encodedBytes: number) => Math.ceil(encodedBytes / 255)
+const payloadCapacity = (bytes: number) => bytes - blockCount(bytes) * parity - frameBytes
 
 function payloadRows(length: number, bytesPerRow: number, maxTrim: number) {
   for (let rows = 1; trimHeight(rows) <= maxTrim; rows++) {
-    const bytes = rows * bytesPerRow
-    if (length + frameBytes <= bytes - blockCount(bytes) * parity) return rows
+    if (length <= payloadCapacity(rows * bytesPerRow)) return rows
   }
   return 0
+}
+
+export function visualBandCapacity(width: number, maxTrim: number) {
+  let capacity = 0
+  for (let rows = 1; trimHeight(rows) <= maxTrim; rows++) {
+    capacity = Math.max(capacity, payloadCapacity(rows * columnCount(width) / 8))
+  }
+  return capacity
+}
+
+export function visualBandHeight(height: number, maxTrim: number) {
+  const rows = trimRows(height)
+  const rounded = trimHeight(rows)
+  return rows > 0 && rounded <= maxTrim ? rounded : 0
+}
+
+export function maxVisualBandHeight(maxTrim: number) {
+  return trimHeight(Math.floor((maxTrim - trimHeight(0)) / pitch))
 }
 
 function wordsForRows(encodedBytes: number) {
@@ -48,12 +67,12 @@ function isClockDot(column: number): boolean {
     : column % 2 === 1
 }
 
-export function createShareVisualCode(payload: Uint8Array, width: number): VisualImage | null {
+export function createShareVisualCode(payload: Uint8Array, width: number, maxTrim?: number): VisualImage | null {
   const layout = width === portrait.width ? portrait : landscape
   if (layout.width !== width || !payload.length) return null
   const columns = columnCount(width)
   const bytesPerRow = columns / 8
-  const rows = payloadRows(payload.length, bytesPerRow, layout.maxTrim)
+  const rows = payloadRows(payload.length, bytesPerRow, maxTrim ?? layout.maxTrim)
   if (!rows) return null
 
   const encodedBytes = rows * bytesPerRow
@@ -102,7 +121,7 @@ export function createShareVisualCode(payload: Uint8Array, width: number): Visua
 
 type Sample = (x: number, y: number) => number
 
-function luminanceSampler({ data, width, height }: VisualImage): Sample {
+export function luminanceSampler({ data, width, height }: VisualImage): Sample {
   const luminance = (x: number, y: number) => {
     const i = (Math.min(height - 1, y) * width + Math.min(width - 1, x)) * 4
     return (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) / 256
@@ -233,17 +252,22 @@ export function readShareVisualCode(image: VisualImage): Uint8Array | null {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || data.length !== width * height * 4) return null
   const layout = shareImageSize(width / height)
   const scaleX = width / layout.width
-  const estimatedTrim = height / scaleX - layout.height
-  const rows = Math.round((estimatedTrim - 2 * padding) / pitch) - 1
-  if (rows < 1 || trimHeight(rows) > layout.maxTrim) return null
-  const originalHeight = layout.height + trimHeight(rows)
+  const trim = visualBandHeight(height / scaleX - layout.height, layout.maxTrim)
+  if (!trim) return null
+  const originalHeight = layout.height + trim
   // Width and height can each move by half a pixel during resampling.
   if (Math.abs(height - originalHeight * scaleX) > .51 * (1 + originalHeight / layout.width)) return null
   const scaleY = height / originalHeight
-  const centerX = (column: number) => (margin + (column + .5) * pitch) * scaleX
-  const centerY = (row: number) => (layout.height + padding + (row + .5) * pitch) * scaleY
-  const columns = columnCount(layout.width)
   const lightAt = luminanceSampler(image)
+  return readVisualBand((x, y) => lightAt(x, y + layout.height * scaleY), layout.width, trim, scaleX, scaleY)
+}
+
+// Sample an oriented band in its own pixel coordinates, measured out from the scene.
+export function readVisualBand(lightAt: Sample, width: number, height: number, scaleX: number, scaleY: number): Uint8Array | null {
+  const rows = trimRows(height)
+  const centerX = (column: number) => (margin + (column + .5) * pitch) * scaleX
+  const centerY = (row: number) => (padding + (row + .5) * pitch) * scaleY
+  const columns = columnCount(width)
   const phase = clockPhase(lightAt, centerX, centerY(0), columns)
   if (!phase) return null
   // Lossy transforms can shift the strongest clock contrast slightly off the
@@ -260,7 +284,7 @@ export function readShareVisualCode(image: VisualImage): Uint8Array | null {
           return (lightAt(x - radius, y - radius) + lightAt(x + radius, y - radius) +
             lightAt(x - radius, y + radius) + lightAt(x + radius, y + radius)) / 4
         }
-        const payload = readGrid(sample, columns, rows, layout.maxTrim)
+        const payload = readGrid(sample, columns, rows, height)
         if (payload) return payload
       }
     }
