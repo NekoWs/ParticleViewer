@@ -13,7 +13,9 @@ const options = previewLocation(location.search, location.hash)
 const host = document.querySelector<HTMLElement>('#viewport')!
 const player = new Timeline()
 const assets = new ParticleAssets(() => updateFrame())
-const viewport = new Viewport(host, undefined, assets, { background: options.background })
+const viewport = new Viewport(host, undefined, assets, {
+  background: options.background, orbitOnly: Boolean(options.controller),
+})
 viewport.setGrid(false)
 let model: Preview | undefined
 

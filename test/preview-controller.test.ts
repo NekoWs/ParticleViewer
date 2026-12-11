@@ -121,6 +121,15 @@ test('a parent can replace, pause, resume and replay an embedded scene across or
   const paused = await canvas.screenshot()
   assert.notDeepEqual(paused, first)
   assert.deepEqual(await canvas.screenshot(), paused)
+  const canScroll = await canvas.evaluate(element =>
+    element.dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true })))
+  assert.ok(canScroll, 'the embedded viewer leaves the mouse wheel to the host page')
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * .7, box.y + box.height * .65, { steps: 4 })
+  await page.mouse.up()
+  assert.notDeepEqual(await canvas.screenshot(), paused, 'dragging orbits a paused drawing')
   await send('load', { command: command + '\n/pdraw draw dot', playing: false })
   await reply('error')
   const cleared = await canvas.screenshot()

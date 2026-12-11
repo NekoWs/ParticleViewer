@@ -31,7 +31,7 @@ export class Viewport {
   private readonly oit = new URLSearchParams(location.search).get('transparency') === 'oit'
 
   constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets,
-    private readonly options: { background?: SceneBackground } = {}) {
+    private readonly options: { background?: SceneBackground; orbitOnly?: boolean } = {}) {
     this.surface = renderSurface(createCanvas, assets, {
       batchSize: this.touch.matches ? 2048 : MAX_PARTICLES,
       depthWriteCutouts: this.touch.matches,
@@ -45,6 +45,11 @@ export class Viewport {
     suppressOrbitContextMenu(canvas)
     this.camera.position.copy(defaultDirection).multiplyScalar(12)
     this.controls = new OrbitControls(this.camera, canvas)
+    if (options.orbitOnly) {
+      // Embedded drawings can rotate without trapping page scroll or losing the subject.
+      this.controls.enableZoom = false
+      this.controls.enablePan = false
+    }
     this.controls.enableDamping = true
     this.controls.dampingFactor = .12
     this.controls.minDistance = .15
