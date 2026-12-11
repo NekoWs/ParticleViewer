@@ -4,7 +4,7 @@ import { suppressOrbitContextMenu } from './orbit-context-menu.ts'
 import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
 import type { ShareCamera } from '../ui/share-payload.ts'
-import { renderSurface, type SceneGrid, type SceneSize } from './render-surface.ts'
+import { renderSurface, type SceneBackground, type SceneGrid, type SceneSize } from './render-surface.ts'
 import { sceneBounds } from './scene-bounds.ts'
 import { EMPTY_FRAME, type Frame, type Preview } from './model.ts'
 
@@ -30,11 +30,13 @@ export class Viewport {
   private gridEnabled = true
   private readonly oit = new URLSearchParams(location.search).get('transparency') === 'oit'
 
-  constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets) {
+  constructor(private host: HTMLElement, private axis: HTMLElement | undefined, private assets: ParticleAssets,
+    private readonly options: { background?: SceneBackground } = {}) {
     this.surface = renderSurface(createCanvas, assets, {
       batchSize: this.touch.matches ? 2048 : MAX_PARTICLES,
       depthWriteCutouts: this.touch.matches,
       oit: this.oit,
+      background: this.options.background,
     })
     const { canvas, mode } = this.surface
     this.host.dataset.renderer = mode
@@ -111,6 +113,10 @@ export class Viewport {
 
   setGrid(enabled: boolean) {
     this.gridEnabled = enabled
+    if (!this.hasFramed) {
+      this.grid.visible = enabled
+      this.grid.opacity = Number(enabled)
+    }
     this.dirty = true
   }
 
@@ -199,6 +205,7 @@ export class Viewport {
             capture = renderSurface(createCanvas, this.assets, {
               cpu: this.mode === 'cpu',
               oit: this.oit,
+              background: this.options.background,
               batchSize: this.touch.matches ? 2048 : MAX_PARTICLES,
             })
             capture.scene.resize(size.width, size.height)

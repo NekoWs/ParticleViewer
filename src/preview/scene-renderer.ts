@@ -5,7 +5,7 @@ import { Bloom } from './bloom.ts'
 import { DenseSprites } from './dense-sprites.ts'
 import type { Frame } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
-import type { PreviewRenderer, SceneGrid, SceneSize } from './render-surface.ts'
+import type { PreviewRenderer, SceneBackground, SceneGrid, SceneSize } from './render-surface.ts'
 import { Sprites, type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
 import { Strands } from './strands.ts'
 import { Transparency } from './transparency.ts'
@@ -44,8 +44,13 @@ const gridFragment = `
 `
 
 const backdropFragment = `
+  uniform bool blackBackground;
   varying vec2 screenUv;
   void main() {
+    if (blackBackground) {
+      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      return;
+    }
     vec2 center = vec2(0.52, 0.54);
     float radius = length((screenUv - center) / (center * sqrt(2.0)));
     vec3 color = mix(vec3(35, 35, 55), vec3(25, 29, 43), min(radius / 0.44, 1.0));
@@ -74,6 +79,7 @@ export class SceneRenderer implements PreviewRenderer {
   }
   private readonly backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     vertexShader: 'varying vec2 screenUv; void main() { screenUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    uniforms: { blackBackground: { value: false } },
     fragmentShader: backdropFragment, depthTest: false, depthWrite: false, toneMapped: false,
   }))
   private readonly grid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -81,7 +87,8 @@ export class SceneRenderer implements PreviewRenderer {
     uniforms: { focus: { value: new THREE.Vector2() }, extent: { value: 36 }, opacity: { value: 1 } },
   }))
 
-  constructor(renderer: THREE.WebGLRenderer, assets: ParticleAssets, batchSize = MAX_PARTICLES, depthWriteCutouts = false, oit = false) {
+  constructor(renderer: THREE.WebGLRenderer, assets: ParticleAssets, batchSize = MAX_PARTICLES, depthWriteCutouts = false, oit = false,
+    background: SceneBackground = 'gradient') {
     this.renderer = renderer
     renderer.setClearColor(0x10131c, 0)
     // PD writes command RGB and texture RGB directly to its UNORM framebuffer.
@@ -94,6 +101,7 @@ export class SceneRenderer implements PreviewRenderer {
     this.bloom = new Bloom(renderer)
     this.grid.rotation.x = -Math.PI / 2
     this.grid.scale.setScalar(36)
+    this.backdrop.material.uniforms.blackBackground.value = background === 'black'
     this.backdrop.renderOrder = -1
     this.backdrop.frustumCulled = false
     this.scene.add(this.backdrop, this.grid)

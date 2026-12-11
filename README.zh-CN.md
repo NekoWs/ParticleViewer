@@ -137,8 +137,11 @@ pdraw particle emitter sparks at ~ ~ ~ {
 | URL 参数 | 行为 |
 | --- | --- |
 | `preview=1` | 让 3D 场景填满页面或 iframe |
+| `background=black` | 使用纯黑背景。父页可对 iframe 设置 `mix-blend-mode: screen`，让发光粒子叠在图片上 |
+| `loop=0` | 预览到达时间轴末尾时停止，默认循环 |
+| `controller` | 允许指定来源的父窗口控制嵌入预览，例如 `https://example.org`，不带路径或末尾斜杠 |
 | `timeline=0` | 在预览模式下隐藏播放条，使用 `timeline=1` 显示 |
-| `autoplay` | `1` 表示自动循环播放，`0` 表示初始暂停。带有分享时刻且显示时间轴时，默认暂停在该时刻 |
+| `autoplay` | `1` 表示自动播放，`0` 表示初始暂停。带有分享时刻且显示时间轴时，默认暂停在该时刻 |
 | `#p=` | 压缩后的分享数据，包含脚本及可选的机位和时刻 |
 | `command` | 旧版 URL 编码命令或脚本。两种参数均未指定脚本时加载默认示例 |
 
@@ -155,6 +158,11 @@ pdraw particle emitter sparks at ~ ~ ~ {
 ```
 
 嵌入远程页面时，将本地域名换成站点的部署地址。
+
+在 `preview=1` 的 iframe 上设置 `controller` 后，父窗口会收到 `{ type: 'particleviewer:ready' }`。检查事件的 `origin` 和 `source`，再用 `iframe.contentWindow.postMessage(message, viewerOrigin)` 发送控制消息。两端均使用完整来源（协议、域名和非默认端口）。
+
+- `{ type: 'particleviewer:load', command: '/pdraw draw circle', playing: true }` 原地替换脚本并回到起点。传 `false` 时停在首帧。脚本非空，最多 1,048,576 个 UTF-16 码元。加载结果由 `particleviewer:loaded` 或 `particleviewer:error` 消息返回。
+- `{ type: 'particleviewer:pause' }` 暂停，`particleviewer:play` 继续，`particleviewer:replay` 从头播放。播放条隐藏时也能使用。
 
 **分享预览**下方会显示当前画面的截图，可以直接**复制图片**或**保存分享图 PNG**。PNG 会把脚本、机位和时刻写入无损元数据。序列图 PNG 也带有这些元数据。可选的暗色微点边框优先把视觉码排在画面上下，容量不足时再用左右两边。视觉码支持 UTF-8 大小不超过 1 MiB 且压缩后能放入边框的脚本。超过任一上限时，请发送 PNG 原图以保留元数据。
 

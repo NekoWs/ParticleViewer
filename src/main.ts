@@ -22,6 +22,7 @@ import { languagePicker } from './ui/language-picker.ts'
 import { icon, mountLayout } from './ui/layout.ts'
 import { Timeline, timecode } from './ui/timeline.ts'
 import { editorLink, previewLocation } from './ui/preview-location.ts'
+import { connectPreview } from './ui/preview-controller.ts'
 import { playerControls } from './ui/player-controls.ts'
 import { commandCopy } from './ui/command-copy.ts'
 import { sharePreview } from './ui/share-preview.ts'
@@ -78,7 +79,7 @@ const assets = new ParticleAssets(() => {
   updateTextureState()
 })
 try {
-  viewport = new Viewport(get('viewport'), get('axes'), assets)
+  viewport = new Viewport(get('viewport'), get('axes'), assets, { background: locationOptions.background })
   if (viewport.mode === 'cpu') get('viewport-mode').dataset.i18n = 'viewport.perspectiveCpu'
   if (locationOptions.only) viewport.setGrid(false)
 } catch (error) {
@@ -483,7 +484,7 @@ function render(time: number) {
     refreshCommand(source, false, typing)
   }
   if (player.playing && !preparingFrame) {
-    if (composeBuffer?.ready(time) !== false) player.advance(dt, locationOptions.only)
+    if (composeBuffer?.ready(time) !== false) player.advance(dt, locationOptions.only && locationOptions.loop !== false)
   } else composeBuffer?.resetStart()
   if ((!refresh || !preparingFrame) && (pendingSeek || previousTick !== player.frame)) updateFrame()
   viewport?.render(dt)
@@ -492,4 +493,14 @@ function render(time: number) {
 
 refreshLocale()
 refreshCommand(editor.source, true)
+if (locationOptions.controller) {
+  connectPreview(locationOptions.controller, player, source => {
+    if (editor.source !== source) editor.replace(source)
+    pendingCommand = undefined
+    viewToRestore = undefined
+    autoStart = false
+    refreshCommand(editor.source, true)
+    return Boolean(viewport && preview && !issue)
+  }, updateFrame)
+}
 requestAnimationFrame(render)

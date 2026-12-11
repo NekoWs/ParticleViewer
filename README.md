@@ -139,8 +139,11 @@ When you open a preview link directly, select **Open in editor** in the upper-ri
 | URL parameter | Behavior |
 | --- | --- |
 | `preview=1` | Fill the page or iframe with the 3D scene |
+| `background=black` | Use a black preview background. Apply `mix-blend-mode: screen` to the iframe to layer glowing particles over an image |
+| `loop=0` | Stop at the end of the preview timeline. Previews loop by default |
+| `controller` | Allow the specified parent origin to control the iframe, e.g. `https://example.org` without a path or trailing slash |
 | `timeline=0` | Hide playback controls in preview mode. Use `timeline=1` to show them |
-| `autoplay` | Use `1` to play and loop or `0` to start paused. A shared time starts paused when playback controls are visible |
+| `autoplay` | Use `1` to start playing or `0` to start paused. A shared time starts paused when playback controls are visible |
 | `#p=` | Compressed share data with the script and optional camera and time |
 | `command` | Legacy URL-encoded command or script. The default example loads when neither form specifies a script |
 
@@ -157,6 +160,11 @@ Existing embeds can still use `command`.
 ```
 
 Replace the local origin with your hosted URL when embedding on a remote page.
+
+With `preview=1` and `controller` set, the iframe sends `{ type: 'particleviewer:ready' }` to its parent. Check the event's `origin` and `source`, then send controls with `iframe.contentWindow.postMessage(message, viewerOrigin)`. Use the exact origin on both sides, including the scheme and any non-default port.
+
+- `{ type: 'particleviewer:load', command: '/pdraw draw circle', playing: true }` replaces the scene and starts at tick zero. Pass `false` to hold the first frame. Supply a nonempty string of up to 1,048,576 UTF-16 code units. The iframe responds with `particleviewer:loaded` or `particleviewer:error`.
+- `{ type: 'particleviewer:pause' }` pauses playback. Use `particleviewer:play` to resume or `particleviewer:replay` to restart. The controls work with a hidden timeline.
 
 The bottom of **Share preview** shows a still of the current view. Use **Copy image** or **Save share PNG** to share it. The PNG stores the script, camera and time in lossless metadata. PNG filmstrips also carry this metadata. The optional dark dotted frame places the visual code above and below the image first and uses the sides when it needs more space. Visual encoding supports scripts up to 1 MiB of UTF-8 when the compressed payload fits in the frame. If it exceeds either limit, send the original PNG to preserve the metadata.
 

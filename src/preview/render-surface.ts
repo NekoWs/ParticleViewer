@@ -6,6 +6,7 @@ import { SceneRenderer } from './scene-renderer.ts'
 
 export type SceneCanvas = HTMLCanvasElement | OffscreenCanvas
 export type SceneSize = { width: number; height: number }
+export type SceneBackground = 'gradient' | 'black'
 export type SceneGrid = { position: Vector3; scale: number; visible: boolean; opacity: number }
 
 export interface PreviewRenderer {
@@ -15,7 +16,7 @@ export interface PreviewRenderer {
   dispose(): void
 }
 
-type RenderOptions = { cpu?: boolean; batchSize?: number; depthWriteCutouts?: boolean; oit?: boolean }
+type RenderOptions = { cpu?: boolean; batchSize?: number; depthWriteCutouts?: boolean; oit?: boolean; background?: SceneBackground }
 
 export function renderSurface<C extends SceneCanvas>(createCanvas: () => C, assets: ParticleAssets, options: RenderOptions = {}) {
   let canvas = createCanvas()
@@ -28,7 +29,7 @@ export function renderSurface<C extends SceneCanvas>(createCanvas: () => C, asse
       context = canvas.getContext('webgl2', attributes) as WebGL2RenderingContext | null
       if (context && !context.isContextLost()) {
         renderer = new WebGLRenderer({ canvas, context, ...attributes })
-        const scene: PreviewRenderer = new SceneRenderer(renderer, assets, options.batchSize, options.depthWriteCutouts, options.oit)
+        const scene: PreviewRenderer = new SceneRenderer(renderer, assets, options.batchSize, options.depthWriteCutouts, options.oit, options.background)
         return { canvas, scene, mode: 'webgl' } as const
       }
     } catch {
@@ -38,6 +39,6 @@ export function renderSurface<C extends SceneCanvas>(createCanvas: () => C, asse
     }
     if (context) canvas = createCanvas()
   }
-  const scene: PreviewRenderer = new CanvasSceneRenderer(canvas, assets)
+  const scene: PreviewRenderer = new CanvasSceneRenderer(canvas, assets, options.background)
   return { canvas, scene, mode: 'cpu' } as const
 }

@@ -6,7 +6,7 @@ import { CanvasBloom } from './canvas-bloom.ts'
 import { CanvasRibbons, type RibbonCorners } from './canvas-ribbon.ts'
 import { CanvasSprites, tintColor, type CanvasContext, type SpriteImage } from './canvas-sprites.ts'
 import { MIN_PARTICLE_ALPHA, type Frame, type Point, type Segment } from './model.ts'
-import type { PreviewRenderer, SceneCanvas, SceneGrid, SceneSize } from './render-surface.ts'
+import type { PreviewRenderer, SceneBackground, SceneCanvas, SceneGrid, SceneSize } from './render-surface.ts'
 import { RibbonMiter } from './ribbon-miter.ts'
 import { particleDimensions } from './sprites.ts'
 import { trailSegments } from './trails.ts'
@@ -42,9 +42,10 @@ export class CanvasSceneRenderer implements PreviewRenderer {
   private width = 1
   private height = 1
   private ratio = 1
-  private background?: CanvasGradient
+  private background?: CanvasGradient | string
 
-  constructor(private readonly canvas: SceneCanvas, private readonly assets: ParticleAssets) {
+  constructor(private readonly canvas: SceneCanvas, private readonly assets: ParticleAssets,
+    private readonly backgroundMode: SceneBackground = 'gradient') {
     const context = canvas.getContext('2d', { alpha: false }) as CanvasContext | null
     if (!context) throw new Error('Canvas 2D is unavailable')
     this.context = context
@@ -58,6 +59,10 @@ export class CanvasSceneRenderer implements PreviewRenderer {
     if (this.background && width === this.width && height === this.height) return
     this.canvas.width = this.width = width
     this.canvas.height = this.height = height
+    if (this.backgroundMode === 'black') {
+      this.background = '#000'
+      return
+    }
     const gradient = this.context.createRadialGradient(.52, .46, 0, .52, .46, .73)
     gradient.addColorStop(0, '#232337')
     gradient.addColorStop(.44, '#191d2b')
