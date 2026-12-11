@@ -4,7 +4,7 @@ import {
   PanelsTopLeft, Pause, Pencil, PictureInPicture2, Pipette, Play, RotateCcw, SkipBack,
   SkipForward, Sparkles, Square, Terminal, TextWrap, Trash2, X, Image, FolderOpen, Ellipsis, ListIndentIncrease, createElement,
 } from 'lucide'
-import brandMarkUrl from '../assets/particle-viewer.svg?no-inline'
+import brandMarkUrl from '../assets/brand-logo.png?no-inline'
 import { exampleGroups } from './examples.ts'
 import { languages } from '../i18n/locale.ts'
 import { DEFAULT_FILMSTRIP_SAMPLES, MAX_FILMSTRIP_SAMPLES } from '../preview/filmstrip.ts'
