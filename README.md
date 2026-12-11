@@ -158,7 +158,7 @@ Existing embeds can still use `command`.
 
 Replace the local origin with your hosted URL when embedding on a remote page.
 
-**Save share PNG** captures the current view and stores the script, camera and time in PNG metadata. PNG filmstrips also carry this metadata. Enable the optional visual code when sending a share image through a chat app that recompresses images. If the compressed script exceeds 2.5 KiB, send the original PNG file to preserve the metadata.
+**Save share PNG** captures the current view and stores the script, camera and time in PNG metadata. PNG filmstrips also carry this metadata. Enable the optional visual code to add a dark dotted trim for chat apps that recompress images. The trim is capped at 96 px in landscape and 128 px in portrait. If a script exceeds that capacity, send the original PNG file to preserve the metadata.
 
 Open or drop a share image in the editor, or paste it from the clipboard. The editor also opens and drops `.mcfunction` scripts.
 

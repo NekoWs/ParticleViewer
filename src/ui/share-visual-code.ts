@@ -1,349 +1,269 @@
+import { correctBlock, encodeBlock, visitInterleaved } from './share-error-correction.ts'
 import { crc32 } from './share-payload.ts'
 
-interface VisualImage {
+export interface VisualImage {
   width: number
   height: number
   data: Uint8ClampedArray
 }
 
-const columns = 208
-const frameRows = 9
-const bytesPerRow = 25
-const maxPayloadLength = 2560
-const magic = 0x5056
-const dataSymbols = 223
-const paritySymbols = 32
-const dark = 16
-const light = 240
+const landscape = { width: 1280, height: 720, maxTrim: 96 }
+const portrait = { width: 720, height: 1280, maxTrim: 128 }
+const margin = 20
+const padding = 9
+const pitch = 5
+const parity = 24
+const syncWord = 0xd6b1
+const syncBits = 16
+const frameBytes = 6 // 2 bytes for payload size and 4 for CRC32.
+const slate = [0x10, 0x13, 0x1e] as const
+const separator = [0x1e, 0x24, 0x36] as const
+const dot = [0x2b, 0x34, 0x4c] as const
+type Color = readonly [number, number, number]
 
-// Reed–Solomon over GF(256), with the same 32 parity symbols in every shortened block.
-const exp = new Uint8Array(512)
-const log = new Uint8Array(256)
-for (let power = 0, value = 1; power < 255; power++) {
-  exp[power] = exp[power + 255] = value
-  log[value] = power
-  value <<= 1
-  if (value & 256) value ^= 0x11d
+export function shareImageSize(aspect: number) {
+  return aspect < 1 ? portrait : landscape
 }
 
-function multiply(a: number, b: number): number {
-  return a && b ? exp[log[a] + log[b]] : 0
-}
+const columnCount = (width: number) => (width - margin * 2) / pitch
+const trimHeight = (dataRows: number) => 2 * padding + (dataRows + 1) * pitch
+const blockCount = (encodedBytes: number) => Math.ceil(encodedBytes / 255)
 
-function inverse(a: number): number {
-  return exp[255 - log[a]]
-}
-
-const generator = new Uint8Array(paritySymbols + 1)
-generator[0] = 1
-for (let root = 0; root < paritySymbols; root++) {
-  for (let index = root + 1; index > 0; index--) {
-    generator[index] ^= multiply(generator[index - 1], exp[root])
+function payloadRows(length: number, bytesPerRow: number, maxTrim: number) {
+  for (let rows = 1; trimHeight(rows) <= maxTrim; rows++) {
+    const bytes = rows * bytesPerRow
+    if (length + frameBytes <= bytes - blockCount(bytes) * parity) return rows
   }
+  return 0
 }
 
-function encodeBlock(data: Uint8Array): Uint8Array {
-  const word = new Uint8Array(data.length + paritySymbols)
-  word.set(data)
-  for (let index = 0; index < data.length; index++) {
-    const value = word[index]
-    for (let offset = 1; offset <= paritySymbols; offset++) {
-      word[index + offset] ^= multiply(value, generator[offset])
-    }
-  }
-  word.set(data)
-  return word
+function wordsForRows(encodedBytes: number) {
+  const count = blockCount(encodedBytes)
+  return Array.from({ length: count }, (_, i) => new Uint8Array(Math.floor((encodedBytes + i) / count)))
 }
 
-function syndromes(word: Uint8Array): Uint8Array {
-  return Uint8Array.from({ length: paritySymbols }, (_, root) => {
-    let result = 0
-    for (const value of word) result = multiply(result, exp[root]) ^ value
-    return result
-  })
-}
-
-function correctBlock(word: Uint8Array): boolean {
-  const received = syndromes(word)
-  if (received.every(value => value === 0)) return true
-
-  // Berlekamp–Massey derives the error-locator polynomial from the syndromes.
-  let locator = new Uint8Array(paritySymbols + 1)
-  let previous = locator.slice()
-  locator[0] = previous[0] = 1
-  let degree = 0
-  let shift = 1
-  let lastDiscrepancy = 1
-  for (let index = 0; index < paritySymbols; index++) {
-    let discrepancy = received[index]
-    for (let term = 1; term <= degree; term++) {
-      discrepancy ^= multiply(locator[term], received[index - term])
-    }
-    if (!discrepancy) {
-      shift++
-      continue
-    }
-    const saved = locator.slice()
-    const scale = multiply(discrepancy, inverse(lastDiscrepancy))
-    for (let term = shift; term <= paritySymbols; term++) {
-      locator[term] ^= multiply(scale, previous[term - shift])
-    }
-    if (2 * degree <= index) {
-      degree = index + 1 - degree
-      previous = saved
-      lastDiscrepancy = discrepancy
-      shift = 0
-    }
-    shift++
-  }
-  if (degree > paritySymbols / 2) return false
-
-  const positions: number[] = []
-  for (let position = 0; position < word.length; position++) {
-    const root = exp[255 - (word.length - 1 - position)]
-    let value = locator[degree]
-    for (let term = degree - 1; term >= 0; term--) value = multiply(value, root) ^ locator[term]
-    if (value === 0) positions.push(position)
-  }
-  if (positions.length !== degree) return false
-
-  // The first syndromes form a Vandermonde system for the error magnitudes.
-  const rows = Array.from({ length: degree }, (_, row) => {
-    const coefficients = positions.map(position => exp[(row * (word.length - 1 - position)) % 255])
-    return [...coefficients, received[row]]
-  })
-  for (let pivot = 0; pivot < degree; pivot++) {
-    const reciprocal = inverse(rows[pivot][pivot])
-    for (let column = pivot; column <= degree; column++) {
-      rows[pivot][column] = multiply(rows[pivot][column], reciprocal)
-    }
-    for (let row = 0; row < degree; row++) {
-      if (row === pivot) continue
-      const scale = rows[row][pivot]
-      for (let column = pivot; column <= degree; column++) {
-        rows[row][column] ^= multiply(rows[pivot][column], scale)
-      }
-    }
-  }
-  positions.forEach((position, index) => { word[position] ^= rows[index][degree] })
-  return syndromes(word).every(value => value === 0)
-}
-
-function blockLengths(length: number): number[] {
-  const count = Math.ceil(length / dataSymbols)
-  return Array.from({ length: count }, (_, index) => Math.floor((length + index) / count))
-}
-
-function visitInterleaved(words: Uint8Array[], visit: (word: Uint8Array, index: number, offset: number) => void): void {
-  let offset = 0
-  for (let index = 0; index < words[words.length - 1].length; index++) {
-    for (const word of words) {
-      if (index < word.length) visit(word, index, offset++)
-    }
-  }
-}
-
-function rowsForPayload(length: number): number {
-  const dataLength = length + 4
-  return 2 * frameRows + Math.ceil((dataLength + Math.ceil(dataLength / dataSymbols) * paritySymbols) / bytesPerRow)
-}
-
-function isFinderDark(x: number, y: number): boolean {
-  return Math.max(Math.abs(x), Math.abs(y)) !== 2
-}
-
-function headerX(bit: number, copy: number): number {
-  return 24 + ((bit + copy * 7) % 32) * 5
+function isClockDot(column: number): boolean {
+  return column < syncBits
+    ? Boolean(syncWord & 1 << (syncBits - 1 - column))
+    : column % 2 === 1
 }
 
 export function createShareVisualCode(payload: Uint8Array, width: number): VisualImage | null {
-  if (!Number.isInteger(width) || width < 624 || width > 16384 || !payload.length || payload.length > maxPayloadLength) return null
-  const rows = rowsForPayload(payload.length)
-  // Count rows from the bottom so locating the length header does not depend on footer height.
-  const grid = Array.from({ length: rows }, () => new Uint8Array(columns).fill(1))
-  const body = new Uint8Array(payload.length + 4)
-  body.set(payload)
-  new DataView(body.buffer).setUint32(payload.length, crc32(payload))
+  const layout = width === portrait.width ? portrait : landscape
+  if (layout.width !== width || !payload.length) return null
+  const columns = columnCount(width)
+  const bytesPerRow = columns / 8
+  const rows = payloadRows(payload.length, bytesPerRow, layout.maxTrim)
+  if (!rows) return null
+
+  const encodedBytes = rows * bytesPerRow
+  const blocks = wordsForRows(encodedBytes)
+  const body = new Uint8Array(encodedBytes - blocks.length * parity)
+  const header = new DataView(body.buffer)
+  header.setUint16(0, payload.length)
+  body.set(payload, 2)
+  header.setUint32(payload.length + 2, crc32(body.subarray(0, payload.length + 2)))
   let offset = 0
-  const words = blockLengths(body.length).map(length => {
-    const word = encodeBlock(body.subarray(offset, offset + length))
-    offset += length
+  const words = blocks.map(block => {
+    const end = offset + block.length - parity
+    const word = encodeBlock(body.subarray(offset, end), parity)
+    offset = end
     return word
   })
 
-  for (let y = frameRows; y < rows - frameRows; y++) {
-    grid[y][2] = 0
-    grid[y][columns - 3] = 0
-  }
-  for (const y of [frameRows - 1, rows - frameRows]) {
-    for (let x = 0; x < columns; x++) grid[y][x] = x % 2
-  }
-  for (const centerY of [4, rows - 5]) {
-    for (const centerX of [4, columns - 5]) {
-      for (let y = -4; y <= 4; y++) {
-        for (let x = -4; x <= 4; x++) {
-          const radius = Math.max(Math.abs(x), Math.abs(y))
-          grid[centerY + y][centerX + x] = Number(radius < 4 && isFinderDark(x, y))
-        }
+  const height = trimHeight(rows)
+  const data = new Uint8ClampedArray(width * height * 4)
+  function paint(left: number, top: number, rectWidth: number, rectHeight: number, [r, g, b]: Color) {
+    for (let y = top; y < top + rectHeight; y++) {
+      for (let x = left; x < left + rectWidth; x++) {
+        const index = (y * width + x) * 4
+        data[index] = r
+        data[index + 1] = g
+        data[index + 2] = b
+        data[index + 3] = 255
       }
     }
   }
-  const header = (magic << 16) | payload.length
-  for (let copy = 0; copy < 5; copy++) {
-    for (let bit = 0; bit < 32; bit++) {
-      const x = headerX(bit, copy)
-      grid[2 + copy].fill((header >>> (31 - bit)) & 1, x, x + 3)
-    }
+  function drawDot(column: number, row: number) {
+    paint(margin + column * pitch + 1, padding + row * pitch + 1, 3, 3, dot)
   }
-  visitInterleaved(words, (word, index, ordinal) => {
-    const y = frameRows + Math.floor(ordinal / bytesPerRow)
-    const x = 4 + (ordinal % bytesPerRow) * 8
-    for (let bit = 0; bit < 8; bit++) grid[y][x + bit] = (word[index] >>> (7 - bit)) & 1
-  })
 
-  const cell = width / columns
-  const height = Math.ceil(rows * cell)
-  const data = new Uint8ClampedArray(width * height * 4)
-  const pixelColumns = Uint16Array.from({ length: width }, (_, x) => Math.floor((x + 0.5) / cell))
-  for (let y = 0, index = 0; y < height; y++) {
-    const row = grid[Math.floor((height - y - 0.5) / cell)]
-    for (const column of pixelColumns) {
-      const gray = !row || row[column] ? dark : light
-      data[index++] = gray
-      data[index++] = gray
-      data[index++] = gray
-      data[index++] = 255
-    }
-  }
+  paint(0, 0, width, height, slate)
+  paint(margin, 0, width - 2 * margin, 1, separator)
+  for (let column = 0; column < columns; column++) if (isClockDot(column)) drawDot(column, 0)
+  visitInterleaved(words, (word, index, ordinal) => {
+    const row = 1 + Math.floor(ordinal / bytesPerRow)
+    const column = (ordinal % bytesPerRow) * 8
+    const byte = word[index]
+    for (let bit = 0; bit < 8; bit++) if (byte & 1 << (7 - bit)) drawDot(column + bit, row)
+  })
   return { width, height, data }
 }
 
 type Sample = (x: number, y: number) => number
-type Finder = { dx: number; dy: number; threshold: number }
 
-function finderContrast(sample: Sample, centerX: number, centerY: number) {
-  let black = 0
-  let white = 0
-  const values: number[] = []
-  for (let y = -3; y <= 3; y++) {
-    for (let x = -3; x <= 3; x++) {
-      const value = sample(centerX + x, centerY + y)
-      values.push(value)
-      if (isFinderDark(x, y)) black += value
-      else white += value
-    }
-  }
-  black /= 33
-  white /= 16
-  const contrast = white - black
-  if (contrast < 75) return
-  const threshold = (white + black) / 2
-  const errors = values.filter((value, index) => (value < threshold) !== isFinderDark(index % 7 - 3, Math.floor(index / 7) - 3))
-  if (errors.length <= 7) return { threshold, score: contrast - errors.length * 12 }
-}
-
-function findMarker(sample: Sample, x: number, y: number): Finder | null {
-  let best: Finder | null = null
-  let bestScore = -Infinity
-  // The full-width footer gives a pitch estimate. Search close to each expected center
-  // to recover sub-cell shifts caused by resizing and JPEG ringing.
-  for (let dy = -.75; dy <= .75; dy += .25) {
-    for (let dx = -.75; dx <= .75; dx += .25) {
-      const candidate = finderContrast(sample, x + dx, y + dy)
-      if (!candidate) continue
-      const score = candidate.score - 10 * Math.hypot(dx, dy)
-      if (score <= bestScore) continue
-      bestScore = score
-      best = { dx, dy, threshold: candidate.threshold }
-    }
-  }
-  return best
-}
-
-function calibratedSample(sample: Sample, left: Finder, right: Finder, topLeft = left, topRight = right, rows = 9): Sample {
-  return (x, y) => {
-    const u = (x - 4) / (columns - 9)
-    const v = rows > 9 ? (y - 4) / (rows - 9) : 0
-    const dx = (left.dx * (1 - u) + right.dx * u) * (1 - v) + (topLeft.dx * (1 - u) + topRight.dx * u) * v
-    const dy = (left.dy * (1 - u) + right.dy * u) * (1 - v) + (topLeft.dy * (1 - u) + topRight.dy * u) * v
-    return sample(x + dx, y + dy)
-  }
-}
-
-function timingTrackMatches(sample: Sample, row: number, threshold: number): boolean {
-  let matches = 0
-  for (let x = 0; x < columns; x++) {
-    if ((sample(x, row) < threshold) === (x % 2 === 1)) matches++
-  }
-  return matches >= columns * 0.8
-}
-
-export function readShareVisualCode(image: VisualImage): Uint8Array | null {
-  const { width, height, data } = image
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < columns * 1.75 || height < 1 || data.length !== width * height * 4) return null
-  const cell = width / columns
+function luminanceSampler({ data, width, height }: VisualImage): Sample {
   const luminance = (x: number, y: number) => {
-    const index = (Math.min(height - 1, y) * width + Math.min(width - 1, x)) * 4
-    return (data[index] + 2 * data[index + 1] + data[index + 2]) / 4
+    const i = (Math.min(height - 1, y) * width + Math.min(width - 1, x)) * 4
+    return (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) / 256
   }
-  const sampleCenter: Sample = (x, y) => {
-    const px = Math.max(0, (x + .5) * cell - .5)
-    const py = Math.max(0, height - (y + .5) * cell - .5)
+  return (x, y) => {
+    // Coordinates are measured from the image edge, with pixel centers at n + 0.5.
+    const px = Math.max(0, x - .5)
+    const py = Math.max(0, y - .5)
     const x0 = Math.floor(px), y0 = Math.floor(py)
     const u = px - x0, v = py - y0
     return (luminance(x0, y0) * (1 - u) + luminance(x0 + 1, y0) * u) * (1 - v) +
       (luminance(x0, y0 + 1) * (1 - u) + luminance(x0 + 1, y0 + 1) * u) * v
   }
+}
 
-  const left = findMarker(sampleCenter, 4, 4)
-  const right = findMarker(sampleCenter, columns - 5, 4)
-  if (!left || !right) return null
-  const threshold = (left.threshold + right.threshold) / 2
-  const sampleHeader = calibratedSample(sampleCenter, left, right)
-
-  let header = 0
-  for (let bit = 0; bit < 32; bit++) {
-    let votes = 0
-    for (let copy = 0; copy < 5; copy++) {
-      const x = headerX(bit, copy)
-      const sum = sampleHeader(x, 2 + copy) + sampleHeader(x + 1, 2 + copy) + sampleHeader(x + 2, 2 + copy)
-      if (sum < 3 * threshold) votes++
+function clockPhase(lightAt: Sample, centerX: (column: number) => number, y: number, columns: number) {
+  let phase: { dx: number; dy: number } | undefined
+  let best = 6
+  for (let dy = -2.5; dy <= 2.5; dy += .5) {
+    for (let dx = -2.5; dx <= 2.5; dx += .5) {
+      let contrast = 0
+      for (let column = syncBits; column < columns; column += 2) {
+        contrast += lightAt(centerX(column + 1) + dx, y + dy) - lightAt(centerX(column) + dx, y + dy)
+      }
+      const score = 2 * contrast / (columns - syncBits) - .15 * Math.hypot(dx, dy)
+      if (score > best) {
+        best = score
+        phase = { dx, dy }
+      }
     }
-    header = (header << 1) | Number(votes >= 3)
   }
-  const length = header & 0xffff
-  if ((header >>> 16) !== magic || !length || length > maxPayloadLength) return null
-  const rows = rowsForPayload(length)
-  if (rows * cell > height + cell / 2) return null
-  const topLeft = findMarker(sampleCenter, 4, rows - 5)
-  const topRight = findMarker(sampleCenter, columns - 5, rows - 5)
-  if (!topLeft || !topRight) return null
-  const sample = calibratedSample(sampleCenter, left, right, topLeft, topRight, rows)
-  if (!timingTrackMatches(sample, frameRows - 1, threshold) && !timingTrackMatches(sample, rows - frameRows, threshold)) return null
+  return phase
+}
 
-  const body = new Uint8Array(length + 4)
-  const words = blockLengths(body.length).map(size => new Uint8Array(size + paritySymbols))
-  const rowThresholds = Float32Array.from({ length: rows - 2 * frameRows }, (_, row) => {
-    const y = row + frameRows
-    const black = (sample(1, y) + sample(columns - 2, y)) / 2
-    const white = (sample(2, y) + sample(columns - 3, y)) / 2
-    return white - black >= 60 ? Math.max(threshold - 35, Math.min(threshold + 35, (white + black) / 2)) : threshold
-  })
+function clockReference(clock: Float32Array, column: number, on: boolean) {
+  let sum = 0
+  let weight = 0
+  for (let i = Math.max(syncBits, column - 4); i <= Math.min(clock.length - 1, Math.max(syncBits + 7, column + 4)); i++) {
+    if (isClockDot(i) !== on) continue
+    const proximity = 1 / (1 + Math.abs(i - column))
+    sum += clock[i] * proximity
+    weight += proximity
+  }
+  return sum / weight
+}
+
+function recoverPayload(margins: Float32Array, bytesPerRow: number, rows: number, maxTrim: number, bias: number) {
+  const words = wordsForRows(rows * bytesPerRow)
+  const body = new Uint8Array(rows * bytesPerRow - words.length * parity)
+  const confidence = new Map<Uint8Array, Float32Array>(words.map(word => [word, new Float32Array(word.length)]))
   visitInterleaved(words, (word, index, ordinal) => {
-    const row = Math.floor(ordinal / bytesPerRow)
-    const y = frameRows + row
-    const x = 4 + (ordinal % bytesPerRow) * 8
     let value = 0
-    for (let bit = 0; bit < 8; bit++) value = (value << 1) | Number(sample(x + bit, y) < rowThresholds[row])
+    let certainty = Infinity
+    for (let bit = 0; bit < 8; bit++) {
+      const distance = margins[ordinal * 8 + bit] - bias
+      value = (value << 1) | Number(distance >= 0)
+      certainty = Math.min(certainty, Math.abs(distance))
+    }
     word[index] = value
+    confidence.get(word)![index] = certainty
   })
   let offset = 0
   for (const word of words) {
-    if (!correctBlock(word)) return null
-    const decoded = word.subarray(0, word.length - paritySymbols)
+    if (!correctWithConfidence(word, confidence.get(word)!)) return null
+    const decoded = word.subarray(0, word.length - parity)
     body.set(decoded, offset)
     offset += decoded.length
   }
-  const result = body.subarray(0, length)
-  return crc32(result) === new DataView(body.buffer).getUint32(length) ? result : null
+
+  const header = new DataView(body.buffer)
+  const length = header.getUint16(0)
+  if (!length || length + frameBytes > body.length || payloadRows(length, bytesPerRow, maxTrim) !== rows) return null
+  const crcOffset = 2 + length
+  return crc32(body.subarray(0, crcOffset)) === header.getUint32(crcOffset) ? body.subarray(2, crcOffset) : null
+}
+
+function correctWithConfidence(word: Uint8Array, confidence: Float32Array) {
+  const original = word.slice()
+  if (correctBlock(word, parity)) return true
+  // Near-threshold bytes are candidates for erasures, which cost half as
+  // many parity symbols as errors at unknown positions.
+  const uncertain = Array.from(confidence.keys()).sort((a, b) => confidence[a] - confidence[b])
+  for (const count of [6, 12, 18]) {
+    word.set(original)
+    if (correctBlock(word, parity, uncertain.slice(0, count))) return true
+  }
+  return false
+}
+
+function readGrid(sample: Sample, columns: number, rows: number, maxTrim: number) {
+  const clock = Float32Array.from({ length: columns }, (_, column) => sample(column, 0))
+  const darks = Float32Array.from(clock, (_, column) => clockReference(clock, column, false))
+  const lights = Float32Array.from(clock, (_, column) => clockReference(clock, column, true))
+  const contrast = Float32Array.from(lights, (light, column) => Math.max(6, light - darks[column]))
+  let syncErrors = 0
+  for (let column = 0; column < syncBits; column++) {
+    if ((clock[column] > darks[column] + contrast[column] / 2) !== isClockDot(column)) syncErrors++
+  }
+  if (syncErrors > 4) return null
+
+  const margins = Float32Array.from({ length: rows * columns }, (_, index) => {
+    const column = index % columns
+    const row = 1 + Math.floor(index / columns)
+    return (sample(column, row) - darks[column]) / contrast[column]
+  })
+  for (const bias of [.5, .43, .57, .38]) {
+    const payload = recoverPayload(margins, columns / 8, rows, maxTrim, bias)
+    if (payload) return payload
+  }
+  // WebP can quantize the regular clock row differently from the data rows.
+  // Correct only part of that shift so a row with few lit dots stays readable.
+  for (let row = 0; row < rows; row++) {
+    const values = margins.subarray(row * columns, (row + 1) * columns)
+    const ordered = values.slice().sort()
+    const midpoint = (ordered[Math.floor(columns * .18)] + ordered[Math.floor(columns * .84)]) / 2
+    const correction = Math.max(-.22, Math.min(.22, (midpoint - .5) * .65))
+    for (let column = 0; column < columns; column++) values[column] -= correction
+  }
+  for (const bias of [.5, .44, .56]) {
+    const payload = recoverPayload(margins, columns / 8, rows, maxTrim, bias)
+    if (payload) return payload
+  }
+  return null
+}
+
+export function readShareVisualCode(image: VisualImage): Uint8Array | null {
+  const { width, height, data } = image
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || data.length !== width * height * 4) return null
+  const layout = shareImageSize(width / height)
+  const scaleX = width / layout.width
+  const estimatedTrim = height / scaleX - layout.height
+  const rows = Math.round((estimatedTrim - 2 * padding) / pitch) - 1
+  if (rows < 1 || trimHeight(rows) > layout.maxTrim) return null
+  const originalHeight = layout.height + trimHeight(rows)
+  // Width and height can each move by half a pixel during resampling.
+  if (Math.abs(height - originalHeight * scaleX) > .51 * (1 + originalHeight / layout.width)) return null
+  const scaleY = height / originalHeight
+  const centerX = (column: number) => (margin + (column + .5) * pitch) * scaleX
+  const centerY = (row: number) => (layout.height + padding + (row + .5) * pitch) * scaleY
+  const columns = columnCount(layout.width)
+  const lightAt = luminanceSampler(image)
+  const phase = clockPhase(lightAt, centerX, centerY(0), columns)
+  if (!phase) return null
+  // Lossy transforms can shift the strongest clock contrast slightly off the
+  // data dot centers. Recalibrate close alternatives and require a matching CRC.
+  const xPhases = new Set([phase.dx, 0, -.25, .25])
+  const yPhases = new Set([phase.dy, 0, phase.dy - .5, -.25, .25, phase.dy + .5])
+  for (const radius of [0, Math.min(.55, scaleX * .65)]) {
+    for (const dx of xPhases) {
+      for (const dy of yPhases) {
+        const sample = (column: number, row: number) => {
+          const x = centerX(column) + dx
+          const y = centerY(row) + dy
+          if (!radius) return lightAt(x, y)
+          return (lightAt(x - radius, y - radius) + lightAt(x + radius, y - radius) +
+            lightAt(x - radius, y + radius) + lightAt(x + radius, y + radius)) / 4
+        }
+        const payload = readGrid(sample, columns, rows, layout.maxTrim)
+        if (payload) return payload
+      }
+    }
+  }
+  return null
 }

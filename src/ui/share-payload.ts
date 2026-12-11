@@ -8,6 +8,40 @@ const maxCompressedBytes = maxJsonBytes + 64 * 1024
 const inflateChunkSize = 8 * 1024
 const encoder = new TextEncoder()
 
+// The byte sequence and order are part of visual payload version 1.
+const visualPayloadVersion = 1
+const visualDictionary = encoder.encode([
+  'pdraw particle compose ', 'pdraw particle emitter ', 'pdraw particle pointset define ',
+  'pdraw draw ', ' at ~ ~ ~ {', ' at ~ ~', ' radius ', ' count ', ' height ', ' turns ',
+  ' segments ', ' axis xz', ' axis xy', ' formula ', ' model particledrawing:builtin/',
+  ' style soft_dot size 0.', 'texture particledrawing:builtin/keyframe_glow',
+  'texture particledrawing:builtin/soft_dot_hd', ' glow additive emission ', ' glow normal',
+  'look gradient #', 'look color #', '\\n  also circle at ~ ~', '\\n  also sphere at ~ ~',
+  '\\n  life ', '\\n    life ', ' enter fade_grow ', ' alpha_curve 0:0,',
+  ':ease_out_cubic,', ':ease_in_quad', '\\n  then delay ', '\\n  then spin ',
+  'then morph target pointset ', ' space local path quadratic wobble ', ' ticks ', ' stagger ',
+  ' easing in_out_cubic', '\\n  let sec = time.s', '\\n  let fade = smoothstep(',
+  ' * (1 - smoothstep(', ', sec))', '\\n  transform rotate_y(', ', then rotate_x(',
+  '\\n  repeat ', ' as ring {', ' as strand {', '.index', 'sample.pos.', 'sample.u',
+  '2 * PI * sample.u', 'TAU * sample.u', ' * sin(TAU * sample.u - ', ' * time.s))',
+  ' * cos(2 * PI * u)', ' * sin(2 * PI * u)', 'draw curve polar(', 'draw curve (vec3(',
+  'draw sphere radius ', 'draw circle plane xz radius ', 'draw line radial from ',
+  'draw grid from ', 'draw path from ', 'draw path at ', 'render ribbon samples ',
+  'render points samples ', 'seam duplicate {', ' {\\n    look {',
+  '\\n      look {\\n        ', 'look { color = rgb(', 'rgb(sample.u, ',
+  'color = mix(rgb(', 'alpha = fade * (', '; alpha = ', '; size ',
+  '\\n        glow additive\\n      }\\n    }', '\\n      }\\n    }\\n  }',
+  '\\n  life 120\\n  burst instanced\\n}',
+  '\\n  emit stream rate ', '\\n  init {', '\\n  state {', '\\n  tick {',
+  '\\n  frame {', '\\n    let ', 'rand01(', 'smoothstep(0.', 'vec3(',
+  '\\n  draw ', '\\n    draw ', '\\n    where (', '\\n  }\\n}\\n',
+  'pdraw draw helix at ~ ~', ' ~ radius ', ' size 0.', ' count ',
+  '\\n  look gradient #', '\\n    look gradient #', '\\n    look color #',
+  ' glow additive\\n    life ',
+  'particle:minecraft:end_rod', 'render points max_gap', 'render ribbon max_gap',
+  'sample.index', 'sample.count', 'offset local.',
+].join('\x00'))
+
 const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
   for (let bit = 0; bit < 8; bit++) byte = (byte >>> 1) ^ (byte & 1 ? 0xedb88320 : 0)
   return byte
@@ -39,13 +73,25 @@ export function encodeSharePayload({ source, camera, tick }: ShareState): Uint8A
   return deflateSync(bytes, { level: 9 })
 }
 
-function inflateJson(bytes: Uint8Array) {
+export function encodeVisualSharePayload({ source, camera, tick }: ShareState): Uint8Array {
+  const cam = camera?.map(value => Number(value.toFixed(3)))
+  const fields = tick !== undefined ? [source, cam ?? null, tick] : cam ? [source, cam] : [source]
+  const bytes = encoder.encode(JSON.stringify(fields))
+  if (bytes.length > maxJsonBytes) throw new RangeError('Share payload is too large')
+  const compressed = deflateSync(bytes, { level: 9, dictionary: visualDictionary })
+  const payload = new Uint8Array(compressed.length + 1)
+  payload[0] = visualPayloadVersion
+  payload.set(compressed, 1)
+  return payload
+}
+
+function inflateJson(bytes: Uint8Array, dictionary?: Uint8Array) {
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  if (bytes.length <= inflateChunkSize) return decoder.decode(inflateSync(bytes))
+  if (bytes.length <= inflateChunkSize) return decoder.decode(inflateSync(bytes, { dictionary }))
   // Bound expanded input from external links and images while reading large scripts.
   const chunks: string[] = []
   let size = 0
-  const inflater = new Inflate((chunk, final) => {
+  const inflater = new Inflate({ dictionary }, (chunk, final) => {
     size += chunk.length
     if (size > maxJsonBytes) throw new RangeError('Share payload is too large')
     chunks.push(decoder.decode(chunk, { stream: !final }))
@@ -64,15 +110,31 @@ function isCamera(value: unknown): value is ShareCamera {
   return Number.isFinite(distance) && distance > 0 && fov > 0 && fov < 180
 }
 
+function readShareState(source: unknown, camera: unknown, tick: unknown): ShareState | null {
+  if (typeof source !== 'string') return null
+  if (camera !== undefined && !isCamera(camera)) return null
+  if (tick !== undefined && (typeof tick !== 'number' || !Number.isFinite(tick) || tick < 0)) return null
+  return { source, ...(camera === undefined ? {} : { camera }), ...(tick === undefined ? {} : { tick }) }
+}
+
 export function decodeSharePayload(bytes: Uint8Array): ShareState | null {
   if (bytes.length === 0 || bytes.length > maxCompressedBytes) return null
   try {
     const value = JSON.parse(inflateJson(bytes))
-    if (value?.v !== 1 || typeof value.c !== 'string') return null
-    const { c, cam, tick } = value
-    if (cam !== undefined && !isCamera(cam)) return null
-    if (tick !== undefined && (!Number.isFinite(tick) || tick < 0)) return null
-    return { source: c, ...(cam === undefined ? {} : { camera: cam }), ...(tick === undefined ? {} : { tick }) }
+    if (value?.v !== 1) return null
+    return readShareState(value.c, value.cam, value.tick)
+  } catch {
+    return null
+  }
+}
+
+export function decodeVisualSharePayload(bytes: Uint8Array): ShareState | null {
+  if (bytes.length < 2 || bytes.length > maxCompressedBytes || bytes[0] !== visualPayloadVersion) return null
+  try {
+    const fields = JSON.parse(inflateJson(bytes.subarray(1), visualDictionary))
+    if (!Array.isArray(fields) || fields.length < 1 || fields.length > 3) return null
+    const [source, camera, tick] = fields
+    return readShareState(source, fields.length === 3 && camera === null ? undefined : camera, tick)
   } catch {
     return null
   }

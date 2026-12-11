@@ -4,7 +4,7 @@ import type { Viewport } from '../preview/viewport.ts'
 import { previewIframe, previewLink } from './preview-location.ts'
 import { closeDialog, openDialog } from './dialog-motion.ts'
 import { downloadBlob, encodeSharePng, renderShareImage } from './share-image.ts'
-import { encodeSharePayload, type ShareState } from './share-payload.ts'
+import { encodeSharePayload, encodeVisualSharePayload, type ShareState } from './share-payload.ts'
 
 export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogElement, state: () => ShareState,
   scene: () => { viewport: Viewport; frame: Frame } | undefined) {
@@ -67,8 +67,10 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
     png.disabled = true
     show('share.imageSaving')
     try {
-      const payload = encodeSharePayload(state())
-      const { canvas, omittedVisualCode } = renderShareImage(current.viewport, current.frame, payload, visualCode.checked)
+      const snapshot = state()
+      const payload = encodeSharePayload(snapshot)
+      const visualPayload = visualCode.checked ? encodeVisualSharePayload(snapshot) : undefined
+      const { canvas, omittedVisualCode } = renderShareImage(current.viewport, current.frame, visualPayload)
       const blob = await encodeSharePng(canvas, payload)
       downloadBlob(dialog, blob, 'particle-viewer-share.png')
       if (isCurrent(request)) show(omittedVisualCode ? 'share.visualCodeTooLarge' : 'share.imageSaved')

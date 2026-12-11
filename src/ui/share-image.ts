@@ -1,9 +1,10 @@
 import { sceneCanvas } from '../preview/export-canvas.ts'
 import type { Frame } from '../preview/model.ts'
 import type { Viewport } from '../preview/viewport.ts'
-import { decodeSharePayload } from './share-payload.ts'
+import { decodeSharePayload, decodeVisualSharePayload } from './share-payload.ts'
 import { isPng, readSharePng, writeSharePng } from './share-png.ts'
-import { createShareVisualCode, readShareVisualCode } from './share-visual-code.ts'
+import { createShareVisualCode, readShareVisualCode, shareImageSize } from './share-visual-code.ts'
+import { readLegacyShareVisualCode } from './share-visual-legacy.ts'
 
 export async function encodeSharePng(canvas: HTMLCanvasElement, payload: Uint8Array) {
   const blob = await new Promise<Blob>((resolve, reject) => {
@@ -13,8 +14,8 @@ export async function encodeSharePng(canvas: HTMLCanvasElement, payload: Uint8Ar
   return new Blob([bytes], { type: 'image/png' })
 }
 
-export function renderShareImage(viewport: Viewport, frame: Frame, payload: Uint8Array, withVisualCode: boolean) {
-  const size = viewport.aspect < 1 ? { width: 720, height: 1280 } : { width: 1280, height: 720 }
+export function renderShareImage(viewport: Viewport, frame: Frame, visualPayload?: Uint8Array) {
+  const size = shareImageSize(viewport.aspect)
   const view = viewport.captureView(size)
   const shot = sceneCanvas(size.width, size.height)
   try {
@@ -22,8 +23,8 @@ export function renderShareImage(viewport: Viewport, frame: Frame, payload: Uint
   } finally {
     if ('dispose' in view) view.dispose()
   }
-  const footer = withVisualCode ? createShareVisualCode(payload, size.width) : null
-  if (!footer) return { canvas: shot.canvas, omittedVisualCode: withVisualCode }
+  const footer = visualPayload && createShareVisualCode(visualPayload, size.width)
+  if (!footer) return { canvas: shot.canvas, omittedVisualCode: Boolean(visualPayload) }
 
   const canvas = document.createElement('canvas')
   canvas.width = size.width
@@ -50,8 +51,11 @@ export async function readShareImage(file: File) {
     canvas.height = Math.max(1, Math.round(image.height * scale))
     const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    const payload = readShareVisualCode(context.getImageData(0, 0, canvas.width, canvas.height))
-    return payload && decodeSharePayload(payload)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+    const payload = readShareVisualCode(pixels)
+    if (payload) return decodeVisualSharePayload(payload)
+    const legacy = readLegacyShareVisualCode(pixels)
+    return legacy && decodeSharePayload(legacy)
   } finally {
     image.close()
   }
