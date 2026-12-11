@@ -29,7 +29,12 @@ type Child = { born: number; position: Vec3; velocity: Vec3; color: RGBA; scale:
 type Detached = { particle: Particle; ended: number }
 type State = { tick: number; cursor: number; variables: Variables; particles: Particle[]; children: Child[]; detached: Detached[] }
 const zero: Vec3 = [0, 0, 0]
-const axes = new Map([['x', 0], ['y', 1], ['z', 2], ['r', 0], ['g', 1], ['b', 2], ['a', 3]])
+const vectorTargets = new Map<string, { target: 'position' | 'velocity' | 'acceleration'; axis?: number }>()
+for (const [field, target] of [['pos', 'position'], ['velocity', 'velocity'], ['acceleration', 'acceleration']] as const) {
+  vectorTargets.set(field, { target })
+  for (const [axis, component] of ['x', 'y', 'z'].entries()) vectorTargets.set(field + '.' + component, { target, axis })
+}
+const colorAxes = new Map(['r', 'g', 'b', 'a'].map((component, axis) => ['color.' + component, axis]))
 const MAX_SIMULATION_TICKS = 400
 const MAX_EMITTED_PARTICLES = 65_536
 const MAX_CACHED_GRID_SEEDS = 16_384
@@ -940,11 +945,12 @@ function evaluateState(rules: Map<string, Formula>, vars: Variables, before: Rec
 
 function display(command: EmitterCommand, state: State, particle: Particle, tick: number, fieldQuery?: ForceQuery) {
   if (!command.phased) return particle
+  const { paint, frame } = command.phased
+  if (!paint.writes.size && !frame.writes.size && !command.lets.size) return particle
   const vars = particleVars(command, state, particle, state.tick - particle.born, fieldQuery, 'display', tick)
   const point = { ...particle }
-  for (const phase of [command.phased.paint, command.phased.frame]) {
-    if (phase.writes.size) applyWrites(point, phase.writes, phaseValues(command, phase, vars), true)
-  }
+  if (paint.writes.size) applyWrites(point, paint.writes, phaseValues(command, paint, vars), true)
+  if (frame.writes.size) applyWrites(point, frame.writes, phaseValues(command, frame, vars), true)
   return point
 }
 
@@ -1055,29 +1061,34 @@ function particleVars(command: EmitterCommand, state: State, p: Particle, age: n
 }
 
 function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Variables, extendedColor = false) {
-  for (const [field, fn] of rules) {
+  for (const [field, formula] of rules) {
     if (Object.hasOwn(particle.values, field)) {
-      particle.values = { ...particle.values, [field]: evaluateFormula(fn, vars, 'scalar') }
+      particle.values = { ...particle.values, [field]: evaluateFormula(formula, vars, 'scalar') }
       continue
     }
-    const [key, component] = field.split('.')
-    if (key === 'scale' || key === 'glow' || key === 'light') {
-      particle[key] = evaluateFormula(fn, vars, 'scalar')
-    } else if (key === 'color') {
-      const color: RGBA = [...particle.color]
-      if (component) color[axes.get(component)!] = storedColor(evaluateFormula(fn, vars, 'scalar'))
-      else if (extendedColor) {
-        const rgba = evaluateFormula(fn, vars, 'rgba')
-        color.splice(0, 3, ...rgba.slice(0, 3).map(storedColor))
-        if (rgba.length === 4 && !rules.has('color.a')) color[3] = storedColor(rgba[3])
-      } else color.splice(0, 3, ...evaluateFormula(fn, vars, 'vector').map(storedColor))
-      particle.color = color
-    } else if (key === 'pos' || key === 'velocity' || key === 'acceleration') {
-      const target = key === 'pos' ? 'position' : key === 'velocity' ? 'velocity' : 'acceleration'
-      const value: Vec3 = [...particle[target]]
-      if (component) value[axes.get(component)!] = evaluateFormula(fn, vars, 'scalar')
-      else value.splice(0, 3, ...evaluateFormula(fn, vars, 'vector'))
-      particle[target] = value
-    } else throw new CommandIssue('issue.output', fn.offset ?? 0, { token: field })
+    if (field === 'scale' || field === 'glow' || field === 'light') {
+      particle[field] = evaluateFormula(formula, vars, 'scalar')
+    } else if (field === 'color') {
+      const rgba = extendedColor ? evaluateFormula(formula, vars, 'rgba') : evaluateFormula(formula, vars, 'vector')
+      const alpha = rgba.length === 4 && !rules.has('color.a') ? storedColor(rgba[3]) : particle.color[3]
+      particle.color = [storedColor(rgba[0]), storedColor(rgba[1]), storedColor(rgba[2]), alpha]
+    } else {
+      const vector = vectorTargets.get(field)
+      const colorAxis = colorAxes.get(field)
+      if (vector) {
+        const { target, axis } = vector
+        if (axis === undefined) {
+          particle[target] = [...evaluateFormula(formula, vars, 'vector')]
+          continue
+        }
+        const value: Vec3 = [...particle[target]]
+        value[axis] = evaluateFormula(formula, vars, 'scalar')
+        particle[target] = value
+      } else if (colorAxis !== undefined) {
+        const color: RGBA = [...particle.color]
+        color[colorAxis] = storedColor(evaluateFormula(formula, vars, 'scalar'))
+        particle.color = color
+      } else throw new CommandIssue('issue.output', formula.offset ?? 0, { token: field })
+    }
   }
 }

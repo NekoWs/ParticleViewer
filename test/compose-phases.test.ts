@@ -147,6 +147,28 @@ test('init runs once per birth; tick updates are simultaneous; frame reads fixed
   assert.equal(createPreview(read(demo + ' dryrun')).frame(0).count, 0)
 })
 
+test('component writes preserve the other channels and keep rewound particle state intact', () => {
+  const demo = `pdraw particle emitter output_components at ~ ~ ~ {
+    emit burst count 2
+    life 4 ticks
+    init { pos = vec3(sample.index, 4, 5); }
+    look { alpha = 0.375; }
+    frame {
+      pos.x = pos.x + time.ms / 50;
+      color.a = 0.625;
+      color = vec4(1.25, -0.125, 0.5, 0.875);
+    }
+  }`
+  const model = createPreview(read(demo))
+  for (const tick of [0, 2.5, 0.25, 0]) {
+    const points = model.frame(tick).points
+    assert.deepEqual(points.map(point => point.position), [[tick, 4, 5], [1 + tick, 4, 5]])
+    assert.deepEqual(points.map(point => point.color), [[1, 0, .5, .625], [1, 0, .5, .625]])
+  }
+  const rgbOnly = demo.replace('color.a = 0.625;', '').replace('vec4(1.25, -0.125, 0.5, 0.875)', 'vec3(1.25, -0.125, 0.5)')
+  assert.deepEqual(createPreview(read(rgbOnly)).frame(0).points[0].color, [1, 0, .5, .375])
+})
+
 test('streams cap alive particles and give every new particle a stable birth index and time', () => {
   const model = createPreview(read(`pdraw particle emitter stream_demo at ~ ~ ~ {
     emit stream rate 2 max 3

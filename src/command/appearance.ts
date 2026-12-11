@@ -59,7 +59,8 @@ const normalizeEase = (key: string) => key.toLowerCase().replaceAll('-', '_')
 const validEase = (key: string) => ['linear', 'none', 'step'].includes(key) || Object.hasOwn(bezier, key)
 export const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
-export const mixColor = (a: RGBA, b: RGBA, t: number) => a.map((v, i) => mix(v, b[i], t)) as RGBA
+export const mixColor = (a: RGBA, b: RGBA, t: number): RGBA =>
+  [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t), mix(a[3], b[3], t)]
 export const hidesTrailHead = (look: Look) => (look.trail ?? 0) > 0 && look.trail_head === false
 
 export function ease(input: CommandInput, fallback: string, acceptsAlias = true) {

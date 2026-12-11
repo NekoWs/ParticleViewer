@@ -388,6 +388,24 @@ test('open trail profiles override tube sides, twist and clip in block units wit
     trailSegments(twistedStrip, 1, new Vector3(10, 0, 0), 20))
 })
 
+test('billboard trails skip repeated samples without changing age or retaining scratch vectors', () => {
+  const trail: Trail = {
+    point: { look: { trail: 4 }, color: [1, .5, 0, 1], scale: 1, position: [0, 0, 3] },
+    history: [[0, 0, 4], [0, 0, 2], [0, 0, 2], [0, 0, 1]], partial: .5, opacity: .8,
+  }
+  const segments = trailSegments(trail, 1, new Vector3(5, 0, 3), 20)
+  assert.equal(segments.length, 2)
+  const [first, last] = segments
+  assert.ok('edge' in first && 'edge' in last)
+  assert.deepEqual(first.range, [1, .875])
+  assert.deepEqual(last.range, [.625, .375])
+  assert.deepEqual(first.from.position, [0, 1, 3])
+  assert.deepEqual(first.edge[0].position, [0, -1, 3])
+  assert.deepEqual(last.to.position, [0, .375, 1])
+  assert.deepEqual(trail.history[0], [0, 0, 4])
+  assert.deepEqual(trailSegments(trail, 1, new Vector3(5, 0, 3), 1), [first])
+})
+
 test('emitter trail edits apply to children, including head visibility and fading after expiry', () => {
   const model = preview(
     '/pdraw particle emitter waterfall at ~ ~ ~ sample count 1 move vec3(0,0,1) life 3 ' +

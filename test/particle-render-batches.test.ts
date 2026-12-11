@@ -157,6 +157,36 @@ test('cube UV grids share the parent material batch and carry the seed index int
   assert.deepEqual([...mesh.geometry.getAttribute('uvGrid').array].slice(0, 8), [0, 0, 0, 0, 2, 3, 4, 19])
 })
 
+test('translucent model faces share draws in depth order, including stable ties and batch boundaries', () => {
+  for (const [model, faces, corners] of [['cube', 6, 6], ['octahedron', 8, 3]] as const) {
+    const scene = new Scene()
+    const sprites = new Sprites(scene, assets, transparency, 11)
+    const look = { model: 'particledrawing:builtin/' + model }
+    const points = Array.from({ length: 5 }, (_, i): Point =>
+      ({ ...point, look, color: [i / 4, 1, 1, .6], uvGridIndex: i }))
+    sprites.write(points, camera)
+    const meshes = scene.children as Mesh<InstancedBufferGeometry, ShaderMaterial>[]
+    assert.equal(meshes.length, Math.ceil(points.length * faces / 11))
+    const actual = meshes.flatMap(({ geometry, material }) => {
+      assert.equal(geometry.drawRange.count, corners)
+      assert.equal(material.uniforms.facePositions.value.length, faces * corners * 3)
+      return Array.from({ length: geometry.instanceCount }, (_, i) => {
+        const id = geometry.getAttribute('tint').getX(i) * 4
+        if (model === 'cube') assert.equal(geometry.getAttribute('uvGrid').getW(i), id)
+        return [geometry.getAttribute('faceIndex').getX(i), id]
+      })
+    })
+    const z = (face: number) => {
+      const position = meshes[0].material.uniforms.facePositions.value
+      let depth = 0
+      for (let i = 0; i < corners; i++) depth += position[(face * corners + i) * 3 + 2]
+      return depth
+    }
+    const order = Array.from({ length: faces }, (_, i) => i).sort((a, b) => z(a) - z(b))
+    assert.deepEqual(actual, order.flatMap(face => points.map((_, i) => [face, i])))
+  }
+})
+
 test('opaque atlas crops and cube fragment faces write depth despite transparent neighbors', () => {
   const scene = new Scene()
   const fixture = new ParticleAssets(() => {})
@@ -256,6 +286,20 @@ test('radix depth order preserves near-coincident layers, stable ties and the th
   order.flush()
   order.flush()
   assert.deepEqual(actual, ['far-a', 'far-b', 'near', 'zero-a', 'zero-b', 'infinite', 'through'])
+})
+
+test('a single draw preserves full depth precision in small and large Float32 collisions', () => {
+  const order = new ParticleOrder()
+  for (const count of [1, 2, 4, 16, 17, 64]) {
+    const samples = Array.from({ length: count }, (_, i) => ({ id: i, depth: -100 - (i % 6) * 1e-10 }))
+    const expected = samples.slice().sort((a, b) => a.depth - b.depth)
+    for (const input of [samples, expected]) {
+      const actual: typeof input = []
+      order.add(input, false, false, run => actual.push(...run))
+      order.flush()
+      assert.deepEqual(actual, expected)
+    }
+  }
 })
 
 test('the additive suffix bypasses sorting only if it clears the complete Over range', () => {

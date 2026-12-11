@@ -30,6 +30,14 @@ export class ParticleOrder {
     let order = 2
     const nextOrder = () => order++
     try {
+      if (!this.groups.length) return
+      if (this.groups.length === 1) {
+        const { samples, additive, writer } = this.groups[0]
+        if (additive || ordered(samples)) {
+          writer(samples, nextOrder)
+          return
+        }
+      }
       const length = this.groups.reduce((sum, group) => sum + group.samples.length, 0)
       this.reserve(length)
       if (this.groups.every(group => group.additive)) {
@@ -61,12 +69,14 @@ export class ParticleOrder {
     // Strict separation is needed because equal depths keep the incoming order.
     let lastOver = -Infinity
     let firstAdditive = Infinity
-    for (const group of this.groups) {
-      if (group.through !== through) continue
-      if (group.additive) {
-        for (const sample of group.samples) firstAdditive = Math.min(firstAdditive, sample.depth || 0)
-      } else {
-        for (const sample of group.samples) lastOver = Math.max(lastOver, sample.depth || 0)
+    if (this.groups.some(group => group.through === through && group.additive)) {
+      for (const group of this.groups) {
+        if (group.through !== through) continue
+        if (group.additive) {
+          for (const sample of group.samples) firstAdditive = Math.min(firstAdditive, sample.depth || 0)
+        } else {
+          for (const sample of group.samples) lastOver = Math.max(lastOver, sample.depth || 0)
+        }
       }
     }
     const separateAdditive = lastOver < firstAdditive
@@ -148,10 +158,19 @@ export class ParticleOrder {
         previous = depth
       }
       if (!ordered) {
-        if (stop - start === 2) {
-          const first = this.indices[start]
-          this.indices[start] = this.indices[start + 1]
-          this.indices[start + 1] = first
+        if (stop - start <= 16) {
+          // Nearby layers often collide in groups of just a few samples. Avoid
+          // initializing eight radix histograms per group and keep equal depths stable.
+          for (let i = start + 1; i < stop; i++) {
+            const index = this.indices[i]
+            const depth = this.samples[index].depth || 0
+            let j = i
+            while (j > start && (this.samples[this.indices[j - 1]].depth || 0) > depth) {
+              this.indices[j] = this.indices[j - 1]
+              j--
+            }
+            this.indices[j] = index
+          }
         } else {
           for (let i = start; i < stop; i++) {
             const index = this.indices[i]
@@ -167,4 +186,14 @@ export class ParticleOrder {
       start = stop
     }
   }
+}
+
+function ordered(samples: DepthSample[]) {
+  let previous = -Infinity
+  for (const sample of samples) {
+    const depth = sample.depth || 0
+    if (previous > depth) return false
+    previous = depth
+  }
+  return true
 }

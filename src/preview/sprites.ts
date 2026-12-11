@@ -21,6 +21,12 @@ const vertex = `
   attribute vec4 crop;
   attribute vec4 rotation;
   attribute vec4 effects;
+  #ifdef FACE_SIZE
+    attribute float faceIndex;
+    uniform vec3 facePositions[MODEL_VERTICES];
+    uniform vec3 faceNormals[MODEL_VERTICES];
+    uniform vec2 faceUvs[MODEL_VERTICES];
+  #endif
   #ifdef CUBE_MODEL
     attribute vec4 uvGrid;
     vec2 cubeUv(vec2 faceUv, vec3 faceNormal) {
@@ -47,19 +53,29 @@ const vertex = `
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
   }
   void main() {
-    vec3 delta = rotateVertex(vec3(position.xy * dimensions, position.z * dimensions.y), rotation);
+    #ifdef FACE_SIZE
+      int corner = int(faceIndex) * FACE_SIZE + gl_VertexID;
+      vec3 localPosition = facePositions[corner];
+      vec3 localNormal = faceNormals[corner];
+      vec2 localUv = faceUvs[corner];
+    #else
+      vec3 localPosition = position;
+      vec3 localNormal = normal;
+      vec2 localUv = uv;
+    #endif
+    vec3 delta = rotateVertex(vec3(localPosition.xy * dimensions, localPosition.z * dimensions.y), rotation);
     vec4 view = modelViewMatrix * vec4(center, 1.0);
     if (effects.x > 0.5) view.xyz += delta;
     else view = modelViewMatrix * vec4(center + delta, 1.0);
     gl_Position = projectionMatrix * view;
-    vec2 faceUv = vec2(uv.x, 1.0 - uv.y);
+    vec2 faceUv = vec2(localUv.x, 1.0 - localUv.y);
     #ifdef CUBE_MODEL
-      faceUv = cubeUv(faceUv, normal);
+      faceUv = cubeUv(faceUv, localNormal);
     #endif
     pUv = mix(crop.xy, crop.zw, faceUv);
     float light = bloom ? 1.0 : effects.y;
     #ifdef MODEL_SHADE
-      vec3 worldNormal = rotateVertex(normal, rotation);
+      vec3 worldNormal = rotateVertex(localNormal, rotation);
       light *= clamp(0.70 + 0.28 * worldNormal.y + 0.10 * worldNormal.x, 0.32, 1.0);
     #endif
     pColor = vec4(tint.rgb * light, tint.a);
@@ -183,32 +199,34 @@ const cube = new THREE.BoxGeometry(cubeEdge, cubeEdge, cubeEdge)
 const octahedron = new THREE.OctahedronGeometry(.5)
 const cubeFaces = modelFaces(cube, 6)
 const octahedronFaces = modelFaces(octahedron, 3)
-const cubeModels = new Set<THREE.BufferGeometry>([cube, ...cubeFaces.map(face => face.geometry)])
 
 function modelFaces(model: THREE.BufferGeometry, faceSize: number) {
-  const position = model.getAttribute('position')
-  const count = model.index?.count ?? position.count
-  const faces: { geometry: THREE.BufferGeometry; center: THREE.Vector3 }[] = []
-  for (let start = 0; start < count; start += faceSize) {
-    const geometry = model.clone()
-    geometry.setDrawRange(start, faceSize)
+  // Draw one face per instance. Use the original triangle winding, normals and UV seams.
+  const geometry = model.index ? model.toNonIndexed() : model.clone()
+  geometry.setDrawRange(0, faceSize)
+  const position = geometry.getAttribute('position')
+  const centers: THREE.Vector3[] = []
+  for (let start = 0; start < position.count; start += faceSize) {
     const center = new THREE.Vector3()
     for (let i = start; i < start + faceSize; i++) {
-      const index = model.index?.getX(i) ?? i
-      center.x += position.getX(index)
-      center.y += position.getY(index)
-      center.z += position.getZ(index)
+      center.x += position.getX(i)
+      center.y += position.getY(i)
+      center.z += position.getZ(i)
     }
-    faces.push({ geometry, center: center.divideScalar(faceSize) })
+    centers.push(center.divideScalar(faceSize))
   }
-  return faces
+  return { geometry, centers, faceSize, uniforms: {
+    facePositions: { value: position.array },
+    faceNormals: { value: geometry.getAttribute('normal').array },
+    faceUvs: { value: geometry.getAttribute('uv').array },
+  } }
 }
 
 type ParticleSample = {
   point: Point; texture: TextureSample; depth: number
-  dimensions?: [number, number]; rotation?: THREE.Quaternion
+  dimensions?: [number, number]; rotation?: THREE.Quaternion; faceIndex?: number
 }
-type Group = { settings: BatchMode; samples: ParticleSample[] }
+type Group = { settings: BatchMode; samples: ParticleSample[]; faces?: ParticleSample[][] }
 type AppearanceSample = {
   texture: TextureSample
   age: number
@@ -328,11 +346,16 @@ export class Sprites {
         // those particles so the front surface still covers them during a fade.
         const dimensions = particleDimensions(point, texture.sizeFactor)
         const rotation = this.orient(point, false, camera).clone()
-        for (const { geometry, center } of model === cube ? cubeFaces : octahedronFaces) {
+        const { centers, geometry } = model === cube ? cubeFaces : octahedronFaces
+        const group = appearance.translucentGroup ??= groupFor(texture.image, geometry, additive, false, through, sceneMaterial)
+        const faces = group.faces ??= centers.map(() => [])
+        for (let face = 0; face < centers.length; face++) {
+          const center = centers[face]
           const delta = this.local.set(center.x * dimensions[0], center.y * dimensions[1], center.z * dimensions[1]).applyQuaternion(rotation)
           const faceDepth = depth + delta.x * matrix[2] + delta.y * matrix[6] + delta.z * matrix[10]
-          groupFor(texture.image, geometry, additive, false, through, sceneMaterial).samples
-            .push(sampleFor(point, texture, faceDepth, dimensions, rotation))
+          const sample = sampleFor(point, texture, faceDepth, dimensions, rotation)
+          sample.faceIndex = face
+          faces[face].push(sample)
         }
         continue
       }
@@ -360,7 +383,10 @@ export class Sprites {
           this.writeBatch(key + '/' + batchIndex++, settings, run, start, camera, nextOrder())
         }
       }
-      if (settings.opaque) write(samples, () => 1)
+      // Keep face-major ordering at equal depths while sharing one writer across faces.
+      if (group.faces) {
+        for (const face of group.faces) queue.add(face, settings.through, settings.additive, write)
+      } else if (settings.opaque) write(samples, () => 1)
       else queue.add(samples, settings.through, settings.additive, write)
     }
     if (!order) {
@@ -418,6 +444,7 @@ export class Sprites {
       current.dimensions.setXY(i, ...dimensions)
       current.tint.setXYZW(i, ...color)
       current.crop.setXYZW(i, ...texture.uv)
+      if (current.faceIndex) current.faceIndex.setX(i, sample.faceIndex!)
       if (current.uvGrid) {
         const grid = look.uv_grid
         current.uvGrid.setXYZW(i, grid?.[0] ?? 0, grid?.[1] ?? 0, grid?.[2] ?? 0, point.uvGridIndex ?? 0)
@@ -581,20 +608,30 @@ function batch({ image, model, additive, opaque, through, sceneMaterial }: Batch
   const attributes = [center, dimensions, tint, crop, rotation, effects]
   geometry.setAttribute('center', center).setAttribute('dimensions', dimensions).setAttribute('tint', tint).setAttribute('crop', crop)
     .setAttribute('rotation', rotation).setAttribute('effects', effects)
-  const uvGrid = cubeModels.has(model) ? attribute(4) : undefined
+  const faces = model === cubeFaces.geometry ? cubeFaces : model === octahedronFaces.geometry ? octahedronFaces : undefined
+  const faceIndex = faces ? attribute(1) : undefined
+  if (faceIndex) {
+    attributes.push(faceIndex)
+    geometry.setAttribute('faceIndex', faceIndex)
+  }
+  const uvGrid = model === cube || faces === cubeFaces ? attribute(4) : undefined
   if (uvGrid) {
     attributes.push(uvGrid)
     geometry.setAttribute('uvGrid', uvGrid)
   }
-  const shader = (uvGrid ? '#define CUBE_MODEL\n' : '') + (model !== plane ? '#define MODEL_SHADE\n' : '') + vertex
+  const faceDefines = faces ? `#define FACE_SIZE ${faces.faceSize}\n#define MODEL_VERTICES ${faces.centers.length * faces.faceSize}\n` : ''
+  const shader = faceDefines + (uvGrid ? '#define CUBE_MODEL\n' : '') + (model !== plane ? '#define MODEL_SHADE\n' : '') + vertex
   const { material, emitter, oit } = previous ?? particleMaterials(image, shader, additive, opaque, through, transparency, sceneMaterial, sceneDepth)
+  if (faces) {
+    for (const pass of [material, emitter, ...Object.values(oit ?? {})]) Object.assign(pass.uniforms, faces.uniforms)
+  }
   const object = previous?.object ?? new THREE.Mesh(geometry, material)
   if (previous) {
     object.geometry.dispose()
     object.geometry = geometry
   }
   object.frustumCulled = false
-  return { object, geometry, center, dimensions, tint, crop, rotation, effects, uvGrid, attributes, capacity, sharedAppearance,
+  return { object, geometry, center, dimensions, tint, crop, rotation, effects, uvGrid, faceIndex, attributes, capacity, sharedAppearance,
     material, emitter, oit, additive, opaque, through, sceneMaterial, frame: 0, emission: false }
 }
 
