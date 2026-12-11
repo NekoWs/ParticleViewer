@@ -87,7 +87,8 @@ let frame = EMPTY_FRAME
 let autoStart = locationOptions.autoplay
 let previousTick = -1
 let previousTime = performance.now()
-let pendingCommand: { source: string; typing?: boolean } | undefined
+let pendingCommand: { source: string; typing?: boolean; readyAt?: number } | undefined
+let preparingFrame = false
 let pendingSeek = false
 let selected: ExampleId | undefined
 let issue: CommandIssue | undefined
@@ -101,7 +102,7 @@ let previousOutputFields = ''
 const formulaView = formulaInspector(get('formula-dialog'))
 const colors = colorPicker(get('color-dialog'))
 const editor = makeEditor(get('editor'), initialCommand, (source, typing) => {
-  pendingCommand = { source, typing }
+  pendingCommand = { source, typing, readyAt: performance.now() + 100 }
 },
   () => assets.catalog, frames => t('textures.frames', { count: frames }), (offset, pointer) => {
     let source = editor.source
@@ -138,7 +139,8 @@ wrapButton.addEventListener('click', () => { editor.toggleLineWrapping(); syncWr
 syncWrapButton()
 const loadPoints = pointAssets(assets, () => { pendingCommand ??= { source: editor.source } })
 sharePreview(shareButton, get('share-dialog'), () => editor.source)
-const exportScene = () => viewport && preview?.duration && !issue && pendingCommand === undefined ? { preview, viewport } : undefined
+const exportScene = () => viewport && preview?.duration && !issue && !pendingCommand && !preparingFrame
+  ? { preview, viewport } : undefined
 exportPreview(exportButton, get('export-dialog'), exportScene, () => assets.prepareActive())
 if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
 const library = textureLibrary(assets, () => { pendingCommand ??= { source: editor.source } }, toast)
@@ -176,6 +178,7 @@ function refreshCommand(source: string, reset = false, typing = false) {
         autoStart = false
       }
       viewport?.setPreview(model, reset, reset && example && !model.camera ? model.frame(example.poster) : undefined)
+      preparingFrame = !reset && player.frame > 0 && Boolean(model.prepareFrame)
       previousTick = -1
     } catch (error) {
       issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', source.length)
@@ -188,6 +191,7 @@ function refreshCommand(source: string, reset = false, typing = false) {
       composeBuffer?.dispose()
       composeBuffer = undefined
       preview = undefined
+      preparingFrame = false
       player.replace(0, true)
       viewport?.setPreview(undefined)
       assets.setActive([])
@@ -197,7 +201,7 @@ function refreshCommand(source: string, reset = false, typing = false) {
   selected = example?.id
   editor.highlight(parsed.spans, quietIssue ? undefined : issue, parsed.formulas)
   refreshReadouts()
-  updateFrame()
+  if (!preparingFrame) updateFrame()
 }
 
 function refreshReadouts() {
@@ -216,18 +220,24 @@ function refreshReadouts() {
 function updateFrame() {
   pendingSeek = false
   if (previousTick !== player.frame) {
-    previousTick = player.frame
+    const wasPreparing = preparingFrame
+    let failed = false
     try {
+      // Restore the playhead without replaying the entire edited timeline in one task.
+      if (wasPreparing && (pendingCommand || preview?.prepareFrame?.(player.frame, performance.now() + 8) === false)) return
       frame = preview?.frame(player.frame) ?? EMPTY_FRAME
     } catch (error) {
+      failed = true
       issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', editor.source.length)
       quietIssue = false
       if (!(error instanceof CommandIssue)) console.error(error)
       player.playing = false
       const parsed = parseCommand(editor.source)
       editor.highlight(parsed.spans, issue, parsed.formulas)
-      refreshReadouts()
     }
+    previousTick = player.frame
+    preparingFrame = false
+    if (wasPreparing || failed) refreshReadouts()
     viewport?.setFrame(frame)
     composeBuffer?.prepare(player.frame)
   }
@@ -448,15 +458,16 @@ for (const { button, by } of jumps) button.addEventListener('click', () => { pla
 function render(time: number) {
   const dt = (time - previousTime) / 1000
   previousTime = time
-  if (pendingCommand) {
-    const { source, typing } = pendingCommand
+  const refresh = pendingCommand && time >= (pendingCommand.readyAt ?? 0) ? pendingCommand : undefined
+  if (refresh) {
+    const { source, typing } = refresh
     pendingCommand = undefined
     refreshCommand(source, false, typing)
   }
-  if (player.playing) {
+  if (player.playing && !preparingFrame) {
     if (composeBuffer?.ready(time) !== false) player.advance(dt, locationOptions.only)
   } else composeBuffer?.resetStart()
-  if (pendingSeek || previousTick !== player.frame) updateFrame()
+  if ((!refresh || !preparingFrame) && (pendingSeek || previousTick !== player.frame)) updateFrame()
   viewport?.render(dt)
   requestAnimationFrame(render)
 }

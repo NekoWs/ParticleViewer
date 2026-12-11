@@ -339,7 +339,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     }
   }
 
-  function at(tick: number): State {
+  function at(tick: number, deadline = Infinity): State {
     if (tick <= initial.tick) return initial
     if (tick === current.tick) return current
     const cached = recent.get(tick)?.state ?? checkpoints.get(tick)?.state
@@ -366,7 +366,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
       }
       current = start
     }
-    while (current.tick < tick) {
+    while (current.tick < tick && (deadline === Infinity || performance.now() < deadline)) {
       current = step(current)
       // Retain adjacent ticks for scrubbing, with sparse checkpoints spanning longer jumps.
       const weight = 1 + (current.particles.length + current.detached.length) * trailWeight + current.children.length
@@ -385,6 +385,8 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     return current
   }
 
+  const visibleAt = (tick: number) => curve ? tick < finish : tick >= command.from
+  const interpolateAt = (tick: number, baseTick: number) => !phased && tick > baseTick && tick < duration - 1
   const first = before()
   first.tick = curve ? 0 : command.from
   const initialAnchor = anchorAt(first)
@@ -424,11 +426,17 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   }
   return {
     duration, anchor: command.origin, bounds, warnings, textures: look.texture ? [look.texture] : [],
+    prepareFrame(tick, deadline) {
+      if (!visibleAt(tick)) return true
+      const base = Math.floor(tick)
+      return at(base, deadline).tick >= base &&
+        (!interpolateAt(tick, base) || at(base + 1, deadline).tick >= base + 1)
+    },
     frame(tick) {
-      if (!curve && tick < command.from || curve && tick >= finish) return EMPTY_FRAME
+      if (!visibleAt(tick)) return EMPTY_FRAME
       const baseTick = Math.floor(tick)
       const a = at(baseTick)
-      const next = !phased && tick > baseTick && tick < duration - 1 ? at(baseTick + 1) : a
+      const next = interpolateAt(tick, baseTick) ? at(baseTick + 1) : a
       const fraction = tick - baseTick
       const points: Point[] = []
       const keyed = strand ? new Map<number, Point>() : undefined

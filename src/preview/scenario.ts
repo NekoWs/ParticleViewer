@@ -107,6 +107,9 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     warnings: [...new Set([...warnings, ...previews.flatMap(model => model.warnings)])],
     textures: [...new Set(previews.flatMap(model => model.textures ?? []))],
     notes: notes.slice(-5), queryStorage: storage.records, camera, reloadTextures,
+    prepareFrame(tick, deadline) {
+      return previews.every(preview => preview.prepareFrame?.(tick, deadline) !== false)
+    },
     frame(tick) {
       if (!previews.length) return inspectionOutput.attach(fallback)
       if (previews.length === 1) return previews[0].frame(tick)

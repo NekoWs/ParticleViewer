@@ -27,6 +27,8 @@ export interface Preview {
   queryStorage?: ReadonlyMap<string, QueryStorageCompound>
   camera?: CameraShot
   reloadTextures?: boolean
+  /** Advance the simulation up to the requested frame within a cooperative time budget. */
+  prepareFrame?(tick: number, deadline: number): boolean
   frame(tick: number): Frame
 }
 

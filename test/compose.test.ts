@@ -73,6 +73,28 @@ test('compose playback interpolates between cached and locally computed samples'
   assert.deepEqual(ticks, [1, 2])
 })
 
+test('preparing a compose frame across multiple slices preserves interpolation and expiry', t => {
+  const source = `pdraw particle compose prepared at ~ ~ ~ {
+    draw curve vec3(time.s, sample.u, 0) render points samples 2
+    draw curve vec3(sample.u, time.s, 1) render ribbon samples 3 {
+      look { color = rgb(0, time.s, sample.u); }
+    }
+    life 40
+  }`
+  let clock = 0
+  t.mock.method(performance, 'now', () => ++clock)
+  const prepared = createPreview(read(source))
+  const synchronous = createPreview(read(source))
+  for (const tick of [20.5, 2, 39.5, 40]) {
+    let ready = false
+    let slices = 0
+    while (!ready && slices++ < 50) ready = prepared.prepareFrame!(tick, clock + 4)
+    assert.equal(ready, true)
+    if (tick === 20.5) assert.ok(slices > 1)
+    assert.deepEqual(prepared.frame(tick), synchronous.frame(tick))
+  }
+})
+
 test('composed Armillary reproduces every legacy rail and tick at multiple times', () => {
   for (const [modern, legacy, count, edges] of [
     [armillaryRails, legacyRails, 1458, 1440],

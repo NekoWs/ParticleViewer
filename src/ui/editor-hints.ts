@@ -1,5 +1,5 @@
 import { Prec, StateEffect, StateField } from '@codemirror/state'
-import { EditorView, hoverTooltip, keymap, showTooltip, type Tooltip } from '@codemirror/view'
+import { EditorView, hoverTooltip, keymap, showTooltip, ViewPlugin, type Tooltip, type ViewUpdate } from '@codemirror/view'
 import { acceptCompletion, autocompletion, completionKeymap, currentCompletions, selectedCompletionIndex, setSelectedCompletion, type Completion } from '@codemirror/autocomplete'
 import type { Candidate, CommandCompletion } from '../command/completion.ts'
 import { argumentHintAt, commandHintAt, completionHint, hintText } from '../command/hints.ts'
@@ -92,29 +92,47 @@ function hintContent(label: string, message: string, owner: Document = document)
   return body
 }
 
-const argumentFocus = StateEffect.define<boolean>()
-const argumentTooltip = StateField.define<{ focused: boolean; tooltip: Tooltip | null }>({
-  create: () => ({ focused: false, tooltip: null }),
+const showArgumentHint = StateEffect.define<Tooltip | null>()
+const argumentTooltip = StateField.define<Tooltip | null>({
+  create: () => null,
   update(value, transaction) {
-    const focused = transaction.effects.find(effect => effect.is(argumentFocus))?.value ?? value.focused
-    if (focused === value.focused && (!focused || !transaction.docChanged && !transaction.selection)) return value
-    const { main } = transaction.newSelection
-    const label = focused && main.empty ? argumentHintAt(transaction.newDoc.toString(), main.head) : undefined
-    return { focused, tooltip: label ? {
-      pos: main.head, above: true,
-      create(view) {
-        const dom = view.dom.ownerDocument.createElement('div')
-        dom.className = 'command-argument-hint'
-        dom.setAttribute('role', 'tooltip')
-        dom.textContent = `[<${t(label)}>]`
-        return { dom, offset: { x: 0, y: 3 } }
-      },
-    } : null }
+    for (const effect of transaction.effects) if (effect.is(showArgumentHint)) return effect.value
+    return transaction.docChanged || transaction.selection ? null : value
   },
-  provide: field => showTooltip.from(field, value => value.tooltip),
+  provide: field => showTooltip.from(field),
 })
 
-export const caretArgumentHint = [argumentTooltip, EditorView.focusChangeEffect.of((_, focused) => argumentFocus.of(focused))]
+const updateArgumentHint = ViewPlugin.fromClass(class {
+  private timer = 0
+
+  update({ view, docChanged, selectionSet, focusChanged }: ViewUpdate) {
+    if (!docChanged && !selectionSet && !focusChanged) return
+    clearTimeout(this.timer)
+    if (!view.hasFocus || !view.state.selection.main.empty) return
+    // Let the browser paint input before the argument lookup parses a command.
+    this.timer = window.setTimeout(() => {
+      const { state } = view
+      const { head } = state.selection.main
+      const label = argumentHintAt(state.doc.toString(), head)
+      if (!label) return
+      view.dispatch({ effects: showArgumentHint.of({
+        pos: head, above: true,
+        create(view) {
+          const dom = view.dom.ownerDocument.createElement('div')
+          dom.className = 'command-argument-hint'
+          dom.setAttribute('role', 'tooltip')
+          dom.textContent = `[<${t(label)}>]`
+          return { dom, offset: { x: 0, y: 3 } }
+        },
+      }) })
+    }, docChanged ? 70 : 0)
+  }
+
+  destroy() { clearTimeout(this.timer) }
+})
+
+export const caretArgumentHint = [argumentTooltip, updateArgumentHint,
+  EditorView.focusChangeEffect.of((_, focused) => focused ? null : showArgumentHint.of(null))]
 
 export const keywordHover = hoverTooltip((view, position, side) => {
   const hint = commandHintAt(view.state.doc.toString(), position, side)
