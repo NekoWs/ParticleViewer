@@ -84,7 +84,8 @@ const fragment = `
       // Clip coordinates give the same UV at full or half resolution.
       vec2 uv = depthClip.xy / depthClip.w * 0.5 + 0.5;
       float depth = texture2D(sceneDepth, uv).r;
-      float currentDepth = depthClip.z / depthClip.w * 0.5 + 0.5;
+      // Match the depth written by rasterization, including on sloped opaque ribbons.
+      float currentDepth = gl_FragCoord.z;
       if (currentDepth > depth + 0.0000002) return 0.0;
       if (depth == 1.0 || fadeDistance <= 0.0) return 1.0;
       float gap = projectionMatrix[3][2] / (depth * 2.0 - 1.0 + projectionMatrix[2][2]) - viewDepth;

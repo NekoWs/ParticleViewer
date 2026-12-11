@@ -97,13 +97,14 @@ test('scene pixels preserve display RGB, ordered emission, soft alpha, ribbon jo
       ribbonPixels.set(mode, ribbons)
       t.diagnostic(JSON.stringify(ribbons))
       assert.deepEqual(errors, [])
-      assert.ok(ribbons.dark99[2][0] + 75 < ribbons.half[2][0] && ribbons.half[2][0] + 20 < ribbons.clear[0])
+      const joint = 3
+      assert.ok(ribbons.dark99[joint][0] + 75 < ribbons.half[joint][0] && ribbons.half[joint][0] + 20 < ribbons.clear[0])
       for (const bend of [ribbons.dark99, ribbons.half]) {
-        assert.ok(bend.every(rgb => difference(rgb, bend[2]) <= 13), JSON.stringify(bend))
+        assert.ok(bend.every(rgb => difference(rgb, bend[joint]) <= 13), JSON.stringify(bend))
       }
       assert.ok(ribbons.reference.every(rgb => difference(rgb, [64, 128, 191]) <= 1))
-      assert.ok(ribbons.emission.every(rgb => difference(rgb, ribbons.emission[2]) <= 10))
-      assert.ok(ribbons.emission[2][2] > ribbons.reference[2][2] + 35)
+      assert.ok(ribbons.emission.every(rgb => difference(rgb, ribbons.emission[joint]) <= 7))
+      assert.ok(ribbons.emission[joint][2] > ribbons.reference[joint][2] + 35)
       assert.ok(ribbons.halos[0][2] > ribbons.halos[1][2] + 7)
       const [normal, additive, none, implicit] = ribbons.mixed
       assert.deepEqual(normal, [51, 166, 102])
@@ -139,7 +140,8 @@ async function readRibbonPixels(source: string) {
     const [r, g, b] = context.getImageData(Math.floor(320 + (x - .5) * scale), Math.floor(180 - (y - 128) * scale), 1, 1).data
     return [r, g, b]
   }
-  const bend = (x: number, y: number) => [-.35, -.025, 0, .025, .35].map(offset => rgb(x + offset, y - .75 * Math.abs(offset)))
+  const bend = (x: number, y: number) => [-.35, -.2, -.025, 0, .025, .2, .35]
+    .map(offset => rgb(x + offset, y - .75 * Math.abs(offset)))
   return {
     dark99: bend(-3.2, 131), half: bend(3.2, 131), clear: rgb(0, 131),
     emission: bend(-3.2, 128), reference: bend(3.2, 128), halos: [-3.2, 3.2].map(x => rgb(x, 128.48)),
