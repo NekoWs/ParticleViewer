@@ -4,5 +4,4 @@ dist/
 .idea/
 *.local
 *.log
-/.openai/*
-!/.openai/hosting.json
+/.openai/
