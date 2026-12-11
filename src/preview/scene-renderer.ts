@@ -57,6 +57,7 @@ const backdropFragment = `
 export class SceneRenderer implements PreviewRenderer {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
+  private readonly order = new ParticleOrder()
   private readonly sprites: Sprites
   private readonly strands: Strands
   private readonly bloom: Bloom
@@ -130,7 +131,7 @@ export class SceneRenderer implements PreviewRenderer {
     }
     this.grid.material.uniforms.focus.value.set(target.x, target.z)
     camera.updateMatrixWorld()
-    const order = new ParticleOrder()
+    const order = this.order
     const shareQuads = frame.points.length > 0 && frame.segments.length > 0 && !this.transparency.supported
     if (!shareQuads) this.sprites.write(frame.points, camera, order)
     this.strands.write(frame.segments, frame.trails ?? [], camera.position, order, camera.matrixWorldInverse,

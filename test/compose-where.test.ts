@@ -201,6 +201,7 @@ test('only bindings visible at the formula can replace a particle input for the 
   for (const body of [
     'let light = light + time.s; draw curve vec3(light, 0, 0) render points samples 1',
     'let color = rgb(0, 0, 0); draw curve vec3(color.r, 0, 0) render points samples 1',
+    'let world = vec3(0, 0, 0); draw curve vec3(world.pos.x, 0, 0) render points samples 1',
     'look { alpha = light; } repeat 1 as ring { let light = 1; draw curve vec3(light, 0, 0) render points samples 1; }',
     'path circle radius (1); along path count 1 as ring phase (light) { let light = 1; draw dot render points samples 1; }',
   ]) assert.equal(composeSamplingJobs(parsed(compose(body))).length, 0, body)
@@ -208,4 +209,22 @@ test('only bindings visible at the formula can replace a particle input for the 
   const alias = compose('repeat 2 as light { draw curve vec3(light.index, 0, 0) render points samples 1; }')
   assert.equal(composeSamplingJobs(parsed(alias)).length, 1)
   assert.deepEqual(createPreview(parsed(alias)).frame(0).points.map(p => p.position), [[0, 0, 0], [1, 0, 0]])
+})
+
+test('closed sample programs keep lexical world components independent across repeats and ticks', () => {
+  const source = compose(`
+    repeat 2 as row {
+      let world = vec3(row.index, sample.u + time.s, 0);
+      draw curve vec3(world.x, world.y, 0) render points samples 2;
+    }
+  `)
+  const command = parsed(source)
+  const [job] = composeSamplingJobs(command)
+  assert.ok(job)
+  assert.deepEqual(job.evaluate(3, 100).pos, [1, 1.1, 0])
+  assert.deepEqual(job.evaluate(0, 0).pos, [0, 0, 0])
+  const preview = createPreview(command)
+  const first = preview.frame(0)
+  assert.deepEqual(preview.frame(2).points.map(p => p.position), [[0, .1, 0], [0, 1.1, 0], [1, .1, 0], [1, 1.1, 0]])
+  assert.deepEqual(preview.frame(0), first)
 })

@@ -40,6 +40,11 @@ export function formulaScopeSnapshot(scope: Variables, inputs: readonly string[]
   return result
 }
 
+export function resetFormulaLocals(scope: Variables, names: readonly string[]) {
+  scope[builtinRoots] = undefined
+  for (const name of names) delete scope[name]
+}
+
 export const validFormulaIdentifier = (name: string) =>
   /^(?!__proto__$|constructor$|prototype$)[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(name)
 export const reservedFormulaConstant = (name: string) =>
@@ -670,6 +675,19 @@ export class FormulaSlotLayout {
     return evaluate
   }
 
+  bindVectorOutput(formula: Formula, output: [number, number, number]): Formula | undefined {
+    const node = formulaTrees.get(formula)
+    if (!node || !canGenerateFormula) return
+    const compiled = compileFormulaNode(node, reference => this.reference(reference), output)
+    if (!compiled) return
+    const evaluate: Formula = vars => {
+      const frame = vars[formulaSlots]
+      return frame?.layout === this ? compiled(vars, frame.numbers, frame.others) : formula(vars)
+    }
+    evaluate.offset = formula.offset
+    return evaluate
+  }
+
   frame(): FormulaSlots {
     return { layout: this, numbers: new Float64Array(this.slots.size), others: Array<OtherValue>(this.slots.size).fill(undefined) }
   }
@@ -817,17 +835,26 @@ export function compileNumericSlots(formula: Formula, inputs: ReadonlyMap<string
 
 const emptyScope: Variables = {}
 const emptyValues: OtherValue[] = []
+const templateLimit = 512
+type FormulaKernel = (vars: Variables, numbers: Float64Array | undefined, others: OtherValue[] | undefined,
+  bindings: (FormulaCall | QualifiedMember)[], literals: (boolean | number | string)[], output: number[] | undefined) => Value
+const formulaTemplates = new Map<string, FormulaKernel>()
 
 function compileFormulaNode(node: FormulaNode): Formula
-function compileFormulaNode(node: FormulaNode, resolve: (node: Reference) => SlotIndex | undefined): SlotEvaluator | undefined
-function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => SlotIndex | undefined): Formula | SlotEvaluator | undefined {
+function compileFormulaNode(node: FormulaNode, resolve: (node: Reference) => SlotIndex | undefined,
+  output?: [number, number, number]): SlotEvaluator | undefined
+function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => SlotIndex | undefined,
+  output?: [number, number, number]): Formula | SlotEvaluator | undefined {
+  if (output && node.kind === 'literal') return
   if (node.kind === 'literal') return () => node.value
   if (node.kind === 'variable' && !resolve) return (vars: Variables) => Object.hasOwn(vars, node.name) ? vars[node.name] : NaN
   if (!canGenerateFormula) return resolve ? undefined : (vars: Variables) => interpretFormula(node, vars)
 
   const lines: string[] = []
   const bindings: (FormulaCall | QualifiedMember)[] = []
+  const literals: (boolean | number | string)[] = []
   const numeric = new Set<string>()
+  const dynamicVectors = new WeakSet<FormulaNode>()
   let nextLocal = 0
   const local = () => 'r' + nextLocal++
   const save = (expr: string, number = false) => {
@@ -841,6 +868,76 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
   // Append statements in evaluation order and return a reference to their result.
   // Only emit compiler syntax, allowlisted operators, and encoded literals. Bind callable values separately.
   function emit(node: FormulaNode): string {
+    if (resolve) {
+      const components = emitVector(node)
+      if (components) return save(`[${components.join(', ')}]`)
+    }
+    return emitValue(node)
+  }
+
+  // Keep temporary vector components in Number locals until a result actually escapes.
+  // Fall back to the ordinary value evaluator for dynamic shapes and coercions.
+  function emitVector(node: FormulaNode): string[] | undefined {
+    if (dynamicVectors.has(node)) return
+    const start = lines.length
+    const parts = components(node)
+    if (!parts) {
+      lines.length = start
+      dynamicVectors.add(node)
+    }
+    return parts
+  }
+
+  function components(node: FormulaNode): string[] | undefined {
+    if (node.kind === 'vector') return node.items.map(item => save(`Number(${emit(item)})`, true))
+    if (node.kind === 'call') {
+      const width = node.fn === functions.vec2 ? 2 : node.fn === functions.vec3 || node.fn === functions.rgb ? 3 : 0
+      if (width && node.args.length > 0 && node.args.length <= width) {
+        if (node.fn === functions.rgb && node.args.length !== width) return
+        const args = node.args.map(emit)
+        if (!args.every(arg => numeric.has(arg))) return
+        while (args.length < width) args.push(args[0])
+        return args
+      }
+      if ((node.fn === functions.mix || node.fn === functions.lerp) && node.args.length === 3) {
+        const a = emitVector(node.args[0])
+        const b = emitVector(node.args[1])
+        if (!a || !b || a.length !== b.length) return
+        const t = emit(node.args[2])
+        if (numeric.has(t)) return a.map((x, i) => save(`${x} + (${b[i]} - ${x}) * ${t}`, true))
+      }
+      if (node.args.length === 2 && (node.fn === functions.rotateX || node.fn === functions.rotateY || node.fn === functions.rotateZ)) {
+        const point = emitVector(node.args[0])
+        if (point?.length !== 3) return
+        const [x, y, z] = point
+        const angle = emit(node.args[1])
+        const cosine = save(`Math.cos(${angle})`, true), sine = save(`Math.sin(${angle})`, true)
+        if (node.fn === functions.rotateX) {
+          return [x, save(`${y} * ${cosine} - ${z} * ${sine}`, true), save(`${y} * ${sine} + ${z} * ${cosine}`, true)]
+        }
+        if (node.fn === functions.rotateY) {
+          return [save(`${x} * ${cosine} + ${z} * ${sine}`, true), y, save(`-${x} * ${sine} + ${z} * ${cosine}`, true)]
+        }
+        return [save(`${x} * ${cosine} - ${y} * ${sine}`, true), save(`${x} * ${sine} + ${y} * ${cosine}`, true), z]
+      }
+    }
+    if (node.kind === 'binary') {
+      const start = emitVector(node.left)
+      if (!start) return
+      let left = start
+      for (const { operator, right } of node.steps) {
+        if (operators[operator][0] < 5) return
+        const vector = emitVector(right)
+        const scalar = vector ? undefined : emit(right)
+        if (vector ? vector.length !== left.length : !numeric.has(scalar!)) return
+        const native = operator === '^' ? '**' : operator
+        left = left.map((value, i) => save(`${value} ${native} ${vector?.[i] ?? scalar}`, true))
+      }
+      return left
+    }
+  }
+
+  function emitValue(node: FormulaNode): string {
     if (resolve && (node.kind === 'variable' || node.kind === 'member' || node.kind === 'rand01')) {
       const slot = resolve(node)
       if (slot) {
@@ -850,7 +947,7 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
     }
     switch (node.kind) {
       case 'literal': {
-        const literal = typeof node.value === 'string' ? JSON.stringify(node.value) : String(node.value)
+        const literal = `literals[${literals.push(node.value) - 1}]`
         if (typeof node.value === 'number') numeric.add(literal)
         return literal
       }
@@ -864,7 +961,11 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
       case 'member': {
         const name = JSON.stringify(node.name)
         const qualified = node.qualified
-        if (!qualified) return save(`memberValue(${emit(node.base)}, ${name}) ?? NaN`)
+        if (!qualified) {
+          const vector = resolve && emitVector(node.base)
+          if (vector) return vector[Object.hasOwn(formulaComponents, node.name) ? formulaComponents[node.name] : -1] ?? save('NaN', true)
+          return save(`memberValue(${emit(node.base)}, ${name}) ?? NaN`)
+        }
         const result = local()
         const path = qualified.path === undefined ? undefined : JSON.stringify(qualified.path)
         lines.push(`let ${result};`)
@@ -928,12 +1029,26 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
     }
   }
 
-  lines.push(`return ${emit(node)};`)
+  if (output) {
+    const result = emitVector(node)
+    if (result?.length !== output.length) return
+    for (const [index, value] of result.entries()) lines.push(`output[${index}] = ${value};`)
+    lines.push('return output;')
+  } else lines.push(`return ${emit(node)};`)
   try {
-    const parameters = resolve ? 'vars, numbers, others' : 'vars'
-    const factory = new Function('bindings', 'hasOwn', 'memberValue', 'builtinMember', 'sampleRandom', 'numericUnary',
-      'binary', 'matches', 'readSlot', 'channelRandom', `"use strict"; return (${parameters}) => {\n${lines.join('\n')}\n};`)
-    return factory(bindings, Object.hasOwn, memberValue, builtinMember, sampleRandom, numericUnary, binary, matches, readSlot, channelRandom)
+    const source = lines.join('\n')
+    let kernel = formulaTemplates.get(source)
+    if (!kernel) {
+      const factory = new Function('hasOwn', 'memberValue', 'builtinMember', 'sampleRandom', 'numericUnary',
+        'binary', 'matches', 'readSlot', 'channelRandom',
+        `"use strict"; return (vars, numbers, others, bindings, literals, output) => {\n${source}\n};`)
+      kernel = factory(Object.hasOwn, memberValue, builtinMember, sampleRandom, numericUnary, binary, matches, readSlot,
+        channelRandom) as FormulaKernel
+      if (formulaTemplates.size >= templateLimit) formulaTemplates.delete(formulaTemplates.keys().next().value!)
+      formulaTemplates.set(source, kernel)
+    }
+    const evaluate = kernel
+    return (vars: Variables, numbers?: Float64Array, others?: OtherValue[]) => evaluate(vars, numbers, others, bindings, literals, output)
   } catch (error) {
     // Keep the command usable under a Content Security Policy that forbids dynamic compilation.
     if (!(error instanceof EvalError)) throw error

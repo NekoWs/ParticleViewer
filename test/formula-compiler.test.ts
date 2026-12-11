@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { compileFormula, setFormulaVariable, type Variables } from '../src/command/formula.ts'
+import { compileFormula, FormulaSlotLayout, setFormulaVariable, type Variables } from '../src/command/formula.ts'
 
 test('compiled formulas evaluate only the needed branches in order', () => {
   const reads: string[] = []
@@ -42,6 +42,35 @@ test('compiled formulas preserve operators, vector broadcasts and quoted text', 
 test('long left-associative expressions compile and run without walking a deep call stack', () => {
   const source = 'x' + ' + 1'.repeat(8000)
   assert.equal(compileFormula(source)({ x: 2 }), 8002)
+})
+
+test('slot JIT writes fixed vector results into caller storage with ordinary Number semantics', () => {
+  const formula = compileFormula('mix(vec3(vec2(x).y, sin(x), x * 0), rgb(1, 2, 3), t) + vec3(0.2)')
+  const slots = new FormulaSlotLayout(new Set(['x', 't']))
+  const output: [number, number, number] = [0, 0, 0]
+  const borrowed = slots.bindVectorOutput(formula, output)!
+  for (const vars of [{ x: -3, t: 0 }, { x: 2.51, t: 0.723 }, { x: Infinity, t: 0.5 }]) {
+    const expected = formula(vars)
+    assert.equal(borrowed(slots.attach(vars)), output)
+    assert.deepEqual(output, expected)
+  }
+  assert.equal(slots.bindVectorOutput(compileFormula('vec3(false, 1, 2)'), output), undefined)
+})
+
+test('vector rotation kernels keep each formula’s constants, functions and output storage', () => {
+  const slots = new FormulaSlotLayout(new Set(['x']))
+  const formulas = [
+    compileFormula('vec3(x, 2, -3).rotateX(sin(x)).rotateY(0.2).rotateZ(x)'),
+    compileFormula('vec3(x, 5, -7).rotateX(cos(x)).rotateY(0.3).rotateZ(x)'),
+  ]
+  const buffers: [number, number, number][] = [[0, 0, 0], [0, 0, 0]]
+  const kernels = formulas.map((formula, i) => slots.bindVectorOutput(formula, buffers[i])!)
+  for (const vars of [{ x: 0 }, { x: 1.234 }, { x: Math.PI }, { x: -0 }]) {
+    for (const [index, kernel] of kernels.entries()) {
+      assert.equal(kernel(slots.attach(vars)), buffers[index])
+      assert.deepEqual(buffers[index], formulas[index](vars))
+    }
+  }
 })
 
 test('compose slots keep dynamic string results and inherited paint bindings across samples', async () => {

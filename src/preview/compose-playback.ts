@@ -1,4 +1,4 @@
-import { composeSelectedSamples, useComposeSampleCache } from '../command/compose.ts'
+import { composeSamplesAreStatic, composeSelectedSamples, useComposeSampleCache } from '../command/compose.ts'
 import type { ParsedCommand } from '../command/parse.ts'
 import { composeSamplingJobs, type ComposeSamplingRequest, type ComposeSamplingResult } from './compose-sampling.ts'
 
@@ -11,7 +11,7 @@ export function composePlayback(source: string, command: ParsedCommand, duration
   const jobs = composeSamplingJobs(command).map((job, index) => {
     const selection = composeSelectedSamples(job.emitter)
     return { ...job, index, selection, count: selection?.length ?? job.count }
-  }).filter(job => job.count)
+  }).filter(job => job.count && !composeSamplesAreStatic(job.emitter))
   const count = jobs.reduce((sum, job) => sum + job.count, 0)
   if (count < 2048 || count > sampleBudget) return
   const lookahead = Math.max(2, Math.min(8, Math.floor(sampleBudget / count)))

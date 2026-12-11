@@ -2,7 +2,7 @@ import { blockLookWords, glowModes, hasSceneMaterial, type Look } from './appear
 import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
-import { evaluateFormula, formulaReturnsNumber, FormulaSlotLayout, formulaScopeSnapshot, reservedFormulaConstant,
+import { evaluateFormula, formulaReturnsNumber, FormulaSlotLayout, formulaScopeSnapshot, reservedFormulaConstant, resetFormulaLocals,
   validFormulaIdentifier, type Formula, type FormulaInspection, type Value, type Variables } from './formula.ts'
 import { gridSeedPositions } from './grid-seeds.ts'
 import { CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, type Vec3 } from './input.ts'
@@ -34,6 +34,8 @@ const particleInputs = new Set(rootNames.filter(name => name !== 'i' && name !==
 const copyMembers = ['index', 'count', 'u'] as const
 type SampleProgram = (index: number, time: number) => Variables
 const sampleOnlyPrograms = new WeakMap<Map<string, Formula>, SampleProgram>()
+const scratchSamplePrograms = new WeakMap<Map<string, Formula>, SampleProgram>()
+const staticSamplePrograms = new WeakSet<Map<string, Formula>>()
 const sampleSelections = new WeakMap<Map<string, Formula>, (position?: (index: number) => Vec3) => Uint32Array>()
 
 export function composeSelectedSamples(command: EmitterCommand, position?: (index: number) => Vec3) {
@@ -45,6 +47,15 @@ export const COMPOSE_SAMPLE_STRIDE = 8
 
 export function composeSampleProgram(command: EmitterCommand) {
   return sampleOnlyPrograms.get(command.lets)
+}
+
+/** The returned sample is borrowed until the next call. */
+export function composeScratchSampleProgram(command: EmitterCommand) {
+  return scratchSamplePrograms.get(command.lets)
+}
+
+export function composeSamplesAreStatic(command: EmitterCommand) {
+  return staticSamplePrograms.has(command.lets)
 }
 
 export function useComposeSampleCache(command: EmitterCommand, cache: (tick: number) => Float64Array | undefined) {
@@ -447,7 +458,13 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     if (!formula) return
     sourceFormulas.push(formula)
     // A qualified read can still address a built-in member after a bare let shadows its root.
-    if (sampleOnly && formula.inputs?.some(input => particleInputs.has(input.split('.')[0]) && !visible.has(input))) {
+    if (sampleOnly && formula.inputs?.some(input => {
+      const [root, member] = input.split('.')
+      // The world input provides world.pos. Its direct vector components only
+      // come from a lexical binding.
+      return particleInputs.has(root) && !visible.has(input) &&
+        !(root === 'world' && visible.has(root) && (member === 'x' || member === 'y' || member === 'z'))
+    })) {
       sampleOnly = false
     }
   }
@@ -500,6 +517,9 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     if ((!rootNames.includes(name) || sampleOnly && particleInputs.has(name)) &&
       writers.every(formula => formulaReturnsNumber(formula, numeric))) numeric.add(name)
   }
+  // Reusing a scope is safe only if each record field is overwritten before the next read.
+  const reuseScratch = sampleOnly && shape.kind !== 'path'
+  const shadowedRoots = [...definitions.keys()].filter(name => rootNames.includes(name) && name !== 't')
   const slots = new FormulaSlotLayout(numeric)
   for (const formula of sourceFormulas) slots.bind(formula)
   const where = draw.where
@@ -508,6 +528,9 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     evaluate: slots.bind(formula),
   }))
   const shapePosition = shape.kind === 'curve' ? slots.bind(shape.position) : undefined
+  const scratchPosition = shape.kind === 'curve' && reuseScratch
+    ? slots.bindVectorOutput(shape.position, [0, 0, 0])
+    : undefined
   const shapeRadius = shape.kind === 'circle' ? slots.bind(shape.radius) : undefined
   const shapeStart = 'start' in shape ? slots.bind(shape.start) : undefined
   const shapeEnd = 'end' in shape && shape.end ? slots.bind(shape.end) : undefined
@@ -566,7 +589,9 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
         return parts.map((_, i) => parts.slice(0, i + 1).join('.'))
       }) ?? []))]
     return { lets: paint.lets.map(({ name, formula }) => ({ write: slots.writer(name, { kind: 'local' }), formula: slots.bind(formula) })),
-      fields: fields.map(([field, formula]) => [field, slots.bind(formula)] as const), inputs, frame: slots.frame() }
+      fields: fields.map(([field, formula]) => [field, slots.bind(formula),
+        field === 'color' && reuseScratch ? slots.bindVectorOutput(formula, [0, 0, 0]) : undefined] as const),
+      inputs, frame: slots.frame() }
   }
   const scopePaints = chain.map(paintFor)
   const drawPaint = draw.paint ? paintFor(paintScopes.at(-1)!) : undefined
@@ -585,8 +610,16 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   }
   const compute: Formula = vars => evaluate(slots.attach({ ...vars }, frameSlots), Number(vars.i), Number(vars.t))
   const sampleProgram: SampleProgram = (flat, time) => evaluate(sampleScope(flat, time), flat, time)
-  function sampleScope(index: number | undefined, time: number) {
-    const values = slots.attach({}, frameSlots, false)
+  const scratchResults: Variables = {}
+  const scratchScope: Variables = {}
+  const scratchProgram: SampleProgram = reuseScratch
+    ? (flat, time) => {
+      if (shadowedRoots.length) resetFormulaLocals(scratchScope, shadowedRoots)
+      return evaluateSample(sampleScope(flat, time, scratchScope), flat, time, false, undefined, scratchResults) as Variables
+    }
+    : sampleProgram
+  function sampleScope(index: number | undefined, time: number, scratch?: Variables) {
+    const values = slots.attach(scratch ?? {}, frameSlots, false)
     if (index !== undefined) writeIndex(values, index)
     writeMillis(values, time)
     return values
@@ -595,7 +628,8 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     return evaluateSample(values, flat, time, false) as Variables
   }
 
-  function evaluateSample(values: Variables, flat: number, time: number, selecting: boolean, candidate?: Vec3): Variables | boolean {
+  function evaluateSample(values: Variables, flat: number, time: number, selecting: boolean, candidate?: Vec3,
+    results: Variables = {}): Variables | boolean {
     const index = flat % draw.samples
     let sample: { index: number; ordinal: number; count: number; u: number; pos?: Vec3 } | undefined
     if (!selecting) sample = sampleValues.get(index)
@@ -609,7 +643,6 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     writeTime(values, timeValue)
     if (selecting) writeCandidate(values, sample)
     else writeSample(values, sample)
-    const results: Variables = {}
     const guideRadii = guides.length ? new Array<number>(guides.length) : undefined
     let paints: { program: NonNullable<ReturnType<typeof paintFor>>; values: Variables }[] | undefined
     let placements: ({ frame: Frame; radius: number } | undefined)[] | undefined
@@ -675,7 +708,10 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       frame = basis(shape.guide.plane, turns)
       p = scaled(frame.radial, radius)
     } else if (shape.kind === 'circle') p = scaled(frame!.radial, evaluateFormula(shapeRadius!, values, 'scalar'))
-    else if (shape.kind === 'curve') p = [...evaluateFormula(shapePosition!, values, 'vector')]
+    else if (shape.kind === 'curve') {
+      p = results === scratchResults && scratchPosition ? evaluateFormula(scratchPosition, values, 'vector')
+        : [...evaluateFormula(shapePosition!, values, 'vector')]
+    }
     else if (shape.kind === 'figure') p = selecting ? candidate! : [...seed!.pos]
     else if (shape.kind === 'grid') p = gridPosition!(index)
     else {
@@ -703,13 +739,15 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     }
     if (paints) for (const { program, values: paintValues } of paints) {
       for (const binding of program.lets) binding.write(paintValues, binding.formula(paintValues))
-      for (const [field, formula] of program.fields) results[field] =
-        field === 'color' ? evaluateFormula(formula, paintValues, 'vector') : evaluateFormula(formula, paintValues, 'scalar')
+      for (const [field, formula, borrowed] of program.fields) results[field] =
+        field === 'color' ? evaluateFormula(results === scratchResults && borrowed || formula, paintValues, 'vector')
+          : evaluateFormula(formula, paintValues, 'scalar')
     }
     if (directPaint) {
       for (const binding of directPaint.lets) binding.write(values, binding.formula(values))
-      for (const [field, formula] of directPaint.fields) results[field] =
-        field === 'color' ? evaluateFormula(formula, values, 'vector') : evaluateFormula(formula, values, 'scalar')
+      for (const [field, formula, borrowed] of directPaint.fields) results[field] =
+        field === 'color' ? evaluateFormula(results === scratchResults && borrowed || formula, values, 'vector')
+          : evaluateFormula(formula, values, 'scalar')
     }
     results.pos = p
     return results
@@ -735,7 +773,12 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       return indexes
     })
   }
-  if (sampleOnly) sampleOnlyPrograms.set(lets, sampleProgram)
+  if (sampleOnly) {
+    sampleOnlyPrograms.set(lets, sampleProgram)
+    scratchSamplePrograms.set(lets, scratchProgram)
+    if (sourceFormulas.every(formula => !formula.usesRandom && formula.inputs?.every(name =>
+      name !== 't' && name !== 'time' && !name.startsWith('time.')))) staticSamplePrograms.add(lets)
+  }
   const standard = hasSceneMaterial(inheritedLook) || (draw.ribbon && !(inheritedLook.glow && inheritedLook.additive))
   return { ...base, origin, look: inheritedLook, dryrun, compose: true, action: 'burst',
     mode: standard ? 'standard' : 'instanced', life,
@@ -827,11 +870,21 @@ function selectionPrerequisites(where: Formula, shape: Shape, chain: Scope[]) {
 
 function cacheBinding(formula: Formula, domains: { count: number; stride: number }[], timed: boolean) {
   let time = NaN
-  let cache: (Value | undefined)[] = []
+  if (!domains.length) {
+    let value: Value | undefined
+    return (_flat: number, tickTime: number, values: Variables) => {
+      if (timed && tickTime !== time) {
+        time = tickTime
+        value = undefined
+      }
+      return value ?? (value = formula(values))
+    }
+  }
+  const cache: (Value | undefined)[] = []
   return (flat: number, tickTime: number, values: Variables) => {
     if (timed && tickTime !== time) {
       time = tickTime
-      cache = []
+      cache.fill(undefined)
     }
     let slot = 0
     for (const { count, stride } of domains) slot = slot * count + Math.floor(flat / stride) % count

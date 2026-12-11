@@ -282,7 +282,7 @@ export class Sprites {
     }
     for (const point of points) {
       const { look, position, scale, color } = point
-      if (look.light_only || hidesTrailHead(look) || (point.morphSize ?? scale) <= 0 || color[3] <= 0) continue
+      if (look.light_only || hidesTrailHead(look) || (point.morphSize ?? scale) <= 0 || color[3] <= MIN_PARTICLE_ALPHA) continue
       const age = point.age ?? 0, life = point.life ?? -1
       let appearance = appearances.get(look)
       if (!appearance || appearance.age !== age || appearance.life !== life) {

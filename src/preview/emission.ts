@@ -1,5 +1,5 @@
 import { clamp01, curveAt, mix, type RGBA } from '../command/appearance.ts'
-import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeSampleProgram, composeSelectedSamples } from '../command/compose.ts'
+import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeScratchSampleProgram, composeSamplesAreStatic, composeSelectedSamples } from '../command/compose.ts'
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, FormulaSlotLayout, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
 import { gridSeedPositions } from '../command/grid-seeds.ts'
@@ -180,11 +180,12 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   ].some(formula => formula?.usesRandom)
   // These lowered compose programs only read their sample index and time from the emitter.
   const sampleProgram = !operations.length && !phased && !command.filter && !command.kill && !look.colorFormula &&
-    command.birth === command.motion ? composeSampleProgram(command) : undefined
+    command.birth === command.motion ? composeScratchSampleProgram(command) : undefined
   const sampledColor = command.birth.has('color')
   const sampledAlpha = command.birth.has('color.a')
   const sampledScale = command.birth.has('scale')
   const canUseCache = Boolean(sampleProgram && !usesRandom)
+  const staticSamples = sampleProgram && composeSamplesAreStatic(command) && !command.follow && !trail && !subemit
   const glowLook = Boolean(look.glow) ? look : { ...look, glow: true }
   const plainLook = look.glow ? { ...look, glow: false } : look
   const childLook = look.glow === false ? look : { ...look, glow: false }
@@ -193,6 +194,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
 
   function step(state: State): State {
     const tick = state.tick + 1
+    // A static full burst can retain the previous local positions and appearance until expiry.
+    if (staticSamples && command.from === 0 && !command.updates.size &&
+      state.cursor === seeds.count && state.particles.length && tick < command.life) {
+      return { ...state, tick }
+    }
     const cached = canUseCache ? composeSampleCache(command, tick) : undefined
     const samples = cached?.length === seeds.count * COMPOSE_SAMPLE_STRIDE ? cached : undefined
     let variables = state.variables
@@ -215,7 +221,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         if (subemit || linger) removed.push(old)
         continue
       }
-      if (!curve?.live && !hasMotionRules && !old.motion && !command.follow && !trail &&
+      if (staticSamples || !curve?.live && !hasMotionRules && !old.motion && !command.follow && !trail &&
         old.velocity === zero && old.acceleration === zero) {
         next.particles.push(old)
         continue
@@ -668,7 +674,7 @@ function makeSeedReader(sample: Sample, resolve?: PointResolver): { count: numbe
 }
 
 function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, serial: number,
-  fieldQuery: ForceQuery | undefined, sampleProgram: ReturnType<typeof composeSampleProgram>, cached = false): Particle {
+  fieldQuery: ForceQuery | undefined, sampleProgram: ReturnType<typeof composeScratchSampleProgram>, cached = false): Particle {
   const p: Particle = {
     seed, born: state.tick, serial, initial: seed.pos, anchor, position: seed.pos, velocity: zero,
     acceleration: zero, color: command.look.color ?? seed.asset?.color ?? WHITE, scale: command.look.scale ?? 1,
@@ -761,7 +767,7 @@ const samplePosition: Formula = vars => vars.pos
 const storedColor = (value: number) => Number.isFinite(value) ? clamp01(value) : value
 
 function applySample(particle: Particle, values: Variables) {
-  particle.position = evaluateFormula(samplePosition, values, 'vector')
+  particle.position = [...evaluateFormula(samplePosition, values, 'vector')]
   if (values.scale !== undefined) particle.scale = values.scale as number
   const rgb = values.color as Vec3 | undefined
   const alpha = values.alpha as number | undefined

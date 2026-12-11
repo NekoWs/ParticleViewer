@@ -234,13 +234,27 @@ test('sorted billboards and ribbons share texture slots and retain draw order ac
   sprites.draw('normal')
 
   const meshes = (scene.children as Mesh[]).sort((a, b) => a.renderOrder - b.renderOrder)
-  assert.deepEqual(meshes.map(mesh => mesh.geometry.drawRange.count / 6), [5, 1])
+  assert.deepEqual(meshes.map(mesh => (mesh.geometry as InstancedBufferGeometry).instanceCount), [5, 1])
   const geometry = meshes[0].geometry
-  const tint = geometry.getAttribute('tint'), surface = geometry.getAttribute('quadSurface')
-  assert.deepEqual([0, 4, 8, 12, 16].map(i => Math.round(tint.getX(i) * 10)), [1, 2, 3, 7, 8])
-  assert.deepEqual([0, 4, 8, 12, 16].map(i => [surface.getX(i), surface.getY(i)]), [[0, 0], [1, 1], [2, 1], [0, 0], [3, 0]])
-  const uv = geometry.getAttribute('uv')
-  assert.deepEqual([0, 1, 2, 3].map(i => [uv.getX(i), uv.getY(i)]), [[.125, .25], [.125, .75], [.625, .25], [.625, .75]])
+  const tint = geometry.getAttribute('tintFrom'), surface = geometry.getAttribute('quad')
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => Math.round(tint.getX(i) * 10)), [1, 2, 3, 7, 8])
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => [surface.getX(i), surface.getY(i)]), [[0, 2], [1, 1], [2, 3], [0, 2], [3, 0]])
+  const crop = geometry.getAttribute('crop')
+  assert.deepEqual([crop.getX(0), crop.getY(0), crop.getZ(0), crop.getW(0)], [.125, .25, .625, .75])
+})
+
+test('radix depth order preserves near-coincident layers, stable ties and the through-block pass', () => {
+  const order = new ParticleOrder()
+  const near = 56 + 2 ** -35
+  assert.equal(Math.fround(near), Math.fround(56))
+  const actual: string[] = []
+  const collect = (samples: { depth: number; id: string }[]) => actual.push(...samples.map(sample => sample.id))
+  order.add([{ depth: -56, id: 'near' }, { depth: 0, id: 'zero-a' }, { depth: -near, id: 'far-a' }], false, false, collect)
+  order.add([{ depth: -near, id: 'far-b' }, { depth: -0, id: 'zero-b' }, { depth: Infinity, id: 'infinite' }], false, false, collect)
+  order.add([{ depth: -Infinity, id: 'through' }], true, false, collect)
+  order.flush()
+  order.flush()
+  assert.deepEqual(actual, ['far-a', 'far-b', 'near', 'zero-a', 'zero-b', 'infinite', 'through'])
 })
 
 test('standard centerline strands write depth only when both ends and the texture crop are opaque', () => {

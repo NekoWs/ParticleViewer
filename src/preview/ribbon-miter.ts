@@ -24,6 +24,18 @@ export class RibbonMiter {
     return offset.multiplyScalar(halfWidth / Math.max(.5, projection))
   }
 
+  additiveOffset([x, y, z]: Vec3, before: Vec3, after: Vec3, camera: Vector3, halfWidth: number) {
+    const { tangent, view, offsetVector: across } = this
+    tangent.set(after[0] - before[0], after[1] - before[1], after[2] - before[2])
+    if (tangent.lengthSq() < 1e-8) tangent.set(x - before[0], y - before[1], z - before[2])
+    across.crossVectors(tangent, view.set(camera.x - x, camera.y - y, camera.z - z)).normalize()
+    if (!(across.lengthSq() > 0)) {
+      const axis = Math.abs(tangent.y) < Math.abs(tangent.x) ? view.set(0, 1, 0) : view.set(1, 0, 0)
+      across.crossVectors(tangent, axis).normalize()
+    }
+    return across.multiplyScalar(halfWidth)
+  }
+
   private normal(target: Vector3, x: number, y: number, z: number) {
     const tangent = this.tangent.set(x, y, z)
     if (tangent.lengthSq() < 1e-8) return

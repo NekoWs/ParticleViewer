@@ -1,5 +1,4 @@
 type DepthSample = { depth: number }
-type Entry = { sample: DepthSample; group: Group }
 type NextOrder = () => number
 type Group = {
   samples: DepthSample[]
@@ -12,38 +11,133 @@ type Group = {
 // Merge only consecutive samples with the same material into a draw call.
 export class ParticleOrder {
   private readonly groups: Group[] = []
+  private readonly samples: DepthSample[] = []
+  private readonly run: DepthSample[] = []
+  private readonly counts = new Uint32Array(256)
+  private readonly bits = new DataView(new ArrayBuffer(8))
+  private key = new Uint32Array(0)
+  private high = new Uint32Array(0)
+  private low = new Uint32Array(0)
+  private owners = new Uint32Array(0)
+  private indices = new Uint32Array(0)
+  private scratch = new Uint32Array(0)
 
   add<T extends DepthSample>(samples: T[], through: boolean, additive: boolean, write: (samples: T[], nextOrder: NextOrder) => void) {
-    this.groups.push({
-      samples, through, additive,
-      // Runs merge only when their groups registered the same writer.
-      writer: write as Group['writer'],
-    })
+    if (samples.length) this.groups.push({ samples, through, additive, writer: write as Group['writer'] })
   }
 
   flush() {
     let order = 2
     const nextOrder = () => order++
-    if (this.groups.length <= 1 || this.groups.every(group => group.additive)) {
-      for (const { samples, additive, writer } of this.groups) {
-        if (!additive) samples.sort((a, b) => a.depth - b.depth)
-        writer(samples, nextOrder)
+    try {
+      if (this.groups.every(group => group.additive)) {
+        for (const { samples, writer } of this.groups) writer(samples, nextOrder)
+        return
       }
-      return
+      const length = this.groups.reduce((sum, group) => sum + group.samples.length, 0)
+      this.reserve(length)
+      // Stable partition before sorting. Each group keeps its original sample order at equal depth.
+      for (const through of [false, true]) {
+        const start = this.samples.length
+        for (let owner = 0; owner < this.groups.length; owner++) {
+          const group = this.groups[owner]
+          if (group.through !== through) continue
+          for (const sample of group.samples) {
+            const index = this.samples.length
+            this.samples.push(sample)
+            this.owners[index] = owner
+            this.indices[index] = index
+            this.bits.setFloat32(0, sample.depth || 0)
+            const raw = this.bits.getUint32(0)
+            this.key[index] = raw ^ (raw >>> 31 ? 0xffffffff : 0x80000000)
+          }
+        }
+        const end = this.samples.length
+        this.radix(this.key, start, end)
+        this.refineTies(start, end)
+      }
+      for (let start = 0; start < length;) {
+        const writer = this.groups[this.owners[this.indices[start]]].writer
+        let end = start
+        do {
+          this.run.push(this.samples[this.indices[end++]])
+        } while (end < length && this.groups[this.owners[this.indices[end]]].writer === writer)
+        writer(this.run, nextOrder)
+        this.run.length = 0
+        start = end
+      }
+    } finally {
+      this.samples.length = 0
+      this.groups.length = 0
+      this.run.length = 0
     }
-    const entries: Entry[] = []
-    for (const group of this.groups) {
-      for (const sample of group.samples) entries.push({ sample, group })
+  }
+
+  private reserve(length: number) {
+    if (this.key.length >= length) return
+    const capacity = 2 ** Math.ceil(Math.log2(length))
+    this.key = new Uint32Array(capacity)
+    this.high = new Uint32Array(capacity)
+    this.low = new Uint32Array(capacity)
+    this.owners = new Uint32Array(capacity)
+    this.indices = new Uint32Array(capacity)
+    this.scratch = new Uint32Array(capacity)
+  }
+
+  private radix(key: Uint32Array, start: number, end: number) {
+    if (end - start < 2) return
+    let order = this.indices, output = this.scratch
+    const counts = this.counts
+    for (let shift = 0; shift < 32; shift += 8) {
+      counts.fill(0)
+      for (let i = start; i < end; i++) counts[(key[order[i]] >>> shift) & 255]++
+      let next = start
+      for (let bin = 0; bin < 256; bin++) {
+        const count = counts[bin]
+        counts[bin] = next
+        next += count
+      }
+      for (let i = start; i < end; i++) {
+        const index = order[i]
+        output[counts[(key[index] >>> shift) & 255]++] = index
+      }
+      const swap = order
+      order = output
+      output = swap
     }
-    entries.sort((a, b) => Number(a.group.through) - Number(b.group.through) || a.sample.depth - b.sample.depth)
-    for (let start = 0; start < entries.length;) {
-      const { writer } = entries[start].group
-      let end = start + 1
-      while (end < entries.length && entries[end].group.writer === writer) end++
-      const run = new Array<DepthSample>(end - start)
-      for (let i = start; i < end; i++) run[i - start] = entries[i].sample
-      writer(run, nextOrder)
-      start = end
+  }
+
+  private refineTies(start: number, end: number) {
+    // Camera-space depths are computed in JS Number precision. Preserve their full
+    // order inside a Float32 bin, including depths too large for a finite Float32.
+    for (; start < end;) {
+      const key = this.key[this.indices[start]]
+      let stop = start + 1
+      let previous = this.samples[this.indices[start]].depth || 0
+      let ordered = true
+      for (; stop < end && this.key[this.indices[stop]] === key; stop++) {
+        const depth = this.samples[this.indices[stop]].depth || 0
+        ordered &&= previous <= depth
+        previous = depth
+      }
+      if (!ordered) {
+        if (stop - start === 2) {
+          const first = this.indices[start]
+          this.indices[start] = this.indices[start + 1]
+          this.indices[start + 1] = first
+        } else {
+          for (let i = start; i < stop; i++) {
+            const index = this.indices[i]
+            this.bits.setFloat64(0, this.samples[index].depth || 0)
+            const raw = this.bits.getUint32(0), sign = raw >>> 31
+            this.high[index] = raw ^ (sign ? 0xffffffff : 0x80000000)
+            this.low[index] = this.bits.getUint32(4) ^ (sign ? 0xffffffff : 0)
+          }
+          this.radix(this.low, start, stop)
+          this.radix(this.high, start, stop)
+        }
+      }
+      start = stop
     }
   }
 }
