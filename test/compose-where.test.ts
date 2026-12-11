@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { commandCompletion, formulaDraftCompletion } from '../src/command/completion.ts'
 import { parseCommand } from '../src/command/parse.ts'
+import { composeSamplingJobs } from '../src/preview/compose-sampling.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import { drawStats } from '../tools/validate.ts'
 
@@ -156,14 +157,20 @@ test('large sparse grid instantiates only its selected indices', () => {
   }
 })
 
-test('the worker cache is compact and indexes surviving draws by kept order', async () => {
+test('the worker caches selected samples with locals that shadow particle fields', async () => {
   const { composeSelectedSamples, useComposeSampleCache } = await import('../src/command/compose.ts')
-  const { composeSamplingJobs } = await import('../src/preview/compose-sampling.ts')
-  const source = compose('draw grid from 0 0 0 to 4 0 0 step 1 offset local.y (sample.index * time.s) ' +
-    'where (sample.index % 2 == 1) render points')
+  const source = compose(`
+    let light = sample.index * time.s
+    draw grid from 0 0 0 to 4 0 0 step 1 offset local.y (light)
+      where (sample.index % 2 == 1) render points {
+        look { let light = light / 4; alpha = light; }
+      }
+  `)
   const command = parsed(source)
   const model = createPreview(command)
-  const [{ emitter }] = composeSamplingJobs(command)
+  const [job] = composeSamplingJobs(command)
+  assert.ok(job)
+  const { emitter } = job
   const selection = composeSelectedSamples(emitter)
   assert.deepEqual([...selection!], [1, 3])
   const mockSelf = {
@@ -185,5 +192,20 @@ test('the worker cache is compact and indexes surviving draws by kept order', as
   assert.deepEqual([...received!.buffers[0]!.slice(0, 3)], [1, 1, 0])
   assert.deepEqual([...received!.buffers[0]!.slice(8, 11)], [3, 3, 0])
   useComposeSampleCache(emitter, tick => tick === received?.tick ? received.buffers[0] : undefined)
-  assert.deepEqual(model.frame(20).points.map(p => p.position), [[1, 1, 0], [3, 3, 0]])
+  assert.deepEqual(model.frame(20).points.map(p => [p.position, p.color[3]]), [
+    [[1, 1, 0], 0.25], [[3, 3, 0], 0.75],
+  ])
+})
+
+test('only bindings visible at the formula can replace a particle input for the worker', () => {
+  for (const body of [
+    'let light = light + time.s; draw curve vec3(light, 0, 0) render points samples 1',
+    'let color = rgb(0, 0, 0); draw curve vec3(color.r, 0, 0) render points samples 1',
+    'look { alpha = light; } repeat 1 as ring { let light = 1; draw curve vec3(light, 0, 0) render points samples 1; }',
+    'path circle radius (1); along path count 1 as ring phase (light) { let light = 1; draw dot render points samples 1; }',
+  ]) assert.equal(composeSamplingJobs(parsed(compose(body))).length, 0, body)
+
+  const alias = compose('repeat 2 as light { draw curve vec3(light.index, 0, 0) render points samples 1; }')
+  assert.equal(composeSamplingJobs(parsed(alias)).length, 1)
+  assert.deepEqual(createPreview(parsed(alias)).frame(0).points.map(p => p.position), [[0, 0, 0], [1, 0, 0]])
 })

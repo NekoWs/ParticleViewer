@@ -30,6 +30,8 @@ const offsetComponents: Record<OffsetAxis, number> = { x: 0, y: 1, z: 2, radial:
 const rootNames = ['i', 'n', 'u', 't', 'dt', 'time', 'sample', 'age', 'life', 'progress', 'pos', 'initial', 'seed',
   'velocity', 'acceleration', 'color', 'scale', 'glow', 'light', 'world', 'field', 'particle']
 const fixedAliases = new Set(['sample', 'time', 'path'])
+const particleInputs = new Set(rootNames.filter(name => name !== 'i' && name !== 't' && name !== 'time' && name !== 'sample'))
+const copyMembers = ['index', 'count', 'u'] as const
 type SampleProgram = (index: number, time: number) => Variables
 const sampleOnlyPrograms = new WeakMap<Map<string, Formula>, SampleProgram>()
 const sampleSelections = new WeakMap<Map<string, Formula>, (position?: (index: number) => Vec3) => Uint32Array>()
@@ -437,23 +439,55 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const predicateInputs = new Set(draw.where?.inputs?.flatMap(input => [input, input.split('.')[0]]))
   const shape = draw.shape
   const gridPosition = shape.kind === 'grid' ? gridSeedPositions(shape) : undefined
-  const sourceFormulas = [
-    ...chain.flatMap(scope => [
-      ...scope.lets.map(binding => binding.formula),
-      ...scope.rotations.map(rotation => rotation.angle),
-      scope.guide?.radius,
-      scope.copy?.phase,
-      ...scope.paint?.lets.map(binding => binding.formula) ?? [],
-    ]),
-    ...draw.paint?.lets.map(binding => binding.formula) ?? [],
-    ...[...paintFields.values()].map(x => x.formula),
-    ...draw.offsets.map(x => x[1]),
-    ...(shape.kind === 'circle' ? [shape.radius] : shape.kind === 'curve'
-      ? [shape.position] : shape.kind === 'path' || shape.kind === 'radial' ? [shape.start, shape.end] : []),
-  ]
+  const sourceFormulas: Formula[] = []
+  const locals = new Set<string>()
+  let sampleOnly = shape.kind !== 'figure'
+
+  function addFormula(formula: Formula | undefined, visible = locals) {
+    if (!formula) return
+    sourceFormulas.push(formula)
+    // A qualified read can still address a built-in member after a bare let shadows its root.
+    if (sampleOnly && formula.inputs?.some(input => particleInputs.has(input.split('.')[0]) && !visible.has(input))) {
+      sampleOnly = false
+    }
+  }
+
+  function addBindings(bindings: Binding[], visible: Set<string>) {
+    for (const { name, formula } of bindings) {
+      addFormula(formula, visible)
+      visible.add(name)
+    }
+  }
+
+  function addPaint(scope: typeof paintScopes[number]) {
+    if (!scope.paint) return
+    const visible = new Set(locals)
+    addBindings(scope.paint.lets, visible)
+    for (const [, formula] of colorsByScope.get(scope) ?? []) addFormula(formula, visible)
+  }
+
+  for (const scope of chain) {
+    if (scope.copy) {
+      for (const member of copyMembers) locals.add(scope.copy.name + '.' + member)
+      addFormula(scope.copy.phase)
+    }
+    addBindings(scope.lets, locals)
+    addFormula(scope.guide?.radius)
+    for (const { angle } of scope.rotations) addFormula(angle)
+    addPaint(scope)
+  }
+  if (shape.kind === 'circle') addFormula(shape.radius)
+  else if (shape.kind === 'curve') addFormula(shape.position)
+  else if (shape.kind === 'path' || shape.kind === 'radial') {
+    addFormula(shape.start)
+    addFormula(shape.end)
+  }
+  for (const [, formula] of draw.offsets) addFormula(formula)
+  if (draw.paint) addPaint(paintScopes[paintScopes.length - 1])
+
   const numeric = new Set(['sample.index', 'sample.ordinal', 'sample.count', 'sample.u', 'sample.pos.x', 'sample.pos.y',
     'sample.pos.z', 'time.ms', 'time.s', 'time.deltaTicks', 'path.u'])
-  for (const { copy } of chain) if (copy) for (const key of ['index', 'count', 'u']) numeric.add(copy.name + '.' + key)
+  for (const { copy } of chain) if (copy) for (const key of copyMembers) numeric.add(copy.name + '.' + key)
   const definitions = new Map<string, Formula[]>()
   for (const { name, formula } of [...chain.flatMap(scope => scope.lets), ...paintScopes.flatMap(scope => scope.paint?.lets ?? [])]) {
     const writers = definitions.get(name)
@@ -461,12 +495,13 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     else definitions.set(name, [formula])
   }
   for (const input of ['i', 't']) if (!definitions.has(input)) numeric.add(input)
-  // A name can reuse a number slot only if every scope that writes it produces a number.
+  // A number slot needs numeric writers and must not replace an input read before shadowing.
   for (const [name, writers] of definitions) {
-    if (!rootNames.includes(name) && writers.every(formula => formulaReturnsNumber(formula, numeric))) numeric.add(name)
+    if ((!rootNames.includes(name) || sampleOnly && particleInputs.has(name)) &&
+      writers.every(formula => formulaReturnsNumber(formula, numeric))) numeric.add(name)
   }
   const slots = new FormulaSlotLayout(numeric)
-  for (const formula of sourceFormulas) if (formula) slots.bind(formula)
+  for (const formula of sourceFormulas) slots.bind(formula)
   const where = draw.where
   const offsets = draw.offsets.map(([axis, formula]) => ({
     component: offsetComponents[axis], direction: axis === 'x' || axis === 'y' || axis === 'z' ? undefined : axis,
@@ -484,7 +519,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   const writeMillis = slots.writer('t')
   const frameSlots = slots.frame()
   const scopePrograms = chain.map(scope => ({
-    copyWriters: scope.copy && (['index', 'count', 'u'] as const).map(key => {
+    copyWriters: scope.copy && copyMembers.map(key => {
       const path = scope.copy!.name + '.' + key
       return [key, slots.writer(path, { fromInput: true, keepRecord: predicateInputs.has(path) })] as const
     }),
@@ -501,7 +536,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     ...dimensions.map((count, index) => ({ count, stride: strides[index] }))]
   let staticCacheBudget = 32_768
   const bindings = chain.map((scope, index) => {
-    if (scope.copy) for (const key of ['index', 'count', 'u']) {
+    if (scope.copy) for (const key of copyMembers) {
       dependence.set(scope.copy.name + '.' + key, 1 << (index + 2))
     }
     return scope.lets.map(({ name, formula }) => {
@@ -680,7 +715,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     return results
   }
   compute.offset = draw.at
-  if (sourceFormulas.some(formula => formula?.usesRandom)) compute.usesRandom = true
+  if (sourceFormulas.some(formula => formula.usesRandom)) compute.usesRandom = true
   const sample = draw.shape.kind === 'figure'
     ? { kind: 'figure' as const, count, samples: draw.samples, figure: draw.shape.figure }
     : { kind: 'count' as const, count }
@@ -700,9 +735,7 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
       return indexes
     })
   }
-  const otherRoots = new Set(rootNames.filter(name => name !== 'i' && name !== 't' && name !== 'time' && name !== 'sample'))
-  if (draw.shape.kind !== 'figure' && sourceFormulas.every(formula =>
-    !formula?.inputs?.some(input => otherRoots.has(input.split('.')[0])))) sampleOnlyPrograms.set(lets, sampleProgram)
+  if (sampleOnly) sampleOnlyPrograms.set(lets, sampleProgram)
   const standard = hasSceneMaterial(inheritedLook) || (draw.ribbon && !(inheritedLook.glow && inheritedLook.additive))
   return { ...base, origin, look: inheritedLook, dryrun, compose: true, action: 'burst',
     mode: standard ? 'standard' : 'instanced', life,
