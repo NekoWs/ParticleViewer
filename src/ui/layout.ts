@@ -89,7 +89,7 @@ export function mountLayout(root: HTMLElement) {
                 </div>
               </div>
               ${button('inspect-command', 'chart', 'editor.inspect', 'icon-button touch-inspect', ' aria-haspopup="dialog"')}
-              <input id="command-file" type="file" accept=".mcfunction,.txt,text/plain" hidden />
+              <input id="command-file" type="file" accept=".mcfunction,.txt,text/plain,.png,.jpg,.jpeg,.webp" hidden />
               <div class="button-row editor-actions" id="editor-actions">
                 ${button('open-command', 'folder', 'editor.open')}
                 ${button('format-command', 'format', 'editor.format', 'icon-button', ' aria-keyshortcuts="Alt+Shift+F"')}
@@ -254,9 +254,12 @@ export function mountLayout(root: HTMLElement) {
       </div>
       <div class="share-body">
         <label class="share-option"><input type="checkbox" id="share-timeline" checked><span data-i18n="share.timeline"></span></label>
+        <label class="share-option"><input type="checkbox" id="share-view" checked><span data-i18n="share.view"></span></label>
+        <label class="share-option"><input type="checkbox" id="share-visual-code"><span data-i18n="share.visualCode"></span></label>
         <textarea id="share-value" class="share-value" readonly hidden rows="3" data-label="share.value"></textarea>
         <p class="share-status" id="share-status" role="status" hidden></p>
         <div class="share-actions">
+          <button type="button" id="share-png"><i data-icon="download"></i><span data-i18n="share.png"></span></button>
           <button type="button" id="share-iframe"><i data-icon="code"></i><span data-i18n="share.iframe"></span></button>
           <button type="button" id="share-link"><i data-icon="copy"></i><span data-i18n="share.link"></span></button>
         </div>

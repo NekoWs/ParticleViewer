@@ -512,7 +512,7 @@ body:has(#app[data-preview-only=true]) { min-width: 0; }
 :is(.share-dialog, .export-dialog)::backdrop { background: #07080bbc; }
 :is(.share-body, .export-body) { display: grid; gap: 13px; padding: 14px; }
 .share-option { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: .86rem; cursor: pointer; }
-.share-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.share-option input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 :is(.share-actions, .export-actions) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 :is(.share-actions, .export-actions) button { min-height: 35px; gap: 7px; padding: 4px 10px; border: 1px solid var(--edge-light); border-radius: 6px; background: var(--surface-raised); cursor: pointer; font-size: .81rem; }
 :is(.share-actions, .export-actions) button:hover { background: #30343f; }

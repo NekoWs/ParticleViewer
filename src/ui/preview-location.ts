@@ -1,4 +1,6 @@
-export function previewLocation(search: string) {
+import { decodeBase64Url, decodeSharePayload, encodeBase64Url, encodeSharePayload, type ShareState } from './share-payload.ts'
+
+export function previewLocation(search: string, hash = '') {
   const parameters = new URLSearchParams(search)
   const flag = (name: string, fallback: boolean) => {
     const value = parameters.get(name)?.toLowerCase()
@@ -7,18 +9,24 @@ export function previewLocation(search: string) {
     return fallback
   }
   const only = flag('preview', false)
+  const timeline = !only || flag('timeline', true)
+  const encoded = new URLSearchParams(hash.replace(/^#/, '')).get('p')
+  const bytes = encoded && decodeBase64Url(encoded)
+  const shared = bytes ? decodeSharePayload(bytes) : null
   return {
     only,
-    timeline: !only || flag('timeline', true),
-    autoplay: flag('autoplay', only),
-    command: parameters.get('command') ?? undefined,
+    timeline,
+    autoplay: flag('autoplay', only && (shared?.tick === undefined || !timeline)),
+    command: shared?.source ?? parameters.get('command') ?? undefined,
+    ...(shared?.camera === undefined ? {} : { camera: shared.camera }),
+    ...(shared?.tick === undefined ? {} : { tick: shared.tick }),
   }
 }
 
-export function previewLink(base: string, command: string, timeline: boolean) {
+export function previewLink(base: string, state: ShareState, timeline: boolean) {
   const url = new URL(base)
-  url.search = new URLSearchParams({ preview: '1', timeline: timeline ? '1' : '0', command }).toString()
-  url.hash = ''
+  url.search = new URLSearchParams({ preview: '1', timeline: timeline ? '1' : '0' }).toString()
+  url.hash = 'p=' + encodeBase64Url(encodeSharePayload(state))
   return url.href
 }
 

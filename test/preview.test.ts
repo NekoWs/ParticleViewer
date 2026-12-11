@@ -303,25 +303,53 @@ test('embedded playback wraps without stopping and regular playback ends at its 
   assert.equal(player.playing, false)
 })
 
-test('shared preview links round-trip the entire editor source and iframe attributes are escaped', () => {
-  const command = '/pdraw draw circle look color #12345680\n# 示例 & +'
-  const url = previewLink('https://example.test/studio?autoplay=0#editor', command, false)
-  assert.deepEqual(previewLocation(new URL(url).search), { only: true, timeline: false, autoplay: true, command })
-  assert.equal(new URL(url).hash, '')
-  assert.match(previewIframe(url, '3D "scene"'), /timeline=0&amp;command=/)
-  assert.match(previewIframe(url, '3D "scene"'), /title="3D &quot;scene&quot;"/)
+test('compressed preview links keep long scripts, camera and time in the fragment', () => {
+  const source = Array.from({ length: 4000 }, (_, index) =>
+    `/pdraw draw circle look color #12345680\n# 示例 & + ${index}\r\n`).join('')
+  const camera = [12.34567, -3.2211, 9, 0, 1.10023, 2, 38.1234] as const
+  const tick = 487.125
+  const url = new URL(previewLink('https://example.test/studio?autoplay=0#editor', { source, camera, tick }, true))
+  assert.equal(url.search, '?preview=1&timeline=1')
+  assert.match(url.hash, /^#p=[a-zA-Z0-9_-]+$/)
+  assert.ok(url.href.length < source.length / 5)
+  assert.deepEqual(previewLocation(url.search, url.hash), {
+    only: true, timeline: true, autoplay: false, command: source,
+    camera: [12.346, -3.221, 9, 0, 1.1, 2, 38.123], tick,
+  })
+  assert.match(previewIframe(url.href, '3D "scene"'), /timeline=1#p=/)
+  assert.match(previewIframe(url.href, '3D "scene"'), /title="3D &quot;scene&quot;"/)
 })
 
-test('opening a shared preview in the editor preserves the source and resets playback options', () => {
-  const command = '/pdraw draw circle look color #12345680\n# 示例 & +'
-  const shared = new URL(previewLink('https://example.test/studio/', command, false))
+test('opening a shared preview in the editor preserves the script, camera and tick', () => {
+  const source = '/pdraw draw circle look color #12345680\n# 示例 & +'
+  const camera = [10, -3, 9, 0, 1, 2, 42] as const
+  const tick = 17.5
+  const shared = new URL(previewLink('https://example.test/studio/', { source, camera, tick }, false))
+  assert.equal(previewLocation(shared.search, shared.hash).autoplay, true)
   shared.searchParams.set('autoplay', '1')
   shared.searchParams.set('ref', 'gallery')
   const editor = new URL(editorLink(shared.href))
-  assert.deepEqual(previewLocation(editor.search), { only: false, timeline: true, autoplay: false, command })
-  assert.deepEqual([...editor.searchParams.keys()], ['command', 'ref'])
+  assert.equal(editor.hash, shared.hash)
+  assert.deepEqual(previewLocation(editor.search, editor.hash), {
+    only: false, timeline: true, autoplay: false, command: source, camera, tick,
+  })
+  assert.deepEqual([...editor.searchParams.keys()], ['ref'])
   assert.equal(editor.searchParams.get('ref'), 'gallery')
   assert.equal(editor.pathname, '/studio/')
+})
+
+test('standalone and embedded legacy command queries still work with other fragments', () => {
+  const command = '/pdraw draw circle look color #12345680\n# 示例 & +'
+  const old = new URL('https://example.test/studio/?preview=1&autoplay=0&timeline=0')
+  old.searchParams.set('command', command)
+  assert.deepEqual(previewLocation(old.search, '#p=corrupt'), { only: true, timeline: false, autoplay: false, command })
+  const editor = new URL(editorLink(old.href))
+  assert.deepEqual(previewLocation(editor.search, '#section'), { only: false, timeline: true, autoplay: false, command })
+  assert.equal(editor.searchParams.get('command'), command)
+  const shared = new URL(previewLink(old.href, { source: command }, false))
+  const iframe = previewIframe(shared.href, 'PV')
+  assert.match(iframe, /preview=1&amp;timeline=0#p=/)
+  assert.deepEqual(previewLocation(shared.search, shared.hash), { only: true, timeline: false, autoplay: true, command })
 })
 
 test('player shortcuts skip one second while playing, or pause on a shifted single-frame step', () => {

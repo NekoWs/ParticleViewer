@@ -132,7 +132,7 @@ Use `glow additive`, `glow normal`, or `glow none` in a flat `draw` or `emitter`
 
 ## Share and embed a scene
 
-Use **Copy preview link** in the scene toolbar. Choose whether to show playback controls, then copy either the link or the iframe snippet. Both include the current editor contents.
+Use **Share preview** in the scene toolbar to copy a link or iframe snippet. Both carry the compressed script in the `#p=` fragment, which stays in the browser. You can include the current camera and playback time and choose whether to show playback controls.
 
 When you open a preview link directly, select **Open in editor** in the upper-right corner to edit the shared command.
 
@@ -140,8 +140,11 @@ When you open a preview link directly, select **Open in editor** in the upper-ri
 | --- | --- |
 | `preview=1` | Fill the page or iframe with the 3D scene |
 | `timeline=0` | Hide playback controls in preview mode. Use `timeline=1` to show them |
-| `autoplay=0` | Start paused. Preview mode otherwise plays and loops automatically |
-| `command` | URL-encoded command or script. Omit it to load the default example |
+| `autoplay` | Use `1` to play and loop or `0` to start paused. A shared time starts paused when playback controls are visible |
+| `#p=` | Compressed share data with the script and optional camera and time |
+| `command` | Legacy URL-encoded command or script. The default example loads when neither form specifies a script |
+
+Existing embeds can still use `command`.
 
 ```html
 <iframe
@@ -154,6 +157,10 @@ When you open a preview link directly, select **Open in editor** in the upper-ri
 ```
 
 Replace the local origin with your hosted URL when embedding on a remote page.
+
+**Save share PNG** captures the current view and stores the script, camera and time in PNG metadata. PNG filmstrips also carry this metadata. Enable the optional visual code when sending a share image through a chat app that recompresses images. If the compressed script exceeds 2.5 KiB, send the original PNG file to preserve the metadata.
+
+Open or drop a share image in the editor, or paste it from the clipboard. The editor also opens and drops `.mcfunction` scripts.
 
 ## Render from the command line
 

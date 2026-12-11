@@ -25,6 +25,8 @@ import { editorLink, previewLocation } from './ui/preview-location.ts'
 import { playerControls } from './ui/player-controls.ts'
 import { commandCopy } from './ui/command-copy.ts'
 import { sharePreview } from './ui/share-preview.ts'
+import { readShareImage } from './ui/share-image.ts'
+import type { ShareState } from './ui/share-payload.ts'
 import { exportPreview } from './ui/export-preview.ts'
 import { textureLibrary } from './ui/textures.ts'
 import { dockWorkspace } from './ui/workspace.ts'
@@ -36,7 +38,7 @@ import { phoneTools } from './ui/phone-tools.ts'
 import { animateDialogEscapes } from './ui/dialog-motion.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
-const locationOptions = previewLocation(window.location.search)
+const locationOptions = previewLocation(window.location.search, window.location.hash)
 const initialCommand = locationOptions.command ?? examples[0].command
 root.dataset.previewOnly = String(locationOptions.only)
 mountLayout(root)
@@ -88,6 +90,7 @@ let autoStart = locationOptions.autoplay
 let previousTick = -1
 let previousTime = performance.now()
 let pendingCommand: { source: string; typing?: boolean; readyAt?: number } | undefined
+let viewToRestore: ShareState | undefined
 let preparingFrame = false
 let pendingSeek = false
 let selected: ExampleId | undefined
@@ -132,16 +135,24 @@ const editor = makeEditor(get('editor'), initialCommand, (source, typing) => {
     })
     return true
   }, skipped => toast(skipped ? 'editor.formatPartial' : 'editor.formatted'))
+if (locationOptions.camera || locationOptions.tick !== undefined) {
+  viewToRestore = { source: editor.source, camera: locationOptions.camera, tick: locationOptions.tick }
+}
 const wrapButton = get<HTMLButtonElement>('wrap-lines')
 const syncWrapButton = () => wrapButton.setAttribute('aria-pressed', String(editor.lineWrapping))
 wrapButton.addEventListener('click', () => { editor.toggleLineWrapping(); syncWrapButton() })
 syncWrapButton()
 const loadPoints = pointAssets(assets, () => { pendingCommand ??= { source: editor.source } })
 commandCopy(get('copy'), get('copy-commands-dialog'), () => editor.source)
-sharePreview(shareButton, get('share-dialog'), () => editor.source)
-const exportScene = () => viewport && preview?.duration && !issue && !pendingCommand && !preparingFrame
-  ? { preview, viewport } : undefined
-exportPreview(exportButton, get('export-dialog'), exportScene, () => assets.prepareActive())
+const shareState = (): ShareState => ({ source: editor.source, camera: viewport?.cameraPose(), tick: player.frame })
+const currentScene = () => viewport && preview && !issue && !pendingCommand && !preparingFrame
+  ? { preview, viewport, frame } : undefined
+const exportScene = () => {
+  const current = currentScene()
+  return current?.preview.duration ? current : undefined
+}
+sharePreview(shareButton, get('share-dialog'), shareState, currentScene)
+exportPreview(exportButton, get('export-dialog'), exportScene, () => assets.prepareActive(), shareState)
 if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
 const library = textureLibrary(assets, () => { pendingCommand ??= { source: editor.source } }, toast)
 const languages = languagePicker(get('language-control'), refreshLocale)
@@ -156,6 +167,8 @@ function write(id: string, value: string) {
 }
 
 function refreshCommand(source: string, reset = false, typing = false) {
+  if (viewToRestore?.source !== source) viewToRestore = undefined
+  const shared = viewToRestore
   const example = examples.find(example => example.command === source)
   const parsed = parseCommand(source)
   issue = parsed.issue
@@ -172,12 +185,15 @@ function refreshCommand(source: string, reset = false, typing = false) {
         assets.reload()
       } else if (!model.reloadTextures) lastReload = ''
       player.replace(model.duration, reset)
+      if (shared?.tick !== undefined) player.seek(shared.tick)
       if (autoStart && model.duration > 0) {
-        player.toggle()
+        if (player.frame < player.duration) player.toggle()
         autoStart = false
       }
-      viewport?.setPreview(model, reset, reset && example && !model.camera ? model.frame(example.poster) : undefined)
-      preparingFrame = !reset && player.frame > 0 && Boolean(model.prepareFrame)
+      const framing = reset && example && !model.camera && !shared?.camera ? model.frame(example.poster) : undefined
+      viewport?.setPreview(model, reset, framing, shared?.camera)
+      viewToRestore = undefined
+      preparingFrame = player.frame > 0 && Boolean(model.prepareFrame)
       previousTick = -1
     } catch (error) {
       issue = error instanceof CommandIssue ? error : new CommandIssue('issue.internal', source.length)
@@ -310,6 +326,7 @@ function chooseExample(id: string, touch: boolean) {
   if (!example) return
   if (editor.source !== example.command) editor.replace(example.command, !touch)
   pendingCommand = undefined
+  viewToRestore = undefined
   refreshCommand(example.command, true)
 }
 
@@ -340,17 +357,23 @@ get('clear').addEventListener('click', event => editor.replace('', !touchActivat
 const commandFile = get<HTMLInputElement>('command-file')
 const commandDrop = get('command-drop')
 let latestCommandImport = 0
-async function importCommand(file: File) {
+const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)
+async function importCommand(file: File, image = isImageFile(file)) {
   const request = ++latestCommandImport
   try {
-    const source = await file.text()
+    const state = image ? await readShareImage(file) : { source: await file.text() }
     if (request !== latestCommandImport) return
-    editor.replace(source)
+    if (!state) {
+      toast('editor.imageOpenError')
+      return
+    }
+    editor.replace(state.source)
     pendingCommand = undefined
+    viewToRestore = image ? { ...state, source: editor.source } : undefined
     refreshCommand(editor.source, true)
-    toast('editor.opened')
+    toast(image ? 'editor.imageOpened' : 'editor.opened')
   } catch {
-    if (request === latestCommandImport) toast('editor.openError')
+    if (request === latestCommandImport) toast(image ? 'editor.imageOpenError' : 'editor.openError')
   }
 }
 get('open-command').addEventListener('click', () => commandFile.click())
@@ -383,8 +406,18 @@ if (!locationOptions.only) {
     event.stopPropagation()
     if (dialogOpen()) return
     if (files.length !== 1) toast('editor.dropMultiple')
-    else if (!/\.mcfunction$/i.test(files[0].name)) toast('editor.dropUnsupported')
+    else if (!isImageFile(files[0]) && !/\.mcfunction$/i.test(files[0].name)) toast('editor.dropUnsupported')
     else void importCommand(files[0])
+  }, true)
+  document.addEventListener('paste', event => {
+    const clipboard = event.clipboardData
+    if (!clipboard) return
+    const image = Array.from(clipboard.files).find(isImageFile)
+      ?? Array.from(clipboard.items).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+    if (!image) return
+    event.preventDefault()
+    event.stopPropagation()
+    void importCommand(image, true)
   }, true)
 }
 get('inspect-command').addEventListener('click', () => {

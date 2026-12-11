@@ -6,6 +6,8 @@ import { FilmstripIssue, MAX_FILMSTRIP_SAMPLES, filmstripTimes, parseFilmstripTi
 import { TICKS_PER_SECOND, type Preview } from '../preview/model.ts'
 import type { Viewport } from '../preview/viewport.ts'
 import { closeDialog, openDialog } from './dialog-motion.ts'
+import { downloadBlob, encodeSharePng } from './share-image.ts'
+import { encodeSharePayload, type ShareState } from './share-payload.ts'
 
 type Format = 'mp4' | 'png'
 type FilmstripPlan = { times: number[]; columns: number }
@@ -76,7 +78,8 @@ async function encodeMp4(canvas: HTMLCanvasElement, seconds: number, bitrate: nu
 }
 
 export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElement,
-  scene: () => { preview: Preview; viewport: Viewport } | undefined, prepareAssets: () => Promise<string[]>) {
+  scene: () => { preview: Preview; viewport: Viewport } | undefined, prepareAssets: () => Promise<string[]>,
+  shareState: () => ShareState) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#' + id)!
   const start = get<HTMLInputElement>('export-start')
   const end = get<HTMLInputElement>('export-end')
@@ -260,27 +263,19 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     try {
       const view = viewport.captureView(format === 'mp4' ? settings : undefined)
       if ('dispose' in view) disposeView = view.dispose
+      const payload = plan && encodeSharePayload(shareState())
       await requireAssets(signal)
       let blob: Blob
-      if (plan) {
+      if (plan && payload) {
         const canvas = await renderFilmstrip(preview, view, plan, report)
-        blob = await new Promise<Blob>((resolve, reject) => {
-          canvas.toBlob(value => value ? resolve(value) : reject(new Error('PNG encoding failed')), 'image/png')
-        })
+        blob = await encodeSharePng(canvas, payload)
       } else {
         const output = sceneCanvas(view.width, view.height)
         const draw = (time: number) => view.draw(preview.frame((from + time) * TICKS_PER_SECOND), output.draw)
         blob = await encodeMp4(output.canvas, seconds, Math.round(rate * 1_000_000), draw, report, signal)
       }
       signal.throwIfAborted()
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      link.href = url
-      link.download = format === 'mp4' ? 'particle-viewer.mp4' : 'particle-viewer-filmstrip.png'
-      dialog.append(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+      downloadBlob(dialog, blob, format === 'mp4' ? 'particle-viewer.mp4' : 'particle-viewer-filmstrip.png')
       show(t('export.downloaded'))
     } catch (error) {
       if (dialog.open && dialog.dataset.closing === undefined) {

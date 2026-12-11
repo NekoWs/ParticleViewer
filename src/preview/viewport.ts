@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { suppressOrbitContextMenu } from './orbit-context-menu.ts'
 import { MAX_PARTICLES, type Vec3 } from '../command/input.ts'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
+import type { ShareCamera } from '../ui/share-payload.ts'
 import { renderSurface, type SceneGrid, type SceneSize } from './render-surface.ts'
 import { sceneBounds } from './scene-bounds.ts'
 import { EMPTY_FRAME, type Frame, type Preview } from './model.ts'
@@ -63,10 +64,26 @@ export class Viewport {
     this.dirty = true
   }
 
-  setPreview(preview: Preview | undefined, fit = false, framing?: Frame) {
+  setPreview(preview: Preview | undefined, fit = false, framing?: Frame, camera?: ShareCamera) {
     this.preview = preview
     const shot = preview?.camera
-    if (shot && (fit || JSON.stringify(shot) !== JSON.stringify(this.shot))) {
+    if (camera) {
+      this.shot = shot
+      this.focus = undefined
+      this.smoothing = shot?.smooth ?? 13
+      // Clear pending orbit inertia before applying the imported pose.
+      this.controls.enableDamping = false
+      this.controls.update()
+      const [x, y, z, tx, ty, tz, fov] = camera
+      this.camera.position.set(x, y, z)
+      this.controls.target.set(tx, ty, tz)
+      this.camera.fov = fov
+      this.camera.updateProjectionMatrix()
+      this.controls.update()
+      this.controls.enableDamping = true
+      this.hasFramed = true
+      this.dirty = true
+    } else if (shot && (fit || JSON.stringify(shot) !== JSON.stringify(this.shot))) {
       this.shot = shot
       this.camera.fov = shot.fov
       this.camera.updateProjectionMatrix()
@@ -149,6 +166,12 @@ export class Viewport {
 
   get aspect() { return this.camera.aspect }
   get mode() { return this.surface.mode }
+
+  cameraPose(): ShareCamera {
+    const { position, fov } = this.camera
+    const { target } = this.controls
+    return [position.x, position.y, position.z, target.x, target.y, target.z, fov]
+  }
 
   supportsCaptureSize(size: SceneSize) {
     return this.surface.scene.supportsCaptureSize(size)
