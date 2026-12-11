@@ -2,8 +2,9 @@ import { blockLookWords, glowModes, hasSceneMaterial, type Look } from './appear
 import { BlockInput, setOnce } from './block.ts'
 import { readComposeFigure, shapes, type Figure } from './draw.ts'
 import { parseEmitter, type EmitterCommand } from './emitter.ts'
-import { evaluateFormula, formulaReturnsNumber, FormulaSlotLayout, formulaScopeSnapshot, reservedFormulaConstant, resetFormulaLocals,
-  validFormulaIdentifier, type Formula, type FormulaInspection, type Value, type Variables } from './formula.ts'
+import { compileNumericFormulaSteps, evaluateFormula, formulaReturnsBoolean, formulaReturnsNumber, FormulaSlotLayout, formulaScopeSnapshot,
+  reservedFormulaConstant, resetFormulaLocals, validFormulaIdentifier, type Formula, type FormulaInspection,
+  type NumericFormulaStep, type Value, type Variables } from './formula.ts'
 import { gridSeedPositions } from './grid-seeds.ts'
 import { CommandInput, CommandIssue, MAX_COMPOSE_SAMPLES, type Vec3 } from './input.ts'
 
@@ -35,6 +36,8 @@ const copyMembers = ['index', 'count', 'u'] as const
 type SampleProgram = (index: number, time: number) => Variables
 const sampleOnlyPrograms = new WeakMap<Map<string, Formula>, SampleProgram>()
 const scratchSamplePrograms = new WeakMap<Map<string, Formula>, SampleProgram>()
+type PackedSampleProgram = (index: number, time: number, output: Float64Array | Float32Array, offset: number) => void
+const packedSamplePrograms = new WeakMap<Map<string, Formula>, PackedSampleProgram>()
 const staticSamplePrograms = new WeakSet<Map<string, Formula>>()
 const sampleSelections = new WeakMap<Map<string, Formula>, (position?: (index: number) => Vec3) => Uint32Array>()
 
@@ -52,6 +55,33 @@ export function composeSampleProgram(command: EmitterCommand) {
 /** The returned sample is borrowed until the next call. */
 export function composeScratchSampleProgram(command: EmitterCommand) {
   return scratchSamplePrograms.get(command.lets)
+}
+
+export function composePackedSampleProgram(command: EmitterCommand) {
+  return packedSamplePrograms.get(command.lets)
+}
+
+export function writeComposeSamples(command: EmitterCommand, count: number, time: number, output: Float64Array,
+  selection?: Uint32Array) {
+  const evaluate = composeScratchSampleProgram(command)!
+  const packed = composePackedSampleProgram(command)
+  for (let i = 0; i < count; i++) {
+    const index = selection?.[i] ?? i
+    const offset = i * COMPOSE_SAMPLE_STRIDE
+    if (packed) {
+      try {
+        packed(index, time, output, offset)
+        continue
+      } catch { /* Preserve the original formula error and its location. */ }
+    }
+    const sample = evaluate(index, time)
+    const position = sample.pos as Vec3
+    const color = sample.color as Vec3 | undefined
+    output.set(position, offset)
+    if (color) output.set(color, offset + 3)
+    output[offset + 6] = (sample.alpha as number | undefined) ?? NaN
+    output[offset + 7] = (sample.scale as number | undefined) ?? NaN
+  }
 }
 
 export function composeSamplesAreStatic(command: EmitterCommand) {
@@ -776,6 +806,8 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
   if (sampleOnly) {
     sampleOnlyPrograms.set(lets, sampleProgram)
     scratchSamplePrograms.set(lets, scratchProgram)
+    const packed = compilePackedCurve(draw, chain, strides, colorsByScope)
+    if (packed) packedSamplePrograms.set(lets, packed)
     if (sourceFormulas.every(formula => !formula.usesRandom && formula.inputs?.every(name =>
       name !== 't' && name !== 'time' && !name.startsWith('time.')))) staticSamplePrograms.add(lets)
   }
@@ -784,6 +816,162 @@ function lower(draw: Draw, chain: Scope[], name: string, origin: Vec3, count: nu
     mode: standard ? 'standard' : 'instanced', life,
     sample, rate: count, maximum: count, strand: draw.ribbon ? draw.samples : 0,
     lets, birth: motion, motion }
+}
+
+function compilePackedCurve(draw: Draw, chain: Scope[], strides: number[],
+  colorsByScope: ReadonlyMap<{ paint?: Paint; lets: Binding[] }, [ColorField, Formula][]>) {
+  if (draw.shape.kind !== 'curve' || draw.offsets.length ||
+    chain.some(scope => scope.guide || scope.copy?.guide || scope.rotations.length) ||
+    chain.slice(0, draw.paint ? undefined : -1).some(scope => colorsByScope.has(scope))) return
+  const fields = draw.paint ? [...colorsByScope.values()].at(-1) : colorsByScope.get(chain.at(-1)!)
+  const paint = draw.paint ?? chain.at(-1)?.paint
+  const occupiedRoots = new Set(['sample', 'time', ...chain.flatMap(scope => scope.copy ? [scope.copy.name] : [])])
+  const inputs = new Map<string, number>()
+  const vectors = new Map<string, number[]>()
+  const booleans = new Set<string>()
+  const dependence: number[] = []
+  const locals: string[] = []
+  const setup: string[] = [`const index = flat % ${draw.samples};`]
+  const dimensions = [{ mask: 1, count: draw.samples, index: 'index', stride: 1 }]
+  const domains = new Map<number, { count: number; index: string; flat: (index: number) => number }>()
+  const domainFor = (mask: number) => {
+    if (mask < 0 || mask & 4 || (mask & 3) === 3) return
+    const key = mask & ~2
+    const existing = domains.get(key)
+    if (existing) return existing
+    let count = 1
+    const axes = dimensions.filter(axis => key & axis.mask).map(axis => {
+      const stride = count
+      count *= axis.count
+      return { axis, stride }
+    })
+    if ((mask & 2) && count > 1024) return
+    const domain = {
+      count,
+      index: axes.map(({ axis, stride }) => `(${axis.index}) * ${stride}`).join(' + ') || '0',
+      flat: (index: number) => axes.reduce((flat, { axis, stride }) =>
+        flat + Math.floor(index / stride) % axis.count * axis.stride, 0),
+    }
+    domains.set(key, domain)
+    return domain
+  }
+  const allocate = (name: string, mask: number) => {
+    const slot = locals.length
+    const local = `v${slot}`
+    locals.push(local)
+    dependence.push(mask)
+    inputs.set(name, slot)
+    return local
+  }
+  const input = (name: string, expression: string, mask = 0) => {
+    setup.push(`${allocate(name, mask)} = ${expression};`)
+  }
+  input('sample.index', 'index', 1)
+  inputs.set('sample.ordinal', inputs.get('sample.index')!)
+  input('sample.count', String(draw.samples))
+  input('sample.u', `index / ${Math.max(1, draw.samples - 1)}`, 1)
+  input('i', 'flat', 4)
+  input('time.ms', 'time', 2)
+  inputs.set('t', inputs.get('time.ms')!)
+  input('time.s', 'time / 1000', 2)
+  input('time.deltaTicks', '1')
+
+  const steps: NumericFormulaStep[] = []
+  const hoisted = new Map<number, { steps: NumericFormulaStep[]; writes: string[] }>()
+  const cachedReads: { target: string; index: string; mask: number; boolean: boolean }[] = []
+  let cachedWidth = 0
+  const scope = () => ({ inputs: new Map(inputs), vectors: new Map(vectors), booleans: new Set(booleans) })
+  const bind = ({ name, formula }: Binding) => {
+    if (occupiedRoots.has(name) || !formula.inputs || formula.usesRandom) return false
+    const before = scope()
+    const numeric = new Set([...inputs.keys()].filter(name => !booleans.has(name)))
+    const boolean = formulaReturnsBoolean(formula, booleans, numeric)
+    const vector = !boolean && !formulaReturnsNumber(formula, numeric)
+    const mask = formula.inputs.reduce((mask, name) =>
+      mask | (dependence[before.inputs.get(name) ?? before.vectors.get(name)?.[0] ?? -1] ?? -1), 0)
+    const members = [['x', 'r'], ['y', 'g'], ['z', 'b']]
+    for (const names of members) for (const member of names) inputs.delete(name + '.' + member)
+    inputs.delete(name)
+    vectors.delete(name)
+    booleans.delete(name)
+    if (boolean) booleans.add(name)
+    let targets: string[]
+    if (vector) {
+      const slots: number[] = []
+      targets = members.map(([axis, color]) => {
+        const slot = locals.length
+        slots.push(slot)
+        const target = allocate(name + '.' + axis, mask)
+        inputs.set(name + '.' + color, slot)
+        return target
+      })
+      vectors.set(name, slots)
+    } else targets = [allocate(name, mask)]
+    const step: NumericFormulaStep = { formula, ...before, targets, output: vector ? 'vector' : undefined }
+    const domain = domainFor(mask)
+    if (domain && cachedWidth + domain.count * targets.length <= 131_072) {
+      let group = hoisted.get(mask)
+      if (!group) hoisted.set(mask, group = { steps: [], writes: [] })
+      group.steps.push(step)
+      for (const target of targets) {
+        const start = cachedWidth
+        cachedWidth += domain.count
+        group.writes.push(`output[${start} + offset] = ${target};`)
+        cachedReads.push({ target, index: `${start} + ${domain.index}`, mask, boolean })
+      }
+    } else {
+      steps.push(step)
+      for (const target of targets) dependence[Number(target.slice(1))] = -1
+    }
+    return true
+  }
+  for (const [index, scope] of chain.entries()) {
+    if (scope.copy) {
+      const { name, count } = scope.copy
+      const mask = 1 << (index + 3)
+      const expression = `Math.floor(flat / ${strides[index]}) % ${count}`
+      dimensions.push({ mask, count, index: expression, stride: strides[index] })
+      input(name + '.index', expression, mask)
+      input(name + '.count', String(count))
+      input(name + '.u', `v${inputs.get(name + '.index')} / ${Math.max(1, count - 1)}`, mask)
+    }
+    if (!scope.lets.every(bind)) return
+  }
+  const targets = (start: number, width: number) => Array.from({ length: width }, (_, i) => `output[offset + ${start + i}]`)
+  steps.push({ formula: draw.shape.position, ...scope(), targets: targets(0, 3), output: 'vector' })
+  if (fields?.length) {
+    if (!paint!.lets.every(bind)) return
+    for (const [field, formula] of fields) {
+      const channel = field === 'color' ? 3 : field === 'alpha' ? 6 : 7
+      steps.push({ formula, ...scope(), targets: targets(channel, field === 'color' ? 3 : 1),
+        output: field === 'color' ? 'vector' : 'scalar' })
+    }
+  }
+  const declaration = `let ${locals.join(', ')};`
+  const withCache = (except?: number) => [declaration, ...setup, ...cachedReads.flatMap(({ target, index, mask, boolean }) =>
+    mask === except ? [] : [`${target} = cached[${index}]${boolean ? ' !== 0' : ''};`])].join('\n')
+  const kernel = compileNumericFormulaSteps(steps, withCache(), '')
+  if (!kernel) return
+  if (!cachedWidth) return kernel
+  const groups = [...hoisted].sort(([a], [b]) => a - b).map(([mask, group]) => ({
+    compute: compileNumericFormulaSteps(group.steps, withCache(mask), group.writes.join('\n')),
+    domain: domains.get(mask & ~2)!, timed: Boolean(mask & 2),
+  }))
+  if (groups.some(group => !group.compute)) return
+  let values: Float64Array | undefined
+  let initialized = false
+  let lastTime = NaN
+  return (flat: number, time: number, output: Float64Array | Float32Array, offset: number) => {
+    if (time !== lastTime) {
+      values ??= new Float64Array(cachedWidth)
+      for (const { compute, domain, timed } of groups) if (!initialized || timed) {
+        for (let index = 0; index < domain.count; index++) compute!(domain.flat(index), time, values, index, values)
+      }
+      initialized = true
+      lastTime = time
+    }
+    kernel(flat, time, output, offset, values)
+  }
 }
 
 function evaluateWhere(where: Formula, values: Variables): boolean {

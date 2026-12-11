@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { MAX_COMPOSE_SAMPLES } from '../src/command/input.ts'
-import { useComposeSampleCache } from '../src/command/compose.ts'
+import { composePackedSampleProgram, composeSampleProgram, useComposeSampleCache } from '../src/command/compose.ts'
 import { copyCommands, compileFormulaDraft, formulaAt, parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import { emission } from '../src/preview/emission.ts'
@@ -27,6 +27,61 @@ function compare(a: Point, b: Point) {
   near(a.scale, b.scale)
   assert.deepEqual(a.look, b.look)
 }
+
+test('packed compose preserves lexical vector and boolean bindings across repeat and time changes', () => {
+  const command = read(`pdraw particle compose packed at ~ ~ ~ {
+    let wave = vec3(time.s + 0.17, 0, -0.4);
+    repeat 3 as row {
+      let visible = row.index >= 1 && row.index < 3;
+      let shift = wave.rotateZ(row.index * 0.21);
+      repeat 2 as column {
+        let dy = row.index * column.index + time.s;
+        let positionValue = shift + (visible ? vec3(sample.u, dy, 0) : vec3(-sample.u, 0, dy));
+        draw curve positionValue render points samples 5 {
+          look {
+            let shifted = rgb(positionValue.x, positionValue.y, positionValue.z);
+            color = mix(shifted, rgb(1, 0, 0), sample.u);
+            alpha = visible ? 0.8 : 0.4;
+            scale = 1 + column.index;
+          }
+        }
+      }
+    }
+    life 100
+  }`)
+  assert.equal(command.kind, 'compose')
+  const emitter = command.emitters[0]
+  const packed = composePackedSampleProgram(emitter)
+  const reference = composeSampleProgram(emitter)!
+  assert.ok(packed)
+  const values = new Float64Array(8)
+  for (const time of [0, 50, 1500, 25, 50]) for (let index = 29; index >= 0; index--) {
+    packed(index, time, values, 0)
+    const { pos, color, alpha, scale } = reference(index, time)
+    assert.deepEqual(Array.from(values), [...pos as number[], ...color as number[], alpha, scale])
+  }
+})
+
+test('packed renderer data keeps exact canonical points after history buffers are reused', () => {
+  const preview = createPreview(read(`pdraw particle compose packed at 2 3 4 {
+    draw curve vec3(time.s * 0.147, sample.u, 0) render points samples 3 {
+      look { glow additive; emission 0.24; color = rgb(0.28, sample.u, 1); }
+    }
+    life 80
+  }`))
+  const frame = preview.frame(3.5)
+  const packed = frame.densePoints?.[0]
+  assert.ok(packed)
+  assert.equal(packed.count, 3)
+  assert.equal(packed.look.emission, 0.24)
+  assert.equal(frame.regularPoints?.length, 0)
+  assert.equal(packed.values[0], Math.fround(0.175 * 0.147))
+  for (let tick = 4; tick < 12; tick++) preview.frame(tick)
+  const point = frame.points[1]
+  assert.deepEqual(point.color, [0.28, 0.5, 1, 1])
+  assert.equal(point.position[0], packed.origin[0] + 0.175 * 0.147)
+  assert.equal(point.position[1], packed.origin[1] + 0.5)
+})
 
 test('large compose recipes keep declaration order and clamp animated appearance', () => {
   const lets = Array.from({ length: 700 }, (_, i) =>

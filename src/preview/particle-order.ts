@@ -30,31 +30,15 @@ export class ParticleOrder {
     let order = 2
     const nextOrder = () => order++
     try {
-      if (this.groups.every(group => group.additive)) {
-        for (const { samples, writer } of this.groups) writer(samples, nextOrder)
-        return
-      }
       const length = this.groups.reduce((sum, group) => sum + group.samples.length, 0)
       this.reserve(length)
-      // Stable partition before sorting. Each group keeps its original sample order at equal depth.
-      for (const through of [false, true]) {
-        const start = this.samples.length
+      if (this.groups.every(group => group.additive)) {
         for (let owner = 0; owner < this.groups.length; owner++) {
-          const group = this.groups[owner]
-          if (group.through !== through) continue
-          for (const sample of group.samples) {
-            const index = this.samples.length
-            this.samples.push(sample)
-            this.owners[index] = owner
-            this.indices[index] = index
-            this.bits.setFloat32(0, sample.depth || 0)
-            const raw = this.bits.getUint32(0)
-            this.key[index] = raw ^ (raw >>> 31 ? 0xffffffff : 0x80000000)
-          }
+          this.append(owner, false)
         }
-        const end = this.samples.length
-        this.radix(this.key, start, end)
-        this.refineTies(start, end)
+      } else {
+        this.sortPass(false)
+        this.sortPass(true)
       }
       for (let start = 0; start < length;) {
         const writer = this.groups[this.owners[this.indices[start]]].writer
@@ -70,6 +54,49 @@ export class ParticleOrder {
       this.samples.length = 0
       this.groups.length = 0
       this.run.length = 0
+    }
+  }
+
+  private sortPass(through: boolean) {
+    // Strict separation is needed because equal depths keep the incoming order.
+    let lastOver = -Infinity
+    let firstAdditive = Infinity
+    for (const group of this.groups) {
+      if (group.through !== through) continue
+      if (group.additive) {
+        for (const sample of group.samples) firstAdditive = Math.min(firstAdditive, sample.depth || 0)
+      } else {
+        for (const sample of group.samples) lastOver = Math.max(lastOver, sample.depth || 0)
+      }
+    }
+    const separateAdditive = lastOver < firstAdditive
+    const start = this.samples.length
+    for (let owner = 0; owner < this.groups.length; owner++) {
+      const group = this.groups[owner]
+      if (group.through === through && (!separateAdditive || !group.additive)) this.append(owner, true)
+    }
+    const end = this.samples.length
+    this.radix(this.key, start, end)
+    this.refineTies(start, end)
+    if (separateAdditive) {
+      for (let owner = 0; owner < this.groups.length; owner++) {
+        const group = this.groups[owner]
+        if (group.through === through && group.additive) this.append(owner, false)
+      }
+    }
+  }
+
+  private append(owner: number, sorted: boolean) {
+    for (const sample of this.groups[owner].samples) {
+      const index = this.samples.length
+      this.samples.push(sample)
+      this.owners[index] = owner
+      this.indices[index] = index
+      if (sorted) {
+        this.bits.setFloat32(0, sample.depth || 0)
+        const raw = this.bits.getUint32(0)
+        this.key[index] = raw ^ (raw >>> 31 ? 0xffffffff : 0x80000000)
+      }
     }
   }
 

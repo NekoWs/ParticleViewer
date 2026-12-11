@@ -8,7 +8,7 @@ import type { Field } from '../command/fields.ts'
 import { drawing } from './drawing.ts'
 import { emission, REWIND_PARTICLE_BUDGET } from './emission.ts'
 import { subtract } from './geometry.ts'
-import { type Frame, type Preview } from './model.ts'
+import { type DensePoints, type Frame, type Point, type Preview } from './model.ts'
 import { pointSetOperation, querySegmentIndices } from './pointsets.ts'
 import { QueryStorage } from './query-storage.ts'
 import { forceFields } from './fields.ts'
@@ -113,11 +113,22 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     frame(tick) {
       if (!previews.length) return inspectionOutput.attach(fallback)
       if (previews.length === 1) return previews[0].frame(tick)
-      const frame: Frame = { points: [], segments: [], count: 0 }
+      const results = previews.map(preview => preview.frame(tick))
+      const regularPoints: Point[] = []
+      const densePoints: DensePoints[] = []
+      let points: Point[] | undefined
+      const frame: Frame = { get points() {
+        if (!densePoints.length) return regularPoints
+        if (!points) {
+          points = []
+          for (const result of results) for (const point of result.points) points.push(point)
+        }
+        return points
+      }, segments: [], count: 0 }
       let report: ParticleOutputReport | undefined
-      for (const preview of previews) {
-        const result = preview.frame(tick)
-        for (const point of result.points) frame.points.push(point)
+      for (const result of results) {
+        for (const point of result.regularPoints ?? result.points) regularPoints.push(point)
+        for (const dense of result.densePoints ?? []) densePoints.push(dense)
         for (const segment of result.segments) frame.segments.push(segment)
         if (result.trails) {
           const trails = frame.trails ??= []
@@ -126,6 +137,9 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
         frame.count += result.count
         if (result.nonFinite) (report ??= new ParticleOutputReport()).merge(result.nonFinite)
       }
+      if (densePoints.length) Object.defineProperties(frame, {
+        densePoints: { value: densePoints }, regularPoints: { value: regularPoints },
+      })
       if (report?.result) frame.nonFinite = report.result
       return frame
     },

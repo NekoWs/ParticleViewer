@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DepthTexture, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, PerspectiveCamera, Scene, ShaderMaterial, Vector3, ZeroFactor } from 'three'
+import { DenseSprites } from '../src/preview/dense-sprites.ts'
 import { ParticleAssets } from '../src/assets/particle-assets.ts'
 import { TextureAlpha } from '../src/assets/texture-alpha.ts'
 import { softDotHdTexture, textureCandidates } from '../src/assets/texture-reference.ts'
@@ -200,7 +201,7 @@ test('strand batches retain a trail after a full set of strand segments', () => 
   const segments = Array.from({ length: MAX_PARTICLES }, () => ({ from: point, to: next }))
   strands.write(segments, [{ point: { ...next, look: { ...point.look, trail: 2 } },
     history: [next.position, point.position], partial: 1, opacity: 1 }], new Vector3())
-  assert.deepEqual(scene.children.map(object => (object as Mesh).geometry.drawRange.count / 6),
+  assert.deepEqual(scene.children.map(object => quadCount((object as Mesh).geometry)),
     [2048, 2048, 2048, 2048, 1])
 })
 
@@ -257,6 +258,42 @@ test('radix depth order preserves near-coincident layers, stable ties and the th
   assert.deepEqual(actual, ['far-a', 'far-b', 'near', 'zero-a', 'zero-b', 'infinite', 'through'])
 })
 
+test('the additive suffix bypasses sorting only if it clears the complete Over range', () => {
+  const order = new ParticleOrder()
+  const actual: string[][] = []
+  const collect = (samples: { depth: number; id: string }[]) => actual.push(samples.map(sample => sample.id))
+  const front = [{ depth: -1, id: 'add-near' }, { depth: -2, id: 'add-far' }]
+  order.add(front, false, true, collect)
+  order.add([{ depth: -4, id: 'over-near' }, { depth: -5, id: 'over-far' }], false, false, collect)
+  order.flush()
+  assert.deepEqual(actual.pop(), ['over-far', 'over-near', 'add-near', 'add-far'])
+  order.add(front, false, true, collect)
+  order.add([{ depth: -1.5, id: 'over' }], false, false, collect)
+  order.flush()
+  assert.deepEqual(actual.pop(), ['add-far', 'over', 'add-near'])
+})
+
+test('dense additive sprites share a single instance draw and retain the camera-overlap fallback', () => {
+  const scene = new Scene()
+  const depth = { sceneDepth: { value: new DepthTexture(1, 1) }, sceneDepthReady: { value: false } }
+  const sprites = new DenseSprites(scene, assets, transparency, depth, 16)
+  const group = { values: new Float32Array([0, 0, -1, 1, 0, 0, .8, 1]), count: 1, look: { additive: true, emission: .2 },
+    age: 1, life: 20, origin: [0, 0, 0] as [number, number, number] }
+  const behind: Point = { ...point, position: [0, 0, -2], look: { billboard: false, size: [2, 2] } }
+  const frame = { get points(): Point[] { throw new Error('Avoid materializing packed points.') },
+    regularPoints: [behind], densePoints: [group, group], segments: [], count: 3 }
+  assert.ok(sprites.canSubmit(frame, camera.matrixWorldInverse))
+  sprites.write(frame.densePoints, camera.position)
+  assert.equal(scene.children.length, 1)
+  assert.equal((scene.children[0] as Mesh<InstancedBufferGeometry>).geometry.instanceCount, 2)
+  assert.ok(sprites.hasEmission)
+  assert.equal(sprites.canSubmit(frame, camera.matrixWorldInverse.clone().makeRotationY(Math.PI)), false)
+})
+
+function quadCount(geometry: Mesh['geometry']) {
+  return geometry instanceof InstancedBufferGeometry ? geometry.instanceCount : geometry.drawRange.count / 6
+}
+
 test('standard centerline strands write depth only when both ends and the texture crop are opaque', () => {
   const scene = new Scene()
   const fixture = new ParticleAssets(() => {})
@@ -286,9 +323,8 @@ test('standard centerline strands write depth only when both ends and the textur
   assert.equal(strands.hasTranslucency, true)
   const visible = () => (scene.children as Mesh<InstancedBufferGeometry, ShaderMaterial>[]).filter(mesh => mesh.visible)
   strands.draw('opaque')
-  assert.equal(visible().length, 1)
-  assert.equal(visible()[0].geometry.drawRange.count, 18)
-  assert.equal(visible()[0].material.depthWrite, true)
+  assert.equal(visible().reduce((total, mesh) => total + quadCount(mesh.geometry), 0), 3)
+  assert.ok(visible().every(mesh => mesh.material.depthWrite))
   strands.draw('scene-materials')
   assert.equal(visible().length, 1)
   assert.equal(visible()[0].material.depthWrite, false)
@@ -302,6 +338,24 @@ test('standard centerline strands write depth only when both ends and the textur
     assert.equal(strands.hasOpaque, false)
     assert.equal(visible().length, 0)
   }
+})
+
+test('centerline ribbon instances upload endpoints and cut-neighbor directions', () => {
+  const scene = new Scene()
+  const strands = new Strands(scene, assets, transparency, batchSize)
+  const from: Point = { ...point, position: [1, 2, 3] }
+  const to: Point = { ...point, position: [3, 2, 2] }
+  strands.write([{ from, to, before: [0, 2, 3], after: [4, 2, 2] }], [], new Vector3(10, 3, 3))
+  const geometry = (scene.children[0] as Mesh<InstancedBufferGeometry>).geometry
+  const values = (name: string) => {
+    const attribute = geometry.getAttribute(name)
+    return [attribute.getX(0), attribute.getY(0), attribute.getZ(0)]
+  }
+  assert.equal(geometry.instanceCount, 1)
+  assert.deepEqual(values('centerFrom'), [-9, -1, 0])
+  assert.deepEqual(values('centerTo'), [-7, -1, -1])
+  assert.deepEqual(values('incomingFrom'), [1, 0, 0])
+  assert.deepEqual(values('outgoingTo'), [1, 0, 0])
 })
 
 test('indexed strand quads preserve corner positions, UVs and triangle winding after a degenerate segment', () => {

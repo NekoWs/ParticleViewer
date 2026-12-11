@@ -793,20 +793,53 @@ export class FormulaSlotLayout {
 
 export function formulaReturnsNumber(formula: Formula, numeric: ReadonlySet<string>): boolean {
   const tree = formulaTrees.get(formula)
-  return tree !== undefined && isNumber(tree)
+  return tree !== undefined && nodeReturnsNumber(tree, numeric)
+}
+
+function nodeReturnsNumber(tree: FormulaNode, numeric: ReadonlySet<string>): boolean {
+  return isNumber(tree)
 
   function isNumber(node: FormulaNode): boolean {
     switch (node.kind) {
       case 'literal': return typeof node.value === 'number'
       case 'variable': return numeric.has(node.name)
       case 'rand01': return true
-      case 'call': return numericCalls.has(node.fn as (...args: never[]) => Value)
+      case 'call': return numericCalls.has(node.fn as (...args: never[]) => Value) ||
+        ((node.fn === functions.mix || node.fn === functions.lerp) && node.args.length === 3 && node.args.every(isNumber))
       case 'member': return Boolean(node.qualified && numeric.has([node.qualified.root, ...node.qualified.members].join('.')))
       case 'unary': return node.operator !== '!' && isNumber(node.operand)
       case 'binary': return isNumber(node.left) && node.steps.every(({ operator, right }) =>
         (operators[operator][0] >= 5 || operator === '&&' || operator === '||') && isNumber(right))
       case 'conditional': return isNumber(node.whenTrue) && isNumber(node.whenFalse)
       case 'when': return isNumber(node.otherwise) && node.choices.every(choice => isNumber(choice.result))
+      default: return false
+    }
+  }
+}
+
+export function formulaReturnsBoolean(formula: Formula, booleans: ReadonlySet<string>, numeric: ReadonlySet<string>): boolean {
+  const tree = formulaTrees.get(formula)
+  return tree !== undefined && isBoolean(tree)
+
+  function isBoolean(node: FormulaNode): boolean {
+    switch (node.kind) {
+      case 'literal': return typeof node.value === 'boolean'
+      case 'variable': return booleans.has(node.name)
+      case 'unary': return node.operator === '!'
+      case 'binary': {
+        let scalar = nodeReturnsNumber(node.left, numeric) || isBoolean(node.left)
+        let boolean = isBoolean(node.left)
+        for (const { operator, right } of node.steps) {
+          const precedence = operators[operator][0]
+          const rightBoolean = isBoolean(right)
+          if (precedence <= 2) boolean &&= rightBoolean
+          else boolean = precedence <= 4 && scalar && (rightBoolean || nodeReturnsNumber(right, numeric))
+          scalar &&= rightBoolean || nodeReturnsNumber(right, numeric)
+        }
+        return boolean
+      }
+      case 'conditional': return isBoolean(node.whenTrue) && isBoolean(node.whenFalse)
+      case 'when': return isBoolean(node.otherwise) && node.choices.every(choice => isBoolean(choice.result))
       default: return false
     }
   }
@@ -833,6 +866,65 @@ export function compileNumericSlots(formula: Formula, inputs: ReadonlyMap<string
   if (closed && evaluate) return { reads, evaluate: (numbers: Float64Array) => evaluate(emptyScope, numbers, emptyValues) }
 }
 
+export type NumericFormulaStep = {
+  formula: Formula
+  inputs: ReadonlyMap<string, number>
+  vectors: ReadonlyMap<string, number[]>
+  booleans: ReadonlySet<string>
+  targets: string[]
+  output?: 'scalar' | 'vector'
+}
+
+/** The caller supplies generated local and output slot names, never formula text. */
+export function compileNumericFormulaSteps(steps: readonly NumericFormulaStep[], setup: string, finish: string) {
+  if (!canGenerateFormula) return
+  const captures: { bindings: (FormulaCall | QualifiedMember)[]; literals: (boolean | number | string)[] }[] = []
+  const fragments: string[] = []
+  const declarations: string[] = []
+  for (const [stepIndex, { formula, inputs, vectors, booleans, targets, output }] of steps.entries()) {
+    const tree = formulaTrees.get(formula)
+    if (!tree || formula.usesRandom) return
+    let closed = true
+    compileFormulaNode(tree, reference => {
+      const name = reference.kind === 'variable' ? reference.name : reference.kind === 'member' && reference.qualified ?
+        [reference.qualified.root, ...reference.qualified.members].join('.') : undefined
+      const index = name === undefined ? undefined : inputs.get(name)
+      if (index === undefined) {
+        if (reference.kind !== 'member' || reference.qualified) closed = false
+        return
+      }
+      return { index, numeric: !booleans.has(name!) }
+    }, undefined, {
+      targets, vectors, output, offset: formula.offset ?? 0,
+      accept(source, bindings, literals) {
+        const index = captures.push({ bindings, literals }) - 1
+        for (const [slot] of bindings.entries()) {
+          declarations.push(`const b${index}_${slot} = captures[${index}].bindings[${slot}];`)
+        }
+        fragments.push(`{const literals = captures[${index}].literals;\n${source.replace(/\bbindings\[(\d+)\]/g, `b${index}_$1`)}\n}`)
+      },
+    })
+    if (!closed || fragments.length !== stepIndex + 1) return
+  }
+  try {
+    const factory = new Function('captures', 'memberValue', 'numericUnary', 'binary', 'matches', 'issue',
+      `"use strict";\n${declarations.join('\n')}\nreturn (flat, time, output, offset, cached) => {
+        ${setup}\n${fragments.join('\n')}\n${finish}
+      };`)
+    return factory(captures, memberValue, numericUnary, binary, matches, (offset: number) =>
+      new CommandIssue('issue.formulaResult', offset, { label: 'arg.scalar' })) as
+      (flat: number, time: number, output: Float64Array | Float32Array, offset: number, cached?: Float64Array) => void
+  } catch (error) {
+    if (!(error instanceof EvalError)) throw error
+    canGenerateFormula = false
+  }
+}
+
+type FormulaCapture = {
+  targets: string[]; vectors: ReadonlyMap<string, number[]>; output?: 'scalar' | 'vector'; offset: number
+  accept(source: string, bindings: (FormulaCall | QualifiedMember)[], literals: (boolean | number | string)[]): void
+}
+
 const emptyScope: Variables = {}
 const emptyValues: OtherValue[] = []
 const templateLimit = 512
@@ -842,11 +934,11 @@ const formulaTemplates = new Map<string, FormulaKernel>()
 
 function compileFormulaNode(node: FormulaNode): Formula
 function compileFormulaNode(node: FormulaNode, resolve: (node: Reference) => SlotIndex | undefined,
-  output?: [number, number, number]): SlotEvaluator | undefined
+  output?: [number, number, number], capture?: FormulaCapture): SlotEvaluator | undefined
 function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => SlotIndex | undefined,
-  output?: [number, number, number]): Formula | SlotEvaluator | undefined {
+  output?: [number, number, number], capture?: FormulaCapture): Formula | SlotEvaluator | undefined {
   if (output && node.kind === 'literal') return
-  if (node.kind === 'literal') return () => node.value
+  if (!capture && node.kind === 'literal') return () => node.value
   if (node.kind === 'variable' && !resolve) return (vars: Variables) => Object.hasOwn(vars, node.name) ? vars[node.name] : NaN
   if (!canGenerateFormula) return resolve ? undefined : (vars: Variables) => interpretFormula(node, vars)
 
@@ -889,6 +981,26 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
   }
 
   function components(node: FormulaNode): string[] | undefined {
+    if (capture && node.kind === 'variable') {
+      const components = capture.vectors.get(node.name)?.map(slot => `v${slot}`)
+      if (components) for (const value of components) numeric.add(value)
+      return components
+    }
+    if (capture && node.kind === 'conditional') {
+      const condition = emit(node.condition)
+      const result = Array.from({ length: 3 }, local)
+      lines.push(`let ${result.join(', ')};`, `if (${condition}) {`)
+      const whenTrue = emitVector(node.whenTrue)
+      if (whenTrue?.length !== 3) return
+      result.forEach((id, axis) => lines.push(`${id} = ${whenTrue[axis]};`))
+      lines.push('} else {')
+      const whenFalse = emitVector(node.whenFalse)
+      if (whenFalse?.length !== 3) return
+      result.forEach((id, axis) => lines.push(`${id} = ${whenFalse[axis]};`))
+      lines.push('}')
+      result.forEach(id => numeric.add(id))
+      return result
+    }
     if (node.kind === 'vector') return node.items.map(item => save(`Number(${emit(item)})`, true))
     if (node.kind === 'call') {
       const width = node.fn === functions.vec2 ? 2 : node.fn === functions.vec3 || node.fn === functions.rgb ? 3 : 0
@@ -941,13 +1053,14 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
     if (resolve && (node.kind === 'variable' || node.kind === 'member' || node.kind === 'rand01')) {
       const slot = resolve(node)
       if (slot) {
-        const access = slot.numeric ? `numbers[${slot.index}]` : `readSlot(numbers, others, ${slot.index})`
+        const access = capture ? `v${slot.index}` : slot.numeric ? `numbers[${slot.index}]` : `readSlot(numbers, others, ${slot.index})`
         return save(node.kind === 'rand01' ? `channelRandom(${access}, ${node.channel})` : access, slot.numeric || node.kind === 'rand01')
       }
     }
     switch (node.kind) {
       case 'literal': {
-        const literal = `literals[${literals.push(node.value) - 1}]`
+        const literal = capture && typeof node.value !== 'string' ?
+          Object.is(node.value, -0) ? '(-0)' : `(${String(node.value)})` : `literals[${literals.push(node.value) - 1}]`
         if (typeof node.value === 'number') numeric.add(literal)
         return literal
       }
@@ -956,7 +1069,14 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
         return save(`hasOwn(vars, ${key}) ? vars[${key}] : NaN`)
       }
       case 'rand01': return save(`sampleRandom(vars, ${node.channel})`)
-      case 'call': return save(`${bind(node.fn)}(${node.args.map(emit).join(', ')})`, numericCalls.has(node.fn as (...args: never[]) => Value))
+      case 'call': {
+        const args = node.args.map(emit)
+        const scalar = numericCalls.has(node.fn as (...args: never[]) => Value) ||
+          ((node.fn === functions.mix || node.fn === functions.lerp) && args.length === 3 &&
+            args.every(arg => numeric.has(arg)))
+        const math = capture && mathFunctions.find(name => functions[name] === node.fn)
+        return save(`${math ? 'Math.' + math : bind(node.fn)}(${args.join(', ')})`, scalar)
+      }
       case 'vector': return save(`[${node.items.map(item => save(`Number(${emit(item)})`)).join(', ')}]`)
       case 'member': {
         const name = JSON.stringify(node.name)
@@ -994,7 +1114,9 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
           if (operator === '&&' || operator === '||') {
             const result = local()
             lines.push(`let ${result} = ${left};`, `if (${operator === '||' ? '!' : ''}${result}) {`)
-            lines.push(`${result} = ${emit(right)};`, '}')
+            const value = emit(right)
+            lines.push(`${result} = ${value};`, '}')
+            if (numeric.has(left) && numeric.has(value)) numeric.add(result)
             left = result
             continue
           }
@@ -1011,8 +1133,11 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
         const condition = emit(node.condition)
         const result = local()
         lines.push(`let ${result};`, `if (${condition}) {`)
-        lines.push(`${result} = ${emit(node.whenTrue)};`, '} else {')
-        lines.push(`${result} = ${emit(node.whenFalse)};`, '}')
+        const whenTrue = emit(node.whenTrue)
+        lines.push(`${result} = ${whenTrue};`, '} else {')
+        const whenFalse = emit(node.whenFalse)
+        lines.push(`${result} = ${whenFalse};`, '}')
+        if (numeric.has(whenTrue) && numeric.has(whenFalse)) numeric.add(result)
         return result
       }
       case 'when': {
@@ -1029,6 +1154,21 @@ function compileFormulaNode(node: FormulaNode, resolve?: (node: Reference) => Sl
     }
   }
 
+  if (capture) {
+    if (capture.output === 'vector') {
+      const result = emitVector(node)
+      if (result?.length !== capture.targets.length) return
+      for (const [index, value] of result.entries()) lines.push(`${capture.targets[index]} = ${value};`)
+    } else {
+      const value = emit(node)
+      if (capture.output === 'scalar' && !numeric.has(value)) {
+        lines.push(`if (typeof ${value} !== 'number') throw issue(${capture.offset});`)
+      }
+      lines.push(`${capture.targets[0]} = ${value};`)
+    }
+    capture.accept(lines.join('\n'), bindings, literals)
+    return
+  }
   if (output) {
     const result = emitVector(node)
     if (result?.length !== output.length) return

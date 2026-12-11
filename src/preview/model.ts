@@ -16,7 +16,12 @@ export type Segment = { from: Point; to: Point } & (
   | { before?: Vec3; after?: Vec3 }
 )
 export type Trail = { point: Point; history: Vec3[]; partial: number; opacity: number }
-export type Frame = { points: Point[]; segments: Segment[]; trails?: Trail[]; count: number; nonFinite?: ParticleDiagnostics }
+/** Local xyz, linear source RGBA and scale, packed in groups of eight. */
+export type DensePoints = { values: Float32Array; count: number; look: Look; age: number; life: number; origin: Vec3 }
+export type Frame = {
+  points: Point[]; segments: Segment[]; trails?: Trail[]; count: number; nonFinite?: ParticleDiagnostics
+  densePoints?: DensePoints[]; regularPoints?: Point[]
+}
 export interface Preview {
   duration: number
   anchor: Vec3

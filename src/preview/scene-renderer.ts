@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
 import { MAX_PARTICLES } from '../command/input.ts'
 import { Bloom } from './bloom.ts'
+import { DenseSprites } from './dense-sprites.ts'
 import type { Frame } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
 import type { PreviewRenderer, SceneGrid, SceneSize } from './render-surface.ts'
@@ -59,6 +60,7 @@ export class SceneRenderer implements PreviewRenderer {
   private readonly scene = new THREE.Scene()
   private readonly order = new ParticleOrder()
   private readonly sprites: Sprites
+  private readonly denseSprites: DenseSprites
   private readonly strands: Strands
   private readonly bloom: Bloom
   private readonly transparency: Transparency
@@ -87,6 +89,7 @@ export class SceneRenderer implements PreviewRenderer {
     renderer.outputColorSpace = THREE.SRGBColorSpace
     this.transparency = new Transparency(renderer, oit)
     this.sprites = new Sprites(this.scene, assets, this.transparency, batchSize, this.sceneDepth, depthWriteCutouts)
+    this.denseSprites = new DenseSprites(this.scene, assets, this.transparency, this.sceneDepth, batchSize * 8)
     this.strands = new Strands(this.scene, assets, this.transparency, batchSize, this.sceneDepth)
     this.bloom = new Bloom(renderer)
     this.grid.rotation.x = -Math.PI / 2
@@ -107,6 +110,7 @@ export class SceneRenderer implements PreviewRenderer {
 
   private particles(pass: ParticlePass) {
     this.sprites.draw(pass)
+    this.denseSprites.draw(pass)
     this.strands.draw(pass)
   }
 
@@ -132,14 +136,17 @@ export class SceneRenderer implements PreviewRenderer {
     this.grid.material.uniforms.focus.value.set(target.x, target.z)
     camera.updateMatrixWorld()
     const order = this.order
-    const shareQuads = frame.points.length > 0 && frame.segments.length > 0 && !this.transparency.supported
-    if (!shareQuads) this.sprites.write(frame.points, camera, order)
+    const useDense = this.denseSprites.canSubmit(frame, camera.matrixWorldInverse)
+    const points = useDense ? frame.regularPoints! : frame.points
+    const shareQuads = points.length > 0 && !this.transparency.supported
+    if (!shareQuads) this.sprites.write(points, camera, order)
     this.strands.write(frame.segments, frame.trails ?? [], camera.position, order, camera.matrixWorldInverse,
-      shareQuads ? batch => this.sprites.write(frame.points, camera, order, batch) : undefined)
+      shareQuads ? batch => this.sprites.write(points, camera, order, batch) : undefined)
     order.flush()
+    this.denseSprites.write(useDense ? frame.densePoints : undefined, camera.position)
     const grid = this.grid.visible
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
-    const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission
+    const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission || this.denseSprites.hasEmission
     const sceneMaterials = this.sprites.hasSceneMaterials || this.strands.hasSceneMaterials
     const captureDepth = (sceneMaterials || compositeEmission) && (this.sprites.hasOpaque || this.strands.hasOpaque)
     this.sceneDepth.sceneDepthReady.value = captureDepth

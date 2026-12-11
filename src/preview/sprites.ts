@@ -232,6 +232,8 @@ export type ParticlePass = TransparencyPass | 'normal' | 'scene-materials' | 'op
 
 export class Sprites {
   private batches = new Map<string, Batch>()
+  private readonly samples: ParticleSample[] = []
+  private readonly dimensions: [number, number] = [0, 0]
   private rotation = new THREE.Quaternion()
   private euler = new THREE.Euler()
   private alignment = new THREE.Vector3()
@@ -271,6 +273,17 @@ export class Sprites {
     const queue = order ?? new ParticleOrder()
     const appearances = new Map<Look, AppearanceSample>()
     const matrix = camera.matrixWorldInverse.elements
+    let nextSample = 0
+    const sampleFor = (point: Point, texture: TextureSample, depth: number, dimensions?: [number, number], rotation?: THREE.Quaternion) => {
+      const sample = this.samples[nextSample] ??= { point, texture, depth, dimensions, rotation }
+      nextSample++
+      sample.point = point
+      sample.texture = texture
+      sample.depth = depth
+      sample.dimensions = dimensions
+      sample.rotation = rotation
+      return sample
+    }
     function groupFor(image: TextureSample['image'], model: THREE.BufferGeometry, additive: boolean, opaque: boolean, through: boolean, sceneMaterial: boolean) {
       const key = `${image.texture.id}/${model.id}/${Number(additive)}${Number(opaque)}${Number(through)}${Number(sceneMaterial)}`
       let group = grouped.get(key)
@@ -319,15 +332,16 @@ export class Sprites {
           const delta = this.local.set(center.x * dimensions[0], center.y * dimensions[1], center.z * dimensions[1]).applyQuaternion(rotation)
           const faceDepth = depth + delta.x * matrix[2] + delta.y * matrix[6] + delta.z * matrix[10]
           groupFor(texture.image, geometry, additive, false, through, sceneMaterial).samples
-            .push({ point, texture, depth: faceDepth, dimensions, rotation })
+            .push(sampleFor(point, texture, faceDepth, dimensions, rotation))
         }
         continue
       }
       const group = opaque
         ? appearance.opaqueGroup ??= groupFor(texture.image, model, additive, true, through, sceneMaterial)
         : appearance.translucentGroup ??= groupFor(texture.image, model, additive, false, through, sceneMaterial)
-      group.samples.push({ point, texture, depth })
+      group.samples.push(sampleFor(point, texture, depth))
     }
+    if (nextSample * 2 < this.samples.length) this.samples.length = nextSample
     for (const [key, group] of grouped) {
       const { settings, samples } = group
       // Keep the small instanced attribute layout for dense, uniform billboards.
@@ -385,7 +399,7 @@ export class Sprites {
         current.center.setXYZ(i, floatOffset(position[0] - base[0]), floatOffset(position[1] - base[1]), floatOffset(position[2] - base[2]))
       }
       upload(current.center, count)
-      setSharedAttribute(current.dimensions, particleDimensions(point, texture.sizeFactor))
+      setSharedAttribute(current.dimensions, particleDimensions(point, texture.sizeFactor, this.dimensions))
       setSharedAttribute(current.tint, color)
       setSharedAttribute(current.crop, texture.uv)
       setSharedAttribute(current.rotation, IDENTITY_ROTATION)
@@ -397,7 +411,7 @@ export class Sprites {
       const { point, texture } = sample
       const { look, position, color } = point
       current.emission ||= (look.emission ?? 0) > 0
-      const dimensions = sample.dimensions ?? particleDimensions(point, texture.sizeFactor)
+      const dimensions = sample.dimensions ?? particleDimensions(point, texture.sizeFactor, this.dimensions)
       const billboard = settings.model === plane && look.billboard !== false && point.yaw === undefined && point.pitch === undefined
       const orientation = sample.rotation ?? this.orient(point, billboard, camera)
       current.center.setXYZ(i, floatOffset(position[0] - base[0]), floatOffset(position[1] - base[1]), floatOffset(position[2] - base[2]))
@@ -474,9 +488,14 @@ function sharesBillboardAppearance(samples: ParticleSample[], start: number, cou
   return true
 }
 
+const attributeRanges = new WeakMap<THREE.InstancedBufferAttribute, { start: number; count: number }>()
+
 function upload(attribute: THREE.InstancedBufferAttribute, count: number) {
+  let range = attributeRanges.get(attribute)
+  if (!range) attributeRanges.set(attribute, range = { start: 0, count: 0 })
+  range.count = count * attribute.itemSize
   attribute.clearUpdateRanges()
-  attribute.addUpdateRange(0, count * attribute.itemSize)
+  if (count) attribute.updateRanges.push(range)
   attribute.needsUpdate = true
 }
 
@@ -520,17 +539,29 @@ export function opaqueSample({ image, uv }: TextureSample, grid?: Vec3, index = 
 }
 
 const Z = new THREE.Vector3(0, 0, 1)
-export function particleDimensions({ look, scale, velocity, morphSize }: Point, density: number): [number, number] {
+export function particleDimensions(point: Point, density: number, out: [number, number] = [0, 0]): [number, number] {
+  const { look, scale, velocity, morphSize } = point
   const explicit = look.size
-  const axis = explicit && !look.relativeSize ? 1 : .2 * density
-  const base = explicit ?? [1, 1]
+  const baseWidth = explicit?.[0] ?? 1
+  const relative = .2 * density
+  const axis = explicit && !look.relativeSize ? 1 : relative
   const gain = look.stretch && velocity && look.align_velocity !== false ? 1 + Math.hypot(...velocity) * look.stretch : 1
+  out[0] = floatDimension(morphSize === undefined ?
+    (baseWidth > 0 ? baseWidth * axis : relative) * scale * gain : relative * morphSize * gain)
+  out[1] = particleHeight(point, density)
+  return out
+}
+
+export function particleHeight({ look, scale, morphSize }: Point, density: number) {
+  const explicit = look.size
+  const height = explicit?.[1] ?? 1
+  const relative = .2 * density
   if (morphSize !== undefined) {
-    const width = .2 * density * morphSize
-    return [floatDimension(width * gain), floatDimension(width * (base[0] > 0 && base[1] > 0 ? base[1] / base[0] : 1))]
+    const width = explicit?.[0] ?? 1
+    return floatDimension(relative * morphSize * (width > 0 && height > 0 ? height / width : 1))
   }
-  return [floatDimension((base[0] > 0 ? base[0] * axis : .2 * density) * scale * gain),
-    floatDimension((base[1] > 0 ? base[1] * axis : .2 * density) * scale)]
+  const axis = explicit && !look.relativeSize ? 1 : relative
+  return floatDimension((height > 0 ? height * axis : relative) * scale)
 }
 
 const floatDimension = (value: number) => value > 0 ? Math.min(FLOAT_MAX, value) : 0

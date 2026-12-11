@@ -1,5 +1,6 @@
 import { clamp01, curveAt, mix, type RGBA } from '../command/appearance.ts'
-import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeScratchSampleProgram, composeSamplesAreStatic, composeSelectedSamples } from '../command/compose.ts'
+import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeScratchSampleProgram, composeSamplesAreStatic, composeSelectedSamples,
+  writeComposeSamples } from '../command/compose.ts'
 import { MAX_EMISSION_RATE, validateEmitterCapacity, validateStrandLaunch, type EmitterCommand, type ParticleOperation, type Sample, type SegmentImpulse } from '../command/emitter.ts'
 import { evaluateFormula, FormulaSlotLayout, formulaTime, setFormulaVariable, type Formula, type Variables } from '../command/formula.ts'
 import { gridSeedPositions } from '../command/grid-seeds.ts'
@@ -186,6 +187,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const sampledScale = command.birth.has('scale')
   const canUseCache = Boolean(sampleProgram && !usesRandom)
   const staticSamples = sampleProgram && composeSamplesAreStatic(command) && !command.follow && !trail && !subemit
+  if (canUseCache && sample.kind === 'count' && command.from === 0 && command.until >= 1 && command.life > 0 &&
+    !command.orbit && !command.follow && !trail && !subemit && !command.replacement && !command.updates.size &&
+    attempts >= seeds.count && limit >= seeds.count) {
+    return denseComposeEmission(command, selected, seeds.count, duration, strand, Boolean(staticSamples), warnings)
+  }
   const glowLook = Boolean(look.glow) ? look : { ...look, glow: true }
   const plainLook = look.glow ? { ...look, glow: false } : look
   const childLook = look.glow === false ? look : { ...look, glow: false }
@@ -554,6 +560,225 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
         if (!output.position(point.position) || !history || history.length < 2) continue
         const trails = frame.trails ??= []
         trails.push({ point, history, partial: 1, opacity: 1 - (tick - ended) / linger })
+      }
+      return output.attach(frame)
+    },
+  }
+}
+
+function denseComposeEmission(command: EmitterCommand, selection: Uint32Array | undefined, count: number, duration: number,
+  strand: number, isStatic: boolean, warnings: string[]): Preview {
+  const { origin, look, life } = command
+  const sampledColor = command.birth.has('color')
+  const sampledAlpha = command.birth.has('color.a')
+  const sampledScale = command.birth.has('scale')
+  const baseColor = look.color ?? WHITE
+  const baseScale = look.scale ?? 1
+  const sample = composeScratchSampleProgram(command)!
+  const bounds: Vec3[] = []
+  const boundCount = Math.min(count, 48)
+  for (let i = 0; i < boundCount; i++) {
+    const index = Math.floor(progress(i, boundCount) * (count - 1))
+    const world = add(origin, sample(selection?.[index] ?? index, 0).pos as Vec3)
+    if (validPosition(world)) bounds.push(world, world, world, world, world)
+  }
+  const cache = new Map<number, { values: Float64Array; reusable: boolean }>()
+  let validatedThrough = -1
+  function remember(tick: number) {
+    if (isStatic) tick = 0
+    const existing = cache.get(tick)
+    if (existing) {
+      cache.delete(tick)
+      cache.set(tick, existing)
+      return existing.values
+    }
+    let recycled: Float64Array | undefined
+    if (cache.size >= 4) {
+      const [oldest, entry] = cache.entries().next().value!
+      cache.delete(oldest)
+      if (entry.reusable) recycled = entry.values
+    }
+    const external = composeSampleCache(command, tick)
+    const reuseExternal = external?.length === count * COMPOSE_SAMPLE_STRIDE
+    const values = reuseExternal ? external : recycled ?? new Float64Array(count * COMPOSE_SAMPLE_STRIDE)
+    if (!reuseExternal) writeComposeSamples(command, count, tick * 50, values, selection)
+    cache.set(tick, { values, reusable: !reuseExternal })
+    return values
+  }
+  function prepare(tick: number, deadline: number) {
+    if (isStatic) tick = 0
+    while (validatedThrough < tick) {
+      if (deadline !== Infinity && performance.now() >= deadline) return false
+      remember(validatedThrough + 1)
+      validatedThrough++
+    }
+    if (!cache.has(tick)) {
+      if (deadline !== Infinity && performance.now() >= deadline) return false
+      remember(tick)
+    }
+    return true
+  }
+  // Preserve birth-time formula validation even though later frames can be sampled directly.
+  prepare(0, Infinity)
+  const positionAt = (samples: Float64Array, offset: number): Vec3 =>
+    [origin[0] + samples[offset], origin[1] + samples[offset + 1], origin[2] + samples[offset + 2]]
+  const colorAt = (samples: Float64Array, offset: number): RGBA =>
+    [sampledColor ? storedColor(samples[offset + 3]) : baseColor[0],
+      sampledColor ? storedColor(samples[offset + 4]) : baseColor[1],
+      sampledColor ? storedColor(samples[offset + 5]) : baseColor[2],
+      sampledAlpha ? storedColor(samples[offset + 6]) : baseColor[3]]
+  const clipMix = (a: number, b: number, fraction: number) => mix(clamp01(a), clamp01(b), fraction)
+  const badEmission = look.emission !== undefined && (!(look.emission >= 0) || look.emission > 8)
+  const packable = look.additive && !strand && look.billboard !== false && !look.align_velocity && !look.uv_grid &&
+    !look.spin && !look.stretch && !look.depth_fade && !look.distortion && !look.through_blocks &&
+    !look.model && !badEmission &&
+    !look.red_curve && !look.green_curve && !look.blue_curve &&
+    !look.alpha_curve && !look.size_curve
+  function packedFrame(from: Float64Array, to: Float64Array, tick: number, fraction: number): Frame | undefined {
+    const values = new Float32Array(count * COMPOSE_SAMPLE_STRIDE)
+    const exact = new Float64Array(values.length)
+    for (let offset = 0; offset < values.length; offset += COMPOSE_SAMPLE_STRIDE) {
+      let interpolatePosition = from !== to
+      for (let axis = 0; axis < 3; axis++) {
+        const i = offset + axis
+        const world = origin[axis] + from[i]
+        if (!(Math.abs(world) <= FLOAT_MAX)) return
+        interpolatePosition &&= Math.abs(origin[axis] + to[i]) <= FLOAT_MAX
+      }
+      for (let axis = 0; axis < 3; axis++) {
+        const i = offset + axis
+        const world = origin[axis] + from[i]
+        exact[i] = interpolatePosition ? mix(world, origin[axis] + to[i], fraction) : world
+        values[i] = exact[i] - origin[axis]
+        if (!Number.isFinite(values[i])) return
+      }
+      for (let channel = 3; channel < COMPOSE_SAMPLE_STRIDE; channel++) {
+        const sampled = channel === 7 ? sampledScale : channel === 6 ? sampledAlpha : sampledColor
+        const maximum = channel === 7 ? FLOAT_MAX : 1
+        const fallback = channel === 7 ? baseScale : baseColor[channel - 3]
+        const i = offset + channel
+        const a = sampled ? from[i] : fallback
+        const b = sampled ? to[i] : fallback
+        if (!(Math.abs(a) <= FLOAT_MAX && Math.abs(b) <= FLOAT_MAX)) return
+        const first = Math.max(0, Math.min(maximum, a))
+        exact[i] = from === to ? first : mix(first, Math.max(0, Math.min(maximum, b)), fraction)
+        values[i] = exact[i]
+      }
+    }
+    let points: Point[] | undefined
+    const frame: Frame = { count, segments: [], get points() {
+      return points ??= Array.from({ length: count }, (_, i) => {
+        const offset = i * COMPOSE_SAMPLE_STRIDE
+        return {
+          position: [exact[offset], exact[offset + 1], exact[offset + 2]],
+          color: [exact[offset + 3], exact[offset + 4], exact[offset + 5], exact[offset + 6]],
+          scale: exact[offset + 7], look, velocity: zero, age: tick, life,
+        }
+      })
+    } }
+    Object.defineProperties(frame, {
+      densePoints: { value: [{ values, count, look, age: tick, life, origin }] },
+      regularPoints: { value: [] },
+    })
+    return frame
+  }
+  const interpolate = (tick: number, whole: number) => tick > whole && tick < duration - 1 && whole + 1 < life
+  return {
+    duration, anchor: origin, bounds, warnings, textures: look.texture ? [look.texture] : [],
+    prepareFrame(tick, deadline) {
+      if (tick < 0) return true
+      if (tick >= life) return prepare(life - 1, deadline)
+      const whole = Math.floor(tick)
+      return prepare(whole, deadline) && (!interpolate(tick, whole) || prepare(whole + 1, deadline))
+    },
+    frame(tick) {
+      if (tick < 0) return EMPTY_FRAME
+      if (tick >= life) {
+        prepare(life - 1, Infinity)
+        return EMPTY_FRAME
+      }
+      const whole = Math.floor(tick)
+      const fraction = tick - whole
+      prepare(whole, Infinity)
+      const from = remember(whole)
+      const nextTick = interpolate(tick, whole) ? whole + 1 : whole
+      prepare(nextTick, Infinity)
+      const to = remember(nextTick)
+      if (packable) {
+        const packed = packedFrame(from, to, tick, fraction)
+        if (packed) return packed
+      }
+      const output = new ParticleOutput(command.name)
+      const frame: Frame = { points: [], segments: [], count: 0 }
+      const keyed = strand ? new Array<Point | undefined>(count) : undefined
+      const red = curveAt(look.red_curve, tick), green = curveAt(look.green_curve, tick)
+      const blue = curveAt(look.blue_curve, tick), alpha = curveAt(look.alpha_curve, tick)
+      const size = curveAt(look.size_curve, tick)
+      const range = from !== to
+      const applyCurves = red !== 1 || green !== 1 || blue !== 1 || alpha !== 1
+      const baseUnanimated = !sampledColor && !sampledAlpha &&
+        baseColor.every(value => value >= 0 && value <= 1 && !Object.is(value, -0)) && !applyCurves
+      for (let index = 0; index < count; index++) {
+        const offset = index * COMPOSE_SAMPLE_STRIDE
+        const position = positionAt(from, offset)
+        let color: RGBA
+        if (baseUnanimated) color = [...baseColor]
+        else {
+          const r = sampledColor ? from[offset + 3] : baseColor[0]
+          const g = sampledColor ? from[offset + 4] : baseColor[1]
+          const b = sampledColor ? from[offset + 5] : baseColor[2]
+          const a = sampledAlpha ? from[offset + 6] : baseColor[3]
+          const nr = sampledColor ? to[offset + 3] : r
+          const ng = sampledColor ? to[offset + 4] : g
+          const nb = sampledColor ? to[offset + 5] : b
+          const na = sampledAlpha ? to[offset + 6] : a
+          color = Math.max(Math.abs(r), Math.abs(g), Math.abs(b), Math.abs(a),
+            Math.abs(nr), Math.abs(ng), Math.abs(nb), Math.abs(na)) <= FLOAT_MAX ?
+            range ? [clipMix(r, nr, fraction), clipMix(g, ng, fraction), clipMix(b, nb, fraction), clipMix(a, na, fraction)] :
+              [clamp01(r), clamp01(g), clamp01(b), clamp01(a)] :
+            output.color(colorAt(from, offset), range ? colorAt(to, offset) : undefined, fraction)
+          if (applyCurves) {
+            color[0] = clamp01(color[0] * red)
+            color[1] = clamp01(color[1] * green)
+            color[2] = clamp01(color[2] * blue)
+            color[3] = clamp01(color[3] * alpha)
+          }
+        }
+        const valid = output.position(position)
+        if (valid && range) {
+          const x = origin[0] + to[offset], y = origin[1] + to[offset + 1], z = origin[2] + to[offset + 2]
+          if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) <= FLOAT_MAX) {
+            position[0] = mix(position[0], x, fraction)
+            position[1] = mix(position[1], y, fraction)
+            position[2] = mix(position[2], z, fraction)
+          }
+        }
+        const scale = sampledScale ? from[offset + 7] : baseScale
+        const nextScale = from === to ? undefined : sampledScale ? to[offset + 7] : baseScale
+        const point: Point = { position, color, look, scale: output.scale(output.scale(scale, nextScale, fraction) * size),
+          velocity: zero, age: tick, life }
+        if (badEmission || applyCurves) output.finish(point)
+        if (!valid) continue
+        frame.count++
+        if (look.uv_grid) point.uvGridIndex = selection?.[index] ?? index
+        if (keyed) {
+          if (command.edgePairs || look.additive || color[3] > MIN_PARTICLE_ALPHA) keyed[index] = point
+        } else frame.points.push(point)
+      }
+      if (keyed) for (let index = 0; index < count; index++) {
+        const from = keyed[index]
+        if (!from) continue
+        const local = index % strand
+        const step = command.edgePairs ? 2 : 1
+        if (local + step >= strand || command.edgePairs && local % 2 !== 0) continue
+        const to = keyed[index + step]
+        if (!to) continue
+        if (command.edgePairs) {
+          const left = keyed[index + 1], right = keyed[index + 3]
+          if (left && right) frame.segments.push({ from, to, edge: [left, right], range: [local / (strand - 2), (local + 2) / (strand - 2)] })
+        } else frame.segments.push({ from, to,
+          before: local > 0 ? keyed[index - 1]?.position : undefined,
+          after: local < strand - 2 ? keyed[index + 2]?.position : undefined })
       }
       return output.attach(frame)
     },

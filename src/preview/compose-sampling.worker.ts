@@ -1,5 +1,4 @@
-import { COMPOSE_SAMPLE_STRIDE } from '../command/compose.ts'
-import type { Vec3 } from '../command/input.ts'
+import { COMPOSE_SAMPLE_STRIDE, writeComposeSamples } from '../command/compose.ts'
 import { parseCommand } from '../command/parse.ts'
 import { composeSamplingJobs, type ComposeSamplingRequest, type ComposeSamplingResult } from './compose-sampling.ts'
 
@@ -21,20 +20,8 @@ self.onmessage = ({ data }: MessageEvent<ComposeSamplingRequest>) => {
     if (!job || tick >= job.emitter.life) return
     try {
       const values = new Float64Array(job.count * COMPOSE_SAMPLE_STRIDE)
-      for (let i = 0; i < job.count; i++) {
-        const sample = job.evaluate(job.selection?.[i] ?? i, tick * 50)
-        const position = sample.pos as Vec3
-        const color = sample.color as Vec3 | undefined
-        const offset = i * COMPOSE_SAMPLE_STRIDE
-        values[offset] = position[0]
-        values[offset + 1] = position[1]
-        values[offset + 2] = position[2]
-        values[offset + 3] = color?.[0] ?? NaN
-        values[offset + 4] = color?.[1] ?? NaN
-        values[offset + 5] = color?.[2] ?? NaN
-        values[offset + 6] = (sample.alpha as number | undefined) ?? NaN
-        values[offset + 7] = (sample.scale as number | undefined) ?? NaN
-      }
+      values.fill(NaN)
+      writeComposeSamples(job.emitter, job.count, tick * 50, values, job.selection)
       return values
     } catch { /* The preview reports errors at the requested tick using its synchronous evaluator. */ }
   })
