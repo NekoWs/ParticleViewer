@@ -54,6 +54,7 @@ export class DenseSprites {
   private readonly batchSize: number
   private active = 0
   hasEmission = false
+  canSkipBloomDepth = false
 
   constructor(scene: THREE.Scene, assets: ParticleAssets, transparency: Transparency, sceneDepth: SceneDepthUniforms, batchSize: number) {
     this.scene = scene
@@ -65,14 +66,32 @@ export class DenseSprites {
 
   /** Preserve the ordered alpha stream if a change in camera angle interleaves the channels. */
   canSubmit(frame: Frame, view: THREE.Matrix4) {
+    this.canSkipBloomDepth = false
     if (!frame.densePoints?.length || !frame.regularPoints || frame.trails?.length || this.transparency.supported) return false
     const m = view.elements
+    const depthAt = ([x, y, z]: Point['position']) => x * m[2] + y * m[6] + z * m[10] + m[14]
     let lastOver = -Infinity
+    let firstRegularGlow = Infinity
+    let overEmits = false
+    for (const segment of frame.segments) {
+      const { from, to } = segment
+      if (!from.look.additive || from.look.through_blocks || to.look.through_blocks || from.look.depth_fade || to.look.depth_fade) return false
+      if ('edge' in segment) {
+        // An edge can carry its own material and light at each vertex.
+        firstRegularGlow = -Infinity
+        continue
+      }
+      if ((from.look.emission ?? 0) <= 0 && (to.look.emission ?? 0) <= 0) continue
+      const texture = this.assets.sample(from.look.texture, from.look.style, from.age ?? 0, from.life ?? -1, from.look.uv)
+      const radius = Math.max(particleDimensions(from, texture.sizeFactor, this.dimensions)[1],
+        particleDimensions(to, texture.sizeFactor, this.dimensions)[1]) * .5
+      firstRegularGlow = Math.min(firstRegularGlow, depthAt(from.position) - radius, depthAt(to.position) - radius)
+    }
     for (const point of frame.regularPoints) {
-      const { look, position, color, age, life } = point
+      const { look, color, age, life } = point
       if (look.light_only || color[3] <= MIN_PARTICLE_ALPHA) continue
       if (look.through_blocks || look.depth_fade) return false
-      if (look.additive) continue
+      if (look.additive && (look.emission ?? 0) <= 0) continue
       const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
       const [width, height] = particleDimensions(point, texture.sizeFactor, this.dimensions)
       let extent = 0
@@ -80,10 +99,13 @@ export class DenseSprites {
       else if (look.billboard === false && !look.spin && !look.align_velocity && !look.stretch &&
         point.yaw === undefined && point.pitch === undefined) extent = (Math.abs(m[2]) * width + Math.abs(m[6]) * height) * .5
       else if (look.billboard === false || point.yaw !== undefined || point.pitch !== undefined) extent = Math.hypot(width, height) * .5
-      lastOver = Math.max(lastOver, position[0] * m[2] + position[1] * m[6] + position[2] * m[10] + m[14] + extent)
+      const depth = depthAt(point.position)
+      if (look.additive) firstRegularGlow = Math.min(firstRegularGlow, depth - extent)
+      else {
+        overEmits ||= (look.emission ?? 0) > 0
+        lastOver = Math.max(lastOver, depth + extent)
+      }
     }
-    if (frame.segments.some(({ from, to }) => !from.look.additive || from.look.through_blocks || to.look.through_blocks ||
-      from.look.depth_fade || to.look.depth_fade)) return false
     if (lastOver === -Infinity) return true
     for (const { origin, values, count } of frame.densePoints) {
       const base = origin[0] * m[2] + origin[1] * m[6] + origin[2] * m[10] + m[14]
@@ -93,6 +115,7 @@ export class DenseSprites {
         if (depth <= lastOver) return false
       }
     }
+    this.canSkipBloomDepth = !overEmits && firstRegularGlow > lastOver
     return true
   }
 

@@ -444,14 +444,14 @@ export class Sprites {
   get hasEmission() { return this.emits }
   get hasTranslucency() { return this.translucent }
 
-  draw(pass: ParticlePass) {
+  draw(pass: ParticlePass, omitOpaque = false) {
     for (const [key, batch] of this.batches) {
       if (this.frame - batch.frame > 90) {
         this.dispose(batch)
         this.batches.delete(key)
         continue
       }
-      const material = batch.frame === this.frame ? particlePassMaterial(batch, pass) : undefined
+      const material = batch.frame === this.frame && (!omitOpaque || !batch.opaque) ? particlePassMaterial(batch, pass) : undefined
       batch.object.visible = Boolean(material)
       if (material) batch.object.material = material
     }

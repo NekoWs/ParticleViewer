@@ -108,8 +108,8 @@ export class SceneRenderer implements PreviewRenderer {
     this.depthTarget.setSize(size.x, size.y)
   }
 
-  private particles(pass: ParticlePass) {
-    this.sprites.draw(pass)
+  private particles(pass: ParticlePass, omitOpaque = false) {
+    this.sprites.draw(pass, omitOpaque)
     this.denseSprites.draw(pass)
     this.strands.draw(pass)
   }
@@ -148,7 +148,8 @@ export class SceneRenderer implements PreviewRenderer {
     const compositeTransparency = this.transparency.supported && (this.sprites.hasTranslucency || this.strands.hasTranslucency)
     const compositeEmission = this.sprites.hasEmission || this.strands.hasEmission || this.denseSprites.hasEmission
     const sceneMaterials = this.sprites.hasSceneMaterials || this.strands.hasSceneMaterials
-    const captureDepth = (sceneMaterials || compositeEmission) && (this.sprites.hasOpaque || this.strands.hasOpaque)
+    const skipBloomDepth = useDense && this.denseSprites.canSkipBloomDepth
+    const captureDepth = (sceneMaterials || compositeEmission && !skipBloomDepth) && (this.sprites.hasOpaque || this.strands.hasOpaque)
     this.sceneDepth.sceneDepthReady.value = captureDepth
     if (compositeTransparency || compositeEmission || captureDepth) {
       this.backdrop.visible = false
@@ -162,7 +163,7 @@ export class SceneRenderer implements PreviewRenderer {
     }
     if (compositeTransparency) this.transparency.collect(this.scene, camera, pass => this.particles(pass))
     if (compositeEmission) {
-      this.particles('emission')
+      this.particles('emission', skipBloomDepth)
       this.bloom.collect(this.scene, camera, halfResolutionBloom)
     }
     this.particles(compositeTransparency ? 'hidden' : 'normal')

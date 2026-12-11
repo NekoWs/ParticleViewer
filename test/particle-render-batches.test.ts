@@ -283,11 +283,19 @@ test('dense additive sprites share a single instance draw and retain the camera-
   const frame = { get points(): Point[] { throw new Error('Avoid materializing packed points.') },
     regularPoints: [behind], densePoints: [group, group], segments: [], count: 3 }
   assert.ok(sprites.canSubmit(frame, camera.matrixWorldInverse))
+  assert.ok(sprites.canSkipBloomDepth)
   sprites.write(frame.densePoints, camera.position)
   assert.equal(scene.children.length, 1)
   assert.equal((scene.children[0] as Mesh<InstancedBufferGeometry>).geometry.instanceCount, 2)
   assert.ok(sprites.hasEmission)
   assert.equal(sprites.canSubmit(frame, camera.matrixWorldInverse.clone().makeRotationY(Math.PI)), false)
+  assert.equal(sprites.canSkipBloomDepth, false)
+
+  const ribbonFrom: Point = { ...point, position: [0, 0, -2.1], look: { additive: true, emission: 1 } }
+  const ribbonTo: Point = { ...ribbonFrom, position: [1, 0, -1] }
+  assert.ok(sprites.canSubmit({ regularPoints: frame.regularPoints, densePoints: frame.densePoints,
+    points: [], count: 5, segments: [{ from: ribbonFrom, to: ribbonTo }] }, camera.matrixWorldInverse))
+  assert.equal(sprites.canSkipBloomDepth, false)
 })
 
 function quadCount(geometry: Mesh['geometry']) {
