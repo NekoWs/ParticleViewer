@@ -26,7 +26,12 @@ export interface ParticleEditor {
   destroy(): void
 }
 
-export function mountParticleEditor(parent: HTMLElement, options: ParticleEditorOptions = {}): ParticleEditor {
+export interface MountedParticleEditor extends ParticleEditor {
+  /** Update the accessible name and empty document hint without resetting history. */
+  setLanguage(label: string, placeholder: string): void
+}
+
+export function mountParticleEditor(parent: HTMLElement, options: ParticleEditorOptions = {}): MountedParticleEditor {
   const emptyCatalog = new Map<string, number>()
   let replacing = false
   let destroyed = false
@@ -73,6 +78,7 @@ export function mountParticleEditor(parent: HTMLElement, options: ParticleEditor
         replacing = false
       }
     },
+    setLanguage: editor.setLanguage,
     focus: editor.focus,
     format: editor.format,
     toggleLineWrapping: editor.toggleLineWrapping,

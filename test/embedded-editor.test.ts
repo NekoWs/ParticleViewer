@@ -37,6 +37,9 @@ test('standalone editor owns completion, diagnostics, history, and cleanup', asy
     editor.focus()
     return { editor, edits, formats }
   })
+  await api.evaluate(({ editor }) => editor.setLanguage('粒子代码', '输入粒子命令'))
+  await page.getByLabel('粒子代码').waitFor()
+  await page.getByText('输入粒子命令').waitFor()
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
   const draft = 'pdraw draw ci'
   await page.keyboard.insertText(draft)
@@ -52,9 +55,22 @@ test('standalone editor owns completion, diagnostics, history, and cleanup', asy
     return [editor.diagnostics.issue?.kind, edits.length - count]
   }, invalid), ['error', 0])
   await page.locator('#editor .syntax-error').waitFor()
+  await page.keyboard.press(mod + '+a')
+  const selection = await page.evaluate(() => window.getSelection()?.toString())
+  assert.equal(selection, invalid)
+  assert.deepEqual(await api.evaluate(({ editor, edits }) => {
+    const previous = edits.length
+    const wrapping = editor.lineWrapping
+    editor.setLanguage('Particle code', 'Enter a particle command')
+    return [editor.source, editor.lineWrapping === wrapping, edits.length - previous, window.getSelection()?.toString()]
+  }), [invalid, true, 0, selection])
+  await page.getByLabel('Particle code').waitFor()
   await page.keyboard.press(mod + '+z')
   assert.deepEqual(await api.evaluate(({ editor, edits }) => [editor.source, edits.at(-1)]), [completed, completed])
 
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
+  assert.equal(await api.evaluate(({ editor }) => editor.source), invalid)
+  await page.keyboard.press(mod + '+z')
   const compact = '/pdraw particle compose demo at ~ ~ ~ {draw dot render points samples 1}'
   const formatted = await api.evaluate(({ editor, edits, formats }, source) => {
     editor.setSource(source)
