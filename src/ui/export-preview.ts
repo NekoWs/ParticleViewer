@@ -1,19 +1,22 @@
 import { diagnosticText } from '../i18n/diagnostics.ts'
 import { t } from '../i18n/locale.ts'
 import { CommandIssue, type MessageArgs } from '../command/input.ts'
-import { filmstripCanvas, filmstripFrameSize, sceneCanvas } from '../preview/export-canvas.ts'
+import { filmstripCanvas, filmstripFrameSize, filmstripOutputSize, sceneCanvas } from '../preview/export-canvas.ts'
 import { FilmstripIssue, MAX_FILMSTRIP_SAMPLES, filmstripTimes, parseFilmstripTimes, type FilmstripSampling } from '../preview/filmstrip.ts'
 import { TICKS_PER_SECOND, type Preview } from '../preview/model.ts'
 import type { Viewport } from '../preview/viewport.ts'
 import { closeDialog, openDialog } from './dialog-motion.ts'
 import { downloadBlob, encodeSharePng } from './share-image.ts'
 import { encodeSharePayload, type ShareState } from './share-payload.ts'
+import { bindOutputSize, OUTPUT_SIZE_LIMITS, type OutputSize } from './output-size.ts'
 
-type Format = 'mp4' | 'png'
+type Format = 'mp4' | 'filmstrip' | 'still'
 type FilmstripPlan = { times: number[]; columns: number }
 type ReportProgress = (fraction: number) => Promise<void>
 const maxVideoSeconds = 60
 const fps = 30
+const maxFilmstripEdge = 16384
+const maxFilmstripPixels = 32 * 1024 * 1024
 
 class ExportIssue extends Error {
   constructor(key: string, readonly args: MessageArgs = {}) { super(key) }
@@ -33,10 +36,9 @@ function renderingProgress(signal: AbortSignal, update?: (fraction: number) => v
 }
 
 async function renderFilmstrip(preview: Preview, view: ReturnType<Viewport['captureView']>, { times, columns }: FilmstripPlan,
-  report: ReportProgress) {
-  const size = filmstripFrameSize(view.width, view.height)
+  report: ReportProgress, size = filmstripFrameSize(view.width, view.height)) {
   const output = sceneCanvas(size.width, size.height)
-  const strip = filmstripCanvas(output.canvas, times.length, columns)
+  const strip = filmstripCanvas(output.canvas, times.length, columns, size)
   for (const [index, time] of times.entries()) {
     await report(index / times.length)
     view.draw(preview.frame(time * TICKS_PER_SECOND), output.draw)
@@ -83,11 +85,11 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   const get = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#' + id)!
   const start = get<HTMLInputElement>('export-start')
   const end = get<HTMLInputElement>('export-end')
-  const resolution = get<HTMLSelectElement>('export-resolution')
   const bitrate = get<HTMLInputElement>('export-bitrate')
   const advanced = get<HTMLDetailsElement>('export-advanced')
   const mode = get<HTMLSelectElement>('export-filmstrip-mode')
   const columns = get<HTMLInputElement>('export-filmstrip-columns')
+  const fullSize = get<HTMLInputElement>('export-filmstrip-full-size')
   const fields = {
     count: get<HTMLInputElement>('export-filmstrip-count'),
     interval: get<HTMLInputElement>('export-filmstrip-interval'),
@@ -97,7 +99,9 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   const filmstripStatus = get('export-filmstrip-status')
   const filmstripPreview = get('export-filmstrip-preview')
   const mp4 = get<HTMLButtonElement>('export-mp4')
-  const png = get<HTMLButtonElement>('export-png')
+  const filmstrip = get<HTMLButtonElement>('export-png')
+  const still = get<HTMLButtonElement>('export-still')
+  const buttons = { mp4, filmstrip, still }
   const cancel = get<HTMLButtonElement>('export-cancel')
   const progress = get<HTMLProgressElement>('export-progress')
   const status = get('export-status')
@@ -106,14 +110,32 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   let previewTimer: number | undefined
   let opened = false
 
-  function videoSettings() {
-    const [width, height] = resolution.value.split('x').map(Number)
-    const automatic = Math.max(.5, Math.round(4 * ((width * height) / (1280 * 720)) ** .9))
-    return { width, height, automatic }
+  const outputSize = bindOutputSize(dialog, 'export', {
+    onChange() { updateBitrateHint(); show(); refreshFilmstripPreview() },
+  })
+
+  function automaticBitrate({ width, height }: OutputSize) {
+    return Math.min(50, Math.max(.5, Math.round(4 * ((width * height) / (1280 * 720)) ** .9)))
   }
 
   function updateBitrateHint() {
-    bitrate.placeholder = t('export.autoBitrate', { rate: videoSettings().automatic })
+    const resolution = outputSize.read()
+    bitrate.placeholder = resolution ? t('export.autoBitrate', { rate: automaticBitrate(resolution) }) : ''
+  }
+
+  function requireOutputSize(viewport: Viewport) {
+    const size = outputSize.read()
+    if (!size) throw new ExportIssue('outputSize.invalid', OUTPUT_SIZE_LIMITS)
+    if (!viewport.supportsCaptureSize(size)) throw new ExportIssue('outputSize.unsupported')
+    return size
+  }
+
+  function requireFilmstripSize(frame: OutputSize, plan: FilmstripPlan) {
+    const size = filmstripOutputSize(frame, plan.times.length, plan.columns)
+    if (size.width > maxFilmstripEdge || size.height > maxFilmstripEdge || size.width * size.height > maxFilmstripPixels) {
+      throw new ExportIssue('export.filmstripOutputTooLarge', size)
+    }
+    return size
   }
 
   function show(text = '') {
@@ -182,9 +204,14 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     const current = scene()
     if (!current) return
     let plan: FilmstripPlan
+    let size: OutputSize | undefined
+    let finalSize: OutputSize
     try {
       const { from, to } = range(current.preview)
       plan = filmstripPlan(from, to)
+      if (fullSize.checked) size = requireOutputSize(current.viewport)
+      const sourceView = current.viewport.captureView()
+      finalSize = requireFilmstripSize(size ?? filmstripFrameSize(sourceView.width, sourceView.height), plan)
     } catch (error) {
       showFilmstripStatus(errorText(error), true)
       return
@@ -194,9 +221,10 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     showFilmstripStatus(t('export.filmstripLoading'))
     previewTimer = window.setTimeout(async () => {
       const { signal } = job
+      const view = current.viewport.captureView(size && filmstripFrameSize(size.width, size.height))
       try {
         await requireAssets(signal)
-        const canvas = await renderFilmstrip(current.preview, current.viewport.captureView(), plan, renderingProgress(signal))
+        const canvas = await renderFilmstrip(current.preview, view, plan, renderingProgress(signal))
         signal.throwIfAborted()
         const rows = Math.ceil(plan.times.length / plan.columns)
         const scale = Math.min(1, 240 * plan.columns / canvas.width, 200 * rows / canvas.height)
@@ -205,17 +233,19 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
         canvas.setAttribute('aria-label', t('export.filmstripPreviewTimes', { times: plan.times.map(time => Number(time.toPrecision(15))).join(', ') }))
         filmstripPreview.replaceChildren(canvas)
         filmstripPreview.hidden = false
-        showFilmstripStatus(t('export.filmstripSummary', { frames: plan.times.length, columns: plan.columns }))
+        showFilmstripStatus(t('export.filmstripSummary', { frames: plan.times.length, columns: plan.columns }) + ' · ' + t('export.filmstripSize', finalSize))
       } catch (error) {
         if (!signal.aborted) showFilmstripStatus(errorText(error), true)
       } finally {
+        if ('dispose' in view) view.dispose()
         if (previewJob === job) previewJob = undefined
       }
     }, 180)
   }
 
   function busy(value: boolean) {
-    for (const control of [start, end, resolution, bitrate, mode, columns, ...Object.values(fields), mp4, png]) control.disabled = value
+    for (const control of [start, end, bitrate, mode, columns, fullSize, ...Object.values(fields), ...Object.values(buttons)]) control.disabled = value
+    outputSize.setDisabled(value)
     cancel.hidden = progress.hidden = !value
   }
 
@@ -223,27 +253,24 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     const current = scene()
     if (active || !current) return
     const { preview, viewport } = current
-    let from: number, to: number, plan: FilmstripPlan | undefined
+    let from = 0, to = 0, plan: FilmstripPlan | undefined, size: OutputSize | undefined, rate = 0
+    const state = shareState()
     try {
-      ({ from, to } = range(preview))
-      if (format === 'png') plan = filmstripPlan(from, to)
+      if (format !== 'still') ({ from, to } = range(preview))
+      if (format !== 'filmstrip' || fullSize.checked) size = requireOutputSize(viewport)
+      if (format === 'filmstrip') {
+        plan = filmstripPlan(from, to)
+        const sourceView = viewport.captureView()
+        requireFilmstripSize(size ?? filmstripFrameSize(sourceView.width, sourceView.height), plan)
+      }
+      if (format === 'mp4' && size) {
+        if (size.width % 2 || size.height % 2) throw new ExportIssue('export.videoEvenSize')
+        if (to - from > maxVideoSeconds + 1e-9) throw new ExportIssue('export.videoLimit', { seconds: maxVideoSeconds })
+        rate = bitrate.value === '' ? automaticBitrate(size) : bitrate.valueAsNumber
+        if (!bitrate.validity.valid || !(rate >= .5 && rate <= 50)) throw new ExportIssue('export.bitrateError')
+      }
     } catch (error) {
       show(errorText(error))
-      return
-    }
-    const seconds = to - from
-    if (format === 'mp4' && seconds > maxVideoSeconds + 1e-9) {
-      show(t('export.videoLimit', { seconds: maxVideoSeconds }))
-      return
-    }
-    const settings = videoSettings()
-    const rate = bitrate.value === '' ? settings.automatic : bitrate.valueAsNumber
-    if (format === 'mp4' && (!bitrate.validity.valid || !(rate >= .5 && rate <= 50))) {
-      show(t('export.bitrateError'))
-      return
-    }
-    if (format === 'mp4' && !viewport.supportsCaptureSize(settings)) {
-      show(t('export.resolutionUnsupported'))
       return
     }
     const controller = new AbortController()
@@ -261,21 +288,30 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     })
 
     try {
-      const view = viewport.captureView(format === 'mp4' ? settings : undefined)
+      const view = viewport.captureView(size)
       if ('dispose' in view) disposeView = view.dispose
-      const payload = plan && encodeSharePayload(shareState())
       await requireAssets(signal)
       let blob: Blob
-      if (plan && payload) {
-        const canvas = await renderFilmstrip(preview, view, plan, report)
-        blob = await encodeSharePng(canvas, payload)
+      let filename: string
+      if (plan) {
+        const canvas = await renderFilmstrip(preview, view, plan, report, size)
+        blob = await encodeSharePng(canvas, encodeSharePayload(state))
+        filename = 'particle-viewer-filmstrip.png'
       } else {
         const output = sceneCanvas(view.width, view.height)
-        const draw = (time: number) => view.draw(preview.frame((from + time) * TICKS_PER_SECOND), output.draw)
-        blob = await encodeMp4(output.canvas, seconds, Math.round(rate * 1_000_000), draw, report, signal)
+        if (format === 'still') {
+          await report(0)
+          view.draw(preview.frame(state.tick ?? 0), output.draw)
+          blob = await encodeSharePng(output.canvas, encodeSharePayload(state))
+          filename = 'particle-viewer-frame.png'
+        } else {
+          const draw = (time: number) => view.draw(preview.frame((from + time) * TICKS_PER_SECOND), output.draw)
+          blob = await encodeMp4(output.canvas, to - from, Math.round(rate * 1_000_000), draw, report, signal)
+          filename = 'particle-viewer.mp4'
+        }
       }
       signal.throwIfAborted()
-      downloadBlob(dialog, blob, format === 'mp4' ? 'particle-viewer.mp4' : 'particle-viewer-filmstrip.png')
+      downloadBlob(dialog, blob, filename)
       show(t('export.downloaded'))
     } catch (error) {
       if (dialog.open && dialog.dataset.closing === undefined) {
@@ -287,7 +323,7 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
       if (dialog.open && dialog.dataset.closing === undefined) {
         const restoreFocus = document.activeElement === cancel
         busy(false)
-        if (restoreFocus) (format === 'mp4' ? mp4 : png).focus()
+        if (restoreFocus) buttons[format].focus()
         if (filmstripPreview.hidden) refreshFilmstripPreview()
       }
     }
@@ -301,9 +337,10 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
     busy(false)
     show()
     if (!opened) {
-      resolution.value = current.viewport.aspect < 1 ? '720x1280' : '1280x720'
+      outputSize.selectPreset(current.viewport.aspect < 1 ? { width: 720, height: 1280 } : { width: 1280, height: 720 })
       opened = true
     }
+    outputSize.refresh()
     updateBitrateHint()
     columns.placeholder = t('export.filmstripColumnsAuto')
     openDialog(dialog)
@@ -316,9 +353,10 @@ export function exportPreview(trigger: HTMLButtonElement, dialog: HTMLDialogElem
   advanced.addEventListener('toggle', refreshFilmstripPreview)
   window.addEventListener('resize', () => { if (dialog.open && advanced.open && !active) refreshFilmstripPreview() })
   bitrate.addEventListener('input', () => show())
-  resolution.addEventListener('change', () => { updateBitrateHint(); show() })
-  mp4.addEventListener('click', () => void download('mp4'))
-  png.addEventListener('click', () => void download('png'))
+  fullSize.addEventListener('change', () => { show(); refreshFilmstripPreview() })
+  for (const [format, button] of Object.entries(buttons)) {
+    button.addEventListener('click', () => void download(format as Format))
+  }
   cancel.addEventListener('click', () => active?.abort())
   function close() {
     stopFilmstripPreview()

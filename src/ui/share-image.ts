@@ -3,8 +3,9 @@ import type { Frame } from '../preview/model.ts'
 import type { Viewport } from '../preview/viewport.ts'
 import { decodeSharePayload, decodeVisualSharePayload } from './share-payload.ts'
 import { isPng, readSharePng, writeSharePng } from './share-png.ts'
-import { readShareVisualCode, shareImageSize } from './share-visual-code.ts'
-import { createShareVisualFrame, readShareVisualFrame } from './share-visual-frame.ts'
+import { readShareVisualCode } from './share-visual-code.ts'
+import { readShareVisualFrame } from './share-visual-frame.ts'
+import { readShareRails, shareRails } from './share-visual-rails.ts'
 import { readLegacyShareVisualCode } from './share-visual-legacy.ts'
 
 export async function encodeSharePng(canvas: HTMLCanvasElement, payload: Uint8Array) {
@@ -15,31 +16,40 @@ export async function encodeSharePng(canvas: HTMLCanvasElement, payload: Uint8Ar
   return new Blob([bytes], { type: 'image/png' })
 }
 
-export function captureShareImage(viewport: Viewport, frame: Frame) {
-  const size = shareImageSize(viewport.aspect)
-  const view = viewport.captureView(size)
+export function captureShareImage(viewport: Viewport, frame: Frame, size: { width: number; height: number },
+  visualPayload?: Uint8Array | null) {
+  const rails = visualPayload && shareRails(visualPayload, size)
+  const x = rails?.vertical ? rails.inset : 0
+  const y = rails && !rails.vertical ? rails.inset : 0
+  const inner = { width: size.width - 2 * x, height: size.height - 2 * y }
+  const view = viewport.captureView(inner)
   const shot = sceneCanvas(size.width, size.height)
+  const ctx = shot.context
   try {
-    view.draw(frame, shot.draw)
+    view.draw(frame, source => ctx.drawImage(source, x, y, inner.width, inner.height))
   } finally {
     if ('dispose' in view) view.dispose()
   }
-  return shot.canvas
-}
-
-export function renderShareImage(shot: HTMLCanvasElement, visualPayload?: Uint8Array | null) {
-  const border = visualPayload && createShareVisualFrame(visualPayload, shot)
-  if (!border) return { canvas: shot, omittedVisualCode: visualPayload !== undefined }
-
-  const canvas = document.createElement('canvas')
-  canvas.width = border.width
-  canvas.height = border.height
-  const context = canvas.getContext('2d', { alpha: false })!
-  const pixels = context.createImageData(border.width, border.height)
-  pixels.data.set(border.data)
-  context.putImageData(pixels, 0, 0)
-  context.drawImage(shot, border.insetX, border.insetY)
-  return { canvas, omittedVisualCode: false }
+  if (rails) {
+    // The encoded strips are part of the requested resolution. Only the strips
+    // are scaled. The scene itself was rendered with the inner camera aspect.
+    const long = Math.max(size.width, size.height)
+    const short = Math.min(size.width, size.height)
+    rails.strips.forEach((strip, i) => {
+      const tile = sceneCanvas(strip.width, strip.height)
+      const pixels = tile.context.createImageData(strip.width, strip.height)
+      pixels.data.set(strip.data)
+      tile.context.putImageData(pixels, 0, 0)
+      ctx.save()
+      if (rails.vertical) ctx.transform(0, 1, 1, 0, 0, 0)
+      if (!i) ctx.transform(1, 0, 0, -1, 0, rails.inset)
+      else ctx.translate(0, short - rails.inset)
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(tile.canvas, 0, 0, long, rails.inset)
+      ctx.restore()
+    })
+  }
+  return { canvas: shot.canvas, omittedVisualCode: visualPayload !== undefined && !rails }
 }
 
 export async function readShareImage(file: File) {
@@ -57,7 +67,7 @@ export async function readShareImage(file: File) {
     const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-    const payload = readShareVisualFrame(pixels) ?? readShareVisualCode(pixels)
+    const payload = readShareRails(pixels) ?? readShareVisualFrame(pixels) ?? readShareVisualCode(pixels)
     if (payload) return decodeVisualSharePayload(payload)
     const legacy = readLegacyShareVisualCode(pixels)
     return legacy && decodeSharePayload(legacy)

@@ -9,9 +9,9 @@ export interface VisualImage {
 
 const landscape = { width: 1280, height: 720, maxTrim: 96 }
 const portrait = { width: 720, height: 1280, maxTrim: 128 }
-const margin = 20
-const padding = 9
-const pitch = 5
+export const margin = 20
+export const padding = 9
+export const pitch = 5
 const parity = 24
 const syncWord = 0xd6b1
 const syncBits = 16
@@ -26,7 +26,7 @@ export function shareImageSize(aspect: number) {
 }
 
 const columnCount = (width: number) => (width - margin * 2) / pitch
-const trimHeight = (dataRows: number) => 2 * padding + (dataRows + 1) * pitch
+export const trimHeight = (dataRows: number) => 2 * padding + (dataRows + 1) * pitch
 const trimRows = (height: number) => Math.round((height - trimHeight(0)) / pitch)
 const blockCount = (encodedBytes: number) => Math.ceil(encodedBytes / 255)
 const payloadCapacity = (bytes: number) => bytes - blockCount(bytes) * parity - frameBytes
@@ -70,9 +70,14 @@ function isClockDot(column: number): boolean {
 export function createShareVisualCode(payload: Uint8Array, width: number, maxTrim?: number): VisualImage | null {
   const layout = width === portrait.width ? portrait : landscape
   if (layout.width !== width || !payload.length) return null
+  return createVisualBand(payload, width, maxTrim ?? layout.maxTrim)
+}
+
+export function createVisualBand(payload: Uint8Array, width: number, maxTrim: number, ink: Color = dot): VisualImage | null {
   const columns = columnCount(width)
   const bytesPerRow = columns / 8
-  const rows = payloadRows(payload.length, bytesPerRow, maxTrim ?? layout.maxTrim)
+  if (!Number.isInteger(bytesPerRow) || columns <= syncBits || !payload.length || payload.length > 65535) return null
+  const rows = payloadRows(payload.length, bytesPerRow, maxTrim)
   if (!rows) return null
 
   const encodedBytes = rows * bytesPerRow
@@ -104,7 +109,7 @@ export function createShareVisualCode(payload: Uint8Array, width: number, maxTri
     }
   }
   function drawDot(column: number, row: number) {
-    paint(margin + column * pitch + 1, padding + row * pitch + 1, 3, 3, dot)
+    paint(margin + column * pitch + 1, padding + row * pitch + 1, 3, 3, ink)
   }
 
   paint(0, 0, width, height, slate)
@@ -265,6 +270,7 @@ export function readShareVisualCode(image: VisualImage): Uint8Array | null {
 // Sample an oriented band in its own pixel coordinates, measured out from the scene.
 export function readVisualBand(lightAt: Sample, width: number, height: number, scaleX: number, scaleY: number): Uint8Array | null {
   const rows = trimRows(height)
+  if (rows < 1 || payloadCapacity(rows * columnCount(width) / 8) < 1) return null
   const centerX = (column: number) => (margin + (column + .5) * pitch) * scaleX
   const centerY = (row: number) => (padding + (row + .5) * pitch) * scaleY
   const columns = columnCount(width)

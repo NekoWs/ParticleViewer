@@ -10,6 +10,7 @@ import { languages } from '../i18n/locale.ts'
 import { DEFAULT_FILMSTRIP_SAMPLES, MAX_FILMSTRIP_SAMPLES } from '../preview/filmstrip.ts'
 import { dockEdges, resizeEdges } from './dock-layout.ts'
 import { editorTools } from './editor-tools.ts'
+import { outputSizeControls } from './output-size.ts'
 
 const icons = {
   docs: BookOpen, check: Check, down: ChevronDown, copy: Clipboard, terminal: Terminal,
@@ -171,18 +172,9 @@ export function mountLayout(root: HTMLElement) {
               <label><span data-i18n="export.start"></span><input id="export-start" type="number" min="0" step="any"></label>
               <label><span data-i18n="export.end"></span><input id="export-end" type="number" min="0" step="any"></label>
             </div>
+            ${outputSizeControls('export')}
             <div class="export-range">
-              <label><span data-i18n="export.resolution"></span><select id="export-resolution">
-                <option value="854x480">854 × 480</option>
-                <option value="1280x720" selected>1280 × 720</option>
-                <option value="1920x1080">1920 × 1080</option>
-                <option value="2560x1440">2560 × 1440</option>
-                <option value="480x854">480 × 854</option>
-                <option value="720x1280">720 × 1280</option>
-                <option value="1080x1920">1080 × 1920</option>
-                <option value="1440x2560">1440 × 2560</option>
-              </select></label>
-              <label><span data-i18n="export.bitrate"></span><input id="export-bitrate" type="number" min="0.5" max="50" step="any" inputmode="decimal"></label>
+              <label class="export-wide-field"><span data-i18n="export.bitrate"></span><input id="export-bitrate" type="number" min="0.5" max="50" step="any" inputmode="decimal"></label>
             </div>
             <details class="export-advanced" id="export-advanced">
               <summary data-i18n="export.filmstripAdvanced"></summary>
@@ -198,6 +190,7 @@ export function mountLayout(root: HTMLElement) {
                   <label class="export-wide-field" hidden><span data-i18n="export.filmstripInterval"></span><input id="export-filmstrip-interval" type="number" min="0" step="any" value="1" inputmode="decimal"></label>
                   <label class="export-wide-field" hidden><span data-i18n="export.filmstripTimes"></span><input id="export-filmstrip-times" type="text" placeholder="0, 0.5, 1.25" spellcheck="false" aria-describedby="export-filmstrip-hint"></label>
                 </div>
+                <label class="share-option"><input type="checkbox" id="export-filmstrip-full-size"><span data-i18n="export.filmstripFullSize"></span></label>
                 <p id="export-filmstrip-hint" class="export-status"></p>
                 <p id="export-filmstrip-status" class="export-status" role="status"></p>
                 <div id="export-filmstrip-preview" class="export-filmstrip-preview" role="region" data-label="export.filmstripPreview" tabindex="0" hidden></div>
@@ -208,6 +201,7 @@ export function mountLayout(root: HTMLElement) {
           </div>
           <div class="export-actions">
             <button type="button" id="export-cancel" data-i18n="export.cancel" hidden></button>
+            <button type="button" id="export-still"><i data-icon="texture"></i><span data-i18n="export.still"></span></button>
             <button type="button" id="export-png"><i data-icon="texture"></i><span data-i18n="export.png"></span></button>
             <button type="button" id="export-mp4" autofocus><i data-icon="film"></i><span data-i18n="export.mp4"></span></button>
           </div>
@@ -263,6 +257,8 @@ export function mountLayout(root: HTMLElement) {
           <button type="button" id="share-link"><i data-icon="copy"></i><span data-i18n="share.link"></span></button>
         </div>
         <div class="share-image">
+          ${outputSizeControls('share')}
+          <p class="share-status" id="share-image-output-size" role="status" hidden></p>
           <img class="share-image-preview" id="share-image-preview" alt="" data-label="share.imagePreview" hidden />
           <p class="share-status" id="share-image-status" role="status" hidden></p>
           <div class="share-actions">

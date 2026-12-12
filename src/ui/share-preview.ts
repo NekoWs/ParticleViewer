@@ -1,9 +1,11 @@
 import { t } from '../i18n/locale.ts'
 import type { Frame } from '../preview/model.ts'
 import type { Viewport } from '../preview/viewport.ts'
+import { bindOutputSize } from './output-size.ts'
+import { shareImageSize } from './share-visual-code.ts'
 import { previewIframe, previewLink } from './preview-location.ts'
 import { closeDialog, openDialog } from './dialog-motion.ts'
-import { captureShareImage, downloadBlob, encodeSharePng, renderShareImage } from './share-image.ts'
+import { captureShareImage, downloadBlob, encodeSharePng } from './share-image.ts'
 import { writeShareImageToClipboard } from './share-clipboard.ts'
 import { encodeSharePayload, prepareVisualSharePayload, type ShareState } from './share-payload.ts'
 
@@ -19,7 +21,11 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
   const imageStatus = get('share-image-status')
   const value = get<HTMLTextAreaElement>('share-value')
   const status = get('share-status')
-  let captured: { shot: HTMLCanvasElement; state: ShareState } | undefined
+  const dimensions = get('share-image-output-size')
+  const sizes = bindOutputSize(dialog, 'share', {
+    automatic: () => shareImageSize(scene()?.viewport.aspect ?? 1),
+    onChange: () => void refreshImage(160),
+  })
   let image: { blob: Blob; url: string; omittedVisualCode: boolean } | undefined
   let waitingForScene = false
   let imageVersion = 0
@@ -79,31 +85,39 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
     png.disabled = copyImageButton.disabled = true
   }
 
-  async function refreshImage() {
+  async function refreshImage(delay = 0) {
     const version = ++imageVersion
     const current = () => version === imageVersion && open()
     releaseImage()
     waitingForScene = false
     try {
-      if (!captured) {
-        const live = scene()
-        if (!live) {
-          waitingForScene = true
-          showImage('share.imageUnavailable')
-          return
-        }
-        captured = { state: state(), shot: captureShareImage(live.viewport, live.frame) }
-      }
-      const snapshot = captured
+      dimensions.hidden = true
+      showImage()
+      sizes.refresh()
+      const size = sizes.read()
+      if (!size) return
       showImage('share.imagePreparing')
-      await new Promise<void>(resolve => { window.setTimeout(resolve, 0) })
+      await new Promise<void>(resolve => { window.setTimeout(resolve, delay) })
       if (!current()) return
-      const payload = encodeSharePayload(snapshot.state)
-      const visual = visualCode.checked ? prepareVisualSharePayload(snapshot.state) : undefined
-      const { canvas, omittedVisualCode } = renderShareImage(snapshot.shot, visual)
+      const live = scene()
+      if (!live) {
+        waitingForScene = true
+        showImage('share.imageUnavailable')
+        return
+      }
+      if (!live.viewport.supportsCaptureSize(size)) {
+        showImage('outputSize.unsupported')
+        return
+      }
+      const snapshot = state()
+      const payload = encodeSharePayload(snapshot)
+      const visual = visualCode.checked ? prepareVisualSharePayload(snapshot) : undefined
+      const { canvas, omittedVisualCode } = captureShareImage(live.viewport, live.frame, size, visual)
       const blob = await encodeSharePng(canvas, payload)
       if (!current()) return
       image = { blob, url: URL.createObjectURL(blob), omittedVisualCode }
+      dimensions.textContent = t('outputSize.actual', { width: canvas.width, height: canvas.height })
+      dimensions.hidden = false
       preview.src = image.url
       preview.hidden = false
       png.disabled = copyImageButton.disabled = false
@@ -130,7 +144,6 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
 
   trigger.addEventListener('click', () => {
     clear()
-    captured = undefined
     openDialog(dialog)
     timeline.focus()
     void refreshImage()
@@ -150,7 +163,6 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
   dialog.addEventListener('close', () => {
     if (dialog.open) return
     imageVersion++
-    captured = undefined
     waitingForScene = false
     releaseImage()
   })

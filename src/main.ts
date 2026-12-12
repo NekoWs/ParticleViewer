@@ -153,7 +153,8 @@ const exportScene = () => {
   const current = currentScene()
   return current?.preview.duration ? current : undefined
 }
-const refreshSharePreview = sharePreview(shareButton, get('share-dialog'), shareState, currentScene)
+const shareDialog = get<HTMLDialogElement>('share-dialog')
+const refreshSharePreview = sharePreview(shareButton, shareDialog, shareState, currentScene)
 exportPreview(exportButton, get('export-dialog'), exportScene, () => assets.prepareActive(), shareState)
 if (locationOptions.timeline) playerControls(get('viewport'), bar, slider, player, updateFrame)
 const library = textureLibrary(assets, () => { pendingCommand ??= { source: editor.source } }, toast)
@@ -483,11 +484,12 @@ function render(time: number) {
     pendingCommand = undefined
     refreshCommand(source, false, typing)
   }
-  if (player.playing && !preparingFrame) {
+  // Keep all share sizes and the embedded playhead on the same frame.
+  if (player.playing && !preparingFrame && !shareDialog.open) {
     if (composeBuffer?.ready(time) !== false) player.advance(dt, locationOptions.only && locationOptions.loop !== false)
   } else composeBuffer?.resetStart()
   if ((!refresh || !preparingFrame) && (pendingSeek || previousTick !== player.frame)) updateFrame()
-  viewport?.render(dt)
+  if (!shareDialog.open) viewport?.render(dt)
   requestAnimationFrame(render)
 }
 

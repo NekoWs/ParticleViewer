@@ -10,6 +10,7 @@ export function sceneCanvas(width: number, height: number) {
   const { canvas, context } = makeCanvas(width, height)
   return {
     canvas,
+    context,
     draw(source: HTMLCanvasElement) {
       context.drawImage(source, 0, 0, width, height)
     },
@@ -29,18 +30,29 @@ function filmstripTimecode(seconds: number) {
   return `${minutes}:${remainder}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`
 }
 
-export function filmstripCanvas(source: HTMLCanvasElement, shots: number, columns: number) {
-  const { width: imageWidth, height } = filmstripFrameSize(source.width, source.height)
+const filmstripMargin = 12, filmstripGap = 8, filmstripPadding = 56
+
+export function filmstripOutputSize(frame: { width: number; height: number }, shots: number, columns: number) {
+  return {
+    width: 2 * filmstripMargin + columns * Math.max(frame.width, 112) + (columns - 1) * filmstripGap,
+    height: (frame.height + filmstripPadding) * Math.ceil(shots / columns),
+  }
+}
+
+export function filmstripCanvas(source: HTMLCanvasElement, shots: number, columns: number,
+  frame = filmstripFrameSize(source.width, source.height)) {
+  const { width: imageWidth, height } = frame
   const width = Math.max(imageWidth, 112)
-  const pad = 12, gap = 8, offset = 23, rowHeight = height + 56
-  const { canvas, context } = makeCanvas(2 * pad + columns * width + (columns - 1) * gap, rowHeight * Math.ceil(shots / columns))
+  const offset = 23, rowHeight = height + filmstripPadding
+  const size = filmstripOutputSize(frame, shots, columns)
+  const { canvas, context } = makeCanvas(size.width, size.height)
   context.fillStyle = '#0d0f15'
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.font = '12px monospace'
   return {
     canvas,
     add(index: number, seconds: number) {
-      const left = pad + index % columns * (width + gap)
+      const left = filmstripMargin + index % columns * (width + filmstripGap)
       const top = rowHeight * Math.floor(index / columns)
       context.fillStyle = '#20232e'
       context.fillRect(left - 4, top + 4, width + 8, rowHeight - 8)

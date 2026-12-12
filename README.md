@@ -15,15 +15,17 @@ Particle Viewer is a browser-based 3D previewer for Minecraft ParticleDrawing co
 - Orbit, pan, and zoom in the 3D viewport. Play, scrub, or step through the simulation by frame or second.
 - Dock and resize the editor or float the 3D scene. Browse animated particle textures and import local resource packs.
 - On phones and tablets, drag with one finger to orbit and pinch with two fingers to zoom. Tap a formula or color in the editor, then tap the inspection button in its toolbar.
-- Share the current command as a link or iframe. Download the playback as an MP4 or a timestamped PNG filmstrip from the preview toolbar, or use the CLI to export stills, videos, and filmstrips.
+- Share the current command as a link or iframe. Download a PNG still, an MP4 or a timestamped PNG filmstrip from the preview toolbar, or use the CLI to export stills, videos, and filmstrips.
 
 ### Browser downloads
 
-Open **Download playback** in the preview toolbar. The start and end times default to the full timeline. Both formats use the current camera and grid setting. The filmstrip defaults to eight evenly spaced frames in one row. Open **Advanced filmstrip settings** to choose a frame count, a fixed interval, or a comma-separated list of timeline timestamps, and set the column count. The preview updates as you change the range or sampling settings. A filmstrip can contain up to 30 frames.
+Open **Download playback** in the preview toolbar. The start and end times default to the full timeline. Current frame PNGs, filmstrips and videos use the current camera and grid setting. The filmstrip defaults to eight evenly spaced frames in one row. Open **Advanced filmstrip settings** to choose a frame count, a fixed interval, or a comma-separated list of timeline timestamps, and set the column count. The preview updates as you change the range or sampling settings. A filmstrip can contain up to 30 frames.
 
 MP4 exports run at 30 fps for up to 60 seconds per clip. Browser MP4 export requires a secure context such as HTTPS or localhost and a browser that supports H.264 encoding through WebCodecs.
 
-For MP4, choose a landscape or portrait resolution from 480p through 1440p. Enter a target bitrate from 0.5 to 50 Mbps, or leave it blank to use the automatic target shown for that resolution. The encoder varies the bitrate with scene complexity.
+Choose landscape or portrait presets up to 4K, or select **Custom** to enter dimensions from 64 to 4096 pixels per edge. Choose a preset ratio or use **Lock current ratio** to preserve a custom proportion while editing either edge. MP4 requires even dimensions and a compatible device and encoder. Filmstrips use thumbnails by default. Enable **Render each frame at the selected resolution** in advanced settings for larger frames.
+
+For MP4, enter a target bitrate from 0.5 to 50 Mbps, or leave it blank to use the automatic target shown for that resolution. The encoder varies the bitrate with scene complexity.
 
 MP4 files are produced with [Mediabunny](https://github.com/Vanilagy/mediabunny), whose source is available under the MPL-2.0 license.
 
@@ -185,7 +187,7 @@ With `preview=1` and `controller` set, the iframe sends `{ type: 'particleviewer
 - `{ type: 'particleviewer:load', command: '/pdraw draw circle', playing: true }` replaces the scene and starts at tick zero. Pass `false` to hold the first frame. Supply a nonempty string of up to 1,048,576 UTF-16 code units. The iframe responds with `particleviewer:loaded` or `particleviewer:error`.
 - `{ type: 'particleviewer:pause' }` pauses playback. Use `particleviewer:play` to resume or `particleviewer:replay` to restart. The controls work with a hidden timeline.
 
-The bottom of **Share preview** shows a still of the current view. Use **Copy image** or **Save share PNG** to share it. The PNG stores the script, camera and time in lossless metadata. PNG filmstrips also carry this metadata. The optional dark dotted frame places the visual code above and below the image first and uses the sides when it needs more space. Visual encoding supports scripts up to 1 MiB of UTF-8 when the compressed payload fits in the frame. If it exceeds either limit, send the original PNG to preserve the metadata.
+The bottom of **Share preview** shows a still of the current view. Use **Copy image** or **Save share PNG** to share it. The PNG stores the script, camera and time in lossless metadata. PNG filmstrips also carry this metadata. Playback pauses while you adjust the share image size and aspect ratio. The optional visual code runs along the two long edges and fits inside the chosen dimensions. The scene renders directly into the remaining space. Choose 1920 × 1080 or larger for longer scripts. Cropping, aggressive resizing or heavy compression can make the code unreadable. Visual encoding supports scripts up to 1 MiB of UTF-8 when the compressed payload fits in the frame. If it exceeds either limit, send the original PNG to preserve the metadata.
 
 Open or drop a share image in the editor, or paste it from the clipboard. The editor also opens and drops `.mcfunction` scripts.
 
