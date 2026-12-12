@@ -150,6 +150,98 @@ test('preparing a compose frame across multiple slices preserves interpolation a
   }
 })
 
+const longCompose = `pdraw particle compose long_animation at ~2 ~3 ~4 {
+  draw curve vec3(time.s, sample.u, 0) render points samples 2 {
+    look { glow additive; color = rgb(time.s / 40, sample.u, 0); }
+  }
+  life 640
+}`
+
+test('compose previews a full 640-tick lifetime with fractional frames and backward seeks', () => {
+  const preview = createPreview(read(longCompose))
+  assert.equal(preview.duration, 641)
+  assert.ok(!preview.warnings.includes('warning.emitterWindow'))
+  for (const tick of [400.5, 585.25, 638.5, 639.75, 640, 17.25, 585.25]) {
+    assert.equal(preview.prepareFrame!(tick, Infinity), true)
+    const frame = preview.frame(tick)
+    if (tick === 640) {
+      assert.equal(frame.count, 0)
+      continue
+    }
+    const seconds = Math.min(tick, 639) / 20
+    assert.equal(frame.count, 2)
+    assert.equal(frame.densePoints?.[0].count, 2)
+    frame.points.forEach((point, i) => {
+      near(point.position[0], 2 + seconds)
+      assert.deepEqual(point.position.slice(1), [3 + i, 4])
+      near(point.color[0], seconds / 40)
+      assert.equal(point.age, tick)
+      assert.equal(point.life, 640)
+    })
+  }
+})
+
+test('normal-blended ribbons keep their late positions, colors and connections', () => {
+  const preview = createPreview(read(longCompose
+    .replace('points samples 2', 'ribbon samples 3')
+    .replace('glow additive', 'glow none')))
+  for (const tick of [399.5, 420, 582.5, 401.25]) {
+    const { count, segments } = preview.frame(tick)
+    assert.equal(count, 3)
+    assert.equal(segments.length, 2)
+    near(segments[0].from.position[0], 2 + tick / 20)
+    near(segments[1].to.color[0], tick / 800)
+    assert.deepEqual(segments[0].to.position, segments[1].from.position)
+  }
+  assert.equal(preview.frame(640).segments.length, 0)
+})
+
+test('a longer drawing keeps its own frames and expiry beside long compose', () => {
+  const preview = createPreview(read(longCompose +
+    '\npdraw particle draw line from ~-3 ~ ~ to ~-2 ~ ~ count 2 life 700'))
+  assert.equal(preview.duration, 700)
+  const frame = preview.frame(585.25)
+  assert.equal(frame.count, 4)
+  assert.deepEqual(frame.regularPoints?.map(point => point.position), [[-3, 0, 0], [-2, 0, 0]])
+  near(frame.points[2].position[0], 2 + 585.25 / 20)
+  assert.equal(preview.frame(640).count, 2)
+  assert.equal(preview.frame(700).count, 0)
+})
+
+test('long compose seeks validate the original window and sample only requested later ticks', () => {
+  const command = read(longCompose.replace('life 640', 'life 1000000'))
+  assert.equal(command.kind, 'compose')
+  const ticks: number[] = []
+  useComposeSampleCache(command.emitters[0], tick => {
+    ticks.push(tick)
+    return undefined
+  })
+  const preview = createPreview(command)
+  const tick = 999998.5
+  assert.equal(preview.prepareFrame!(tick, Infinity), true)
+  near(preview.frame(tick).points[0].position[0], 2 + tick / 20)
+  assert.deepEqual(ticks, [...Array.from({ length: 400 }, (_, i) => i), 999998, 999999])
+  assert.equal(preview.frame(1000000).count, 0)
+  assert.equal(ticks.length, 402)
+})
+
+test('stateful emitter previews still report their limited window and reject late updates', () => {
+  const emitter = 'pdraw particle emitter stateful sample count 1 with variable phase 0 ' +
+    'update set phase "phase + 1" move { pos.x = phase; } life 640 rate 1 '
+  const preview = createPreview(read(emitter + 'window 0 for 1 start'))
+  assert.equal(preview.duration, 400)
+  assert.deepEqual(preview.warnings, ['warning.emitterWindow'])
+  const late = read(emitter + 'window 401 for 1 start')
+  assert.throws(() => createPreview(late), { key: 'issue.emitterWindow' })
+})
+
+test('compose that reads particle state keeps its simulation window', () => {
+  const preview = createPreview(read(longCompose.replace('vec3(time.s,', 'vec3(particle.ageTicks / 20,')))
+  assert.equal(preview.duration, 400)
+  assert.deepEqual(preview.warnings, ['warning.emitterWindow'])
+  assert.equal(preview.frame(20).points[0].position[0], 3)
+})
+
 test('composed Armillary reproduces every legacy rail and tick at multiple times', () => {
   for (const [modern, legacy, count, edges] of [
     [armillaryRails, legacyRails, 1458, 1440],

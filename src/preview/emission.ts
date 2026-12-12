@@ -99,7 +99,6 @@ function bindEmitterFormulas(command: EmitterCommand, operations: ParticleOperat
 
 export function emission(command: EmitterCommand, resolve?: PointResolver, fieldQuery?: ForceQuery,
   operations: ParticleOperation[] = [], rewindBudget = REWIND_PARTICLE_BUDGET): Preview {
-  const warnings: string[] = []
   const empty = (warnings: string[] = []): Preview => ({
     anchor: command.origin, duration: 1, bounds: [command.origin], frame: () => EMPTY_FRAME, warnings,
   })
@@ -150,15 +149,17 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const lastEmission = command.action === 'burst' && limit >= peak
     ? Math.min(command.until, command.from + theoreticalBirths) : command.until
   const finish = (curve ? curve.duration : lastEmission + Math.max(0, command.life)) + Math.max(childLife + childLinger, linger)
-  if (operations.length) warnings.push('warning.scriptEdits')
   const duration = Math.max(1, Math.min(finish, command.from + MAX_SIMULATION_TICKS))
-  if (!Number.isFinite(finish) || finish > duration || command.life < 0 && !curve) warnings.push('warning.emitterWindow')
+  const simulationWarnings: string[] = []
+  if (operations.length) simulationWarnings.push('warning.scriptEdits')
+  if (!Number.isFinite(finish) || finish > duration || command.life < 0 && !curve) simulationWarnings.push('warning.emitterWindow')
   const maySkipBirths = !curve && window > 0 && (command.filter || command.kill) &&
     (command.action === 'burst' ? Math.min(seeds.count, rate) : rate) > attempts
-  if (Math.min(maximum, peak) > limit || maySkipBirths) warnings.push('warning.emitterCapacity')
+  const capacityWarnings = Math.min(maximum, peak) > limit || maySkipBirths ? ['warning.emitterCapacity'] : []
+  simulationWarnings.push(...capacityWarnings)
   if (command.updates.size && command.from > MAX_SIMULATION_TICKS) throw new CommandIssue('issue.emitterWindow', 0, {}, 'unsupported')
   if (!operations.length && !fieldQuery && attempts >= seeds.count && limit >= seeds.count) {
-    const independent = independentGridEmission(command, duration, warnings)
+    const independent = independentGridEmission(command, duration, simulationWarnings)
     if (independent) return independent
   }
   const compiled = bindEmitterFormulas(command, operations)
@@ -193,10 +194,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const sampledScale = command.birth.has('scale')
   const canUseCache = Boolean(sampleProgram && !usesRandom)
   const staticSamples = sampleProgram && composeSamplesAreStatic(command) && !command.follow && !trail && !subemit
-  if (canUseCache && sample.kind === 'count' && command.from === 0 && command.until >= 1 && command.life > 0 &&
+  if (canUseCache && sample.kind === 'count' && command.from === 0 && command.until >= 1 && command.life > 0 && Number.isFinite(finish) &&
     !command.orbit && !command.follow && !trail && !subemit && !command.replacement && !command.updates.size &&
     attempts >= seeds.count && limit >= seeds.count) {
-    return denseComposeEmission(command, selected, seeds.count, duration, strand, Boolean(staticSamples), warnings)
+    // Sample-only compose can reconstruct a frame without replaying particle state.
+    return denseComposeEmission(command, selected, seeds.count, finish, strand, Boolean(staticSamples), capacityWarnings)
   }
   const glowLook = Boolean(look.glow) ? look : { ...look, glow: true }
   const plainLook = look.glow ? { ...look, glow: false } : look
@@ -444,7 +446,7 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
     }
   }
   return {
-    duration, anchor: command.origin, bounds, warnings, textures: look.texture ? [look.texture] : [],
+    duration, anchor: command.origin, bounds, warnings: simulationWarnings, textures: look.texture ? [look.texture] : [],
     prepareFrame(tick, deadline) {
       if (!visibleAt(tick)) return true
       const base = Math.floor(tick)
@@ -613,7 +615,9 @@ function denseComposeEmission(command: EmitterCommand, selection: Uint32Array | 
   }
   function prepare(tick: number, deadline: number) {
     if (isStatic) tick = 0
-    while (validatedThrough < tick) {
+    // Keep validation through the original preview window. Later seeks only sample the requested frames.
+    const validationTick = Math.min(tick, MAX_SIMULATION_TICKS - 1)
+    while (validatedThrough < validationTick) {
       if (deadline !== Infinity && performance.now() >= deadline) return false
       remember(validatedThrough + 1)
       validatedThrough++
@@ -688,7 +692,7 @@ function denseComposeEmission(command: EmitterCommand, selection: Uint32Array | 
     })
     return frame
   }
-  const interpolate = (tick: number, whole: number) => tick > whole && tick < duration - 1 && whole + 1 < life
+  const interpolate = (tick: number, whole: number) => tick > whole && whole + 1 < life
   return {
     duration, anchor: origin, bounds, warnings, textures: look.texture ? [look.texture] : [],
     prepareFrame(tick, deadline) {
