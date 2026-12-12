@@ -15,10 +15,11 @@ try {
 
 export const language = () => current
 
-export function setLanguage(value: string) {
+export function setLanguage(value: string, persist = true) {
   if (!Object.hasOwn(dictionaries, value)) return
   current = value as Language
   document.documentElement.lang = current
+  if (!persist) return
   try { localStorage.setItem(storageKey, current) } catch { /* The language remains active for this visit. */ }
 }
 
