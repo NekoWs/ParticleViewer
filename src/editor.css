@@ -1,0 +1,90 @@
+.particle-editor-embedded {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  color-scheme: dark;
+  font-size: var(--particle-editor-font-size, .8rem);
+  text-align: left;
+  background: var(--particle-editor-background, #13151b);
+}
+
+.particle-editor-embedded.cm-focused { outline: none; }
+.particle-editor-embedded .cm-scroller {
+  overflow: auto;
+  font-family: var(--particle-editor-font, 'JetBrains Mono Variable', monospace);
+  line-height: 1.66;
+  scrollbar-width: thin;
+  scrollbar-color: #3c4151 transparent;
+}
+.particle-editor-embedded .cm-content { padding: 13px 0 16px; color: #aaa; caret-color: #e9f4bf; }
+.particle-editor-embedded .cm-line { padding: 0 13px 0 8px; }
+.particle-editor-embedded .cm-gutters { min-width: 36px; background: #15171e; border-right: 1px solid #21242d; color: #71798b; }
+.particle-editor-embedded .cm-lineNumbers .cm-gutterElement { padding: 0 9px 0 5px; }
+.particle-editor-embedded .cm-content ::selection { background: #586749; color: #fff; }
+.particle-editor-embedded .cm-placeholder { color: #858b9c; }
+.particle-editor-embedded .syntax-keyword { color: #aaa; }
+.particle-editor-embedded :is(.syntax-value, .syntax-variable, .syntax-color) { color: #55ffff; }
+.particle-editor-embedded .syntax-number { color: #ffff55; }
+.particle-editor-embedded .syntax-string { color: #55ff55; }
+.particle-editor-embedded .syntax-function { color: #ff55ff; }
+.particle-editor-embedded .syntax-operator { color: #fff; }
+.particle-editor-embedded .syntax-error { color: #ff5555; text-decoration: underline wavy; }
+
+.particle-editor-embedded-tooltips .cm-tooltip {
+  z-index: var(--particle-editor-tooltip-z-index, 32);
+  color: #e9ecf3;
+  background: #22252f;
+  border: 1px solid #3e4454;
+  border-radius: 9px;
+  box-shadow: 0 12px 30px #0008;
+  font: .81rem/1.4 var(--particle-editor-font, 'JetBrains Mono Variable', monospace);
+}
+.particle-editor-embedded-tooltips .cm-tooltip-autocomplete > ul[role=listbox] {
+  min-width: min(12rem, calc(100vw - 24px));
+  max-width: min(32rem, calc(100vw - 24px));
+  max-height: min(18rem, 46dvh);
+  padding: 4px;
+}
+.particle-editor-embedded-tooltips .cm-tooltip-autocomplete li[role=option] {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.particle-editor-embedded-tooltips .cm-tooltip-autocomplete li[aria-selected=true] {
+  border-color: #4b5a37;
+  background: #30392a;
+  color: #d5f087;
+}
+.particle-editor-embedded-tooltips .command-completion-icon {
+  display: grid;
+  place-items: center;
+  height: 23px;
+  border-radius: 4px;
+  background: #ffffff0b;
+}
+.particle-editor-embedded-tooltips .command-completion-icon svg { width: 14px; height: 14px; }
+.particle-editor-embedded-tooltips .cm-completionLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.particle-editor-embedded-tooltips .cm-completionDetail { color: #a7b0c1; font: .72rem system-ui, sans-serif; }
+.particle-editor-embedded-tooltips .command-hint {
+  display: grid;
+  gap: 4px;
+  max-width: min(310px, calc(100vw - 20px));
+  padding: 8px 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.particle-editor-embedded-tooltips .command-hint code,
+.particle-editor-embedded-tooltips .command-argument-hint { color: #d5f087; }
+.particle-editor-embedded-tooltips .command-hint span { font: .81rem/1.4 system-ui, sans-serif; }
+.particle-editor-embedded-tooltips .cm-tooltip.command-argument-hint { padding: 2px 6px; pointer-events: none; }
+.particle-editor-embedded-tooltips .cm-tooltip.tooltip-exiting { visibility: hidden; pointer-events: none; }
+
+@media (pointer: coarse) {
+  .particle-editor-embedded { font-size: 16px; }
+  .particle-editor-embedded-tooltips .cm-tooltip-autocomplete li[role=option] { min-height: 44px; }
+}

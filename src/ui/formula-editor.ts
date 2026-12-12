@@ -29,7 +29,7 @@ export function makeFormulaEditor(parent: HTMLElement, dialog: HTMLDialogElement
       spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', autocomplete: 'off',
     }),
     EditorView.updateListener.of(update => { if (update.docChanged) changed(update.state.doc.toString()) }),
-    tooltips({ parent: animatedTooltipHost(dialog), position: 'absolute', tooltipSpace: tooltipViewport }),
+    tooltips({ parent: animatedTooltipHost(dialog).parent, position: 'absolute', tooltipSpace: tooltipViewport }),
     editorAutocomplete(complete),
     editingKeys(true),
     keymap.of([...defaultKeymap, ...historyKeymap]),

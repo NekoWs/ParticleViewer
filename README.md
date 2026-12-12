@@ -82,6 +82,21 @@ The framebuffer regression runs the same [rendering fixture](test/fixtures/rende
 | Seek by one second | Left/Right |
 | Step by one frame | Shift+Left/Right |
 
+### Embed the command editor
+
+Install a Particle Viewer checkout or package tarball in your frontend project. Import the editor entry with a bundler that supports TypeScript and CSS, such as Vite. Give the host element a height.
+
+```ts
+import { mountParticleEditor } from 'particle-viewer/src/editor.ts'
+
+const editor = mountParticleEditor(document.querySelector<HTMLElement>('#editor')!, {
+  source: 'pdraw draw circle radius 3',
+  onChange: source => saveDraft(source),
+})
+```
+
+The editor handles highlighting, completion, argument hints, and parsing in the browser. Read `editor.source` for the current code and `editor.diagnostics` for its parser issue and warnings. `editor.setSource(source)` loads a draft as one undo step and skips the change callback. User edits, formatting, undo, and redo call `onChange`. Call `editor.format()` or `editor.toggleLineWrapping()` from your toolbar, and call `editor.destroy()` when removing it.
+
 ## Compose editable effects
 
 The Armillary ring and mark presets use `pdraw particle compose`. Repeat groups expose `index`, `u`, and `count`. Put shared transforms in the enclosing group. Declare a `path circle` as a non-rendering guide, then use `along path count ... as ...` for evenly spaced decorations, `draw path at (turns) render points samples 1` for one point, or `draw path from (start) to (end) render ribbon samples N` for a directed ribbon. Turns are not wrapped before interpolation, so negative turns and crossings of the seam work in either direction. `path.u` is the current turn in a draw's offsets and look, while `sample.u` always runs from 0 to 1 along that draw. A draw can override just its own `look` fields or offsets without changing the guide or its other users.

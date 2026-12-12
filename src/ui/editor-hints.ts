@@ -1,21 +1,23 @@
 import { Prec, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, hoverTooltip, keymap, showTooltip, ViewPlugin, type Tooltip, type ViewUpdate } from '@codemirror/view'
 import { acceptCompletion, autocompletion, completionKeymap, currentCompletions, selectedCompletionIndex, setSelectedCompletion, type Completion } from '@codemirror/autocomplete'
+import { ChartSpline, Code, Hash, Image, Terminal, createElement } from 'lucide'
 import type { Candidate, CommandCompletion } from '../command/completion.ts'
 import { argumentHintAt, commandHintAt, completionHint, hintText } from '../command/hints.ts'
-import { icon } from './layout.ts'
 import { t } from '../i18n/locale.ts'
 
 type CommandOption = Completion & { candidate: Candidate }
-const completionIcons = { keyword: 'terminal', formula: 'chart', number: 'hash', texture: 'texture', value: 'code' } as const
+const completionIcons = { keyword: Terminal, formula: ChartSpline, number: Hash, texture: Image, value: Code }
 const completionNavigation = Prec.highest(keymap.of(completionKeymap.filter(binding => binding.run !== acceptCompletion)))
 
 export function animatedTooltipHost(parent = document.body) {
-  const host = document.createElement('div')
+  const host = parent.ownerDocument.createElement('div')
+  host.className = 'particle-editor-tooltips'
   parent.append(host)
   const kinds = '.cm-tooltip-autocomplete, .cm-tooltip-hover, .cm-completionInfo'
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
-  new MutationObserver(records => {
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  const observer = new MutationObserver(records => {
     if (motion.matches) return
     for (const { target, removedNodes } of records) {
       if (!(target instanceof HTMLElement) || !target.isConnected) continue
@@ -30,13 +32,27 @@ export function animatedTooltipHost(parent = document.body) {
         node.removeAttribute('id')
         for (const item of node.querySelectorAll('[id]')) item.removeAttribute('id')
         target.append(node)
-        const clear = () => node.remove()
+        const clear = () => {
+          clearTimeout(timer)
+          timers.delete(timer)
+          node.remove()
+        }
+        const timer = setTimeout(clear, 200)
+        timers.add(timer)
         node.addEventListener('animationend', clear, { once: true })
-        window.setTimeout(clear, 200)
       }
     }
-  }).observe(host, { childList: true, subtree: true })
-  return host
+  })
+  observer.observe(host, { childList: true, subtree: true })
+  return {
+    parent: host,
+    destroy() {
+      observer.disconnect()
+      for (const timer of timers) clearTimeout(timer)
+      timers.clear()
+      host.remove()
+    },
+  }
 }
 
 export function tooltipViewport(view: EditorView) {
@@ -60,7 +76,7 @@ export function editorAutocomplete(lookup: (source: string, caret: number, expli
         if (!item) return null
         const glyph = view.dom.ownerDocument.createElement('span')
         glyph.className = 'command-completion-icon'
-        glyph.append(icon(completionIcons[item.kind]))
+        glyph.append(createElement(completionIcons[item.kind], { 'aria-hidden': 'true', width: 18, height: 18, 'stroke-width': 1.65 }))
         selectCompletionOnHover(glyph, option, view)
         return glyph
       } },

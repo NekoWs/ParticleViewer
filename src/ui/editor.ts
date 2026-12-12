@@ -98,9 +98,11 @@ const colors = StateField.define({
 
 export function makeEditor(parent: HTMLElement, document: string, changed: (source: string, typing: boolean) => void,
   catalog: () => ReadonlyMap<string, number>, describe: (frames: number) => string, inspect: (offset: number, pointer?: boolean) => boolean,
-  formatFeedback: (skipped: boolean) => void) {
+  formatFeedback: (skipped: boolean) => void, embedded = false) {
   const copy = new Compartment()
   const wrapping = new Compartment()
+  const tooltipHost = animatedTooltipHost(parent.ownerDocument.body)
+  if (embedded) tooltipHost.parent.classList.add('particle-editor-embedded-tooltips')
   let wrapLines = true
   try { wrapLines = localStorage.getItem(lineWrappingKey) !== 'false' } catch { /* Keep the default when storage is unavailable. */ }
   const format = (view: EditorView) => {
@@ -138,17 +140,23 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
       event.preventDefault()
       return true
     } }),
-    tooltips({ parent: animatedTooltipHost(), tooltipSpace: tooltipViewport }),
+    tooltips({ parent: tooltipHost.parent, tooltipSpace: tooltipViewport }),
     editorAutocomplete((source, caret) => commandCompletion(source, caret, catalog()), { describeFrames: describe, apply: insert }),
     editingKeys(),
     Prec.highest(keymap.of([{ key: 'Alt-Shift-f', run: format }, { key: 'Ctrl-Enter', run: view => inspect(view.state.selection.main.head) },
       { key: 'Meta-Enter', run: view => inspect(view.state.selection.main.head) }])),
     keymap.of([...defaultKeymap, ...historyKeymap]),
   ]
+  if (embedded) extensions.push(EditorView.editorAttributes.of({ class: 'particle-editor-embedded' }))
   const editor = new EditorView({ parent, state: EditorState.create({ doc: document, extensions }) })
   return {
     get source() { return editor.state.doc.toString() },
     get lineWrapping() { return wrapLines },
+    focus() { editor.focus() },
+    destroy() {
+      editor.destroy()
+      tooltipHost.destroy()
+    },
     toggleLineWrapping() {
       wrapLines = !wrapLines
       editor.dispatch({ effects: wrapping.reconfigure(wrapLines ? EditorView.lineWrapping : []) })
@@ -162,11 +170,12 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
     replaceArgument(from: number, to: number, insert: string) {
       editor.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' })
     },
-    replace(source: string, focus = false) {
+    replace(source: string, focus = false, separateUndo = false) {
       editor.dispatch({
         changes: { from: 0, to: editor.state.doc.length, insert: source },
         selection: { anchor: 0 },
         scrollIntoView: true,
+        annotations: separateUndo ? isolateHistory.of('full') : undefined,
       })
       if (focus) editor.focus()
     },

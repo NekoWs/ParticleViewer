@@ -82,6 +82,21 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 | 跳转一秒 | 左右方向键 |
 | 逐帧查看 | Shift 加左右方向键 |
 
+### 嵌入命令编辑器
+
+在前端工程中安装 Particle Viewer 的本地检出目录或打包后的 tarball，使用 Vite 等支持 TypeScript 和 CSS 的打包工具导入编辑器，并给挂载元素设置高度。
+
+```ts
+import { mountParticleEditor } from 'particle-viewer/src/editor.ts'
+
+const editor = mountParticleEditor(document.querySelector<HTMLElement>('#editor')!, {
+  source: 'pdraw draw circle radius 3',
+  onChange: source => saveDraft(source),
+})
+```
+
+编辑器在浏览器中处理语法高亮、补全、参数提示和解析。通过 `editor.source` 读取当前代码，通过 `editor.diagnostics` 读取解析问题和警告。`editor.setSource(source)` 将草稿载入为单独的撤销步骤，跳过变更回调。用户编辑、格式化、撤销和重做都会调用 `onChange`。工具栏可以调用 `editor.format()` 或 `editor.toggleLineWrapping()`。移除编辑器时调用 `editor.destroy()`。
+
 ## 组合绘制
 
 浑天仪的光环和刻度示例使用 `pdraw particle compose`。重复组提供 `index`、`u`、`count`，共用变换写在外层。用 `path circle` 声明一条不绘制的引导圆，再用 `along path count ... as ...` 均匀摆放装饰、用 `draw path at (圈数) render points samples 1` 画单点，或用 `draw path from (起点) to (终点) render ribbon samples N` 画一段有方向的丝带。圈数在插值前不取模，可以倒着走，也可以跨过圆的接缝。偏移和外观里的 `path.u` 是当前圈数，`sample.u` 则是这一条丝带自己的 0 到 1。单条绘制可以覆盖自己的 `look` 字段或偏移，不影响同组其他元素。
