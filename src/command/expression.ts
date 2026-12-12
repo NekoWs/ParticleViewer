@@ -88,7 +88,9 @@ export function readExpression(input: CommandInput, variables: Iterable<string> 
       }
       const value = evaluate(program[0])
       if (targets.length > 1 && !Array.isArray(value)) throw new CommandIssue('issue.formulaResult', from, { label: 'arg.vector' })
-      targets.forEach((name, i) => assign(name, targets.length > 1 ? (value as number[])[i] : value))
+      // A three-channel color (e.g. hsv) leaves the current alpha intact in PD.
+      const count = targets === targetGroups.color && Array.isArray(value) && value.length === 3 ? 3 : targets.length
+      for (let i = 0; i < count; i++) assign(targets[i], targets.length > 1 ? (value as number[])[i] : value)
     }
     return { position, color, scope }
   }

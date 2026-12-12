@@ -44,6 +44,15 @@ test('group expressions support ordered component writes and destructuring', () 
   assert.equal(parseCommand('/pdraw draw dot then expression 10 velocity.x=1').issue?.key, 'issue.output')
 })
 
+test('group RGB vectors preserve alpha while RGBA replaces it', () => {
+  const prefix = '/pdraw draw dot life 30 then expression local 20 "color.a=0.5; color='
+  const color = (value: string) => view(prefix + value + '"').frame(1).points[0].color
+  assert.deepEqual(color('hsv(1/3,1,1)'), [0, 1, 0, .5])
+  assert.deepEqual(color('vec3(1,0,0)'), [1, 0, 0, .5])
+  assert.deepEqual(color('color(1,0,0,0.25)'), [1, 0, 0, .25])
+  assert.throws(() => color('vec2(1,0)'))
+})
+
 test('lifetime curves multiply the group expression color and size', () => {
   const demo = view('pdraw draw field at ~ ~14 ~ count 1 look size .2 alpha_curve 0:0,4:2 size_curve 0:1,4:.5 ' +
     'red_curve 0:.5 life 30 then expression local 8 "pos=vec3(0,0,0); color=mix(color(1,0,0,0),color(0,1,0,.5),.5); scale=2"')
