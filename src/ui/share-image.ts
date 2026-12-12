@@ -1,7 +1,8 @@
 import { sceneCanvas } from '../preview/export-canvas.ts'
 import type { Frame } from '../preview/model.ts'
 import type { Viewport } from '../preview/viewport.ts'
-import { decodeSharePayload, decodeVisualSharePayload } from './share-payload.ts'
+import { decodeSharePayload, decodeVisualSharePayload, encodeSharePayload, prepareVisualSharePayload, type ShareState } from './share-payload.ts'
+import { validOutputSize, type OutputSize } from './output-size.ts'
 import { isPng, readSharePng, writeSharePng } from './share-png.ts'
 import { readShareVisualCode } from './share-visual-code.ts'
 import { readShareVisualFrame } from './share-visual-frame.ts'
@@ -16,7 +17,18 @@ export async function encodeSharePng(canvas: HTMLCanvasElement, payload: Uint8Ar
   return new Blob([bytes], { type: 'image/png' })
 }
 
-export function captureShareImage(viewport: Viewport, frame: Frame, size: { width: number; height: number },
+/** Capture the visible frame and both representations of its state before playback can advance. */
+export async function captureSharePng({ viewport, frame }: { viewport: Viewport; frame: Frame },
+  state: ShareState, size: OutputSize, visualCode = false) {
+  if (!validOutputSize(size) || !viewport.supportsCaptureSize(size)) return null
+  const payload = encodeSharePayload(state)
+  const visual = visualCode ? prepareVisualSharePayload(state) : undefined
+  const { canvas, omittedVisualCode } = captureShareImage(viewport, frame, size, visual)
+  const blob = await encodeSharePng(canvas, payload)
+  return { blob, omittedVisualCode, width: canvas.width, height: canvas.height }
+}
+
+export function captureShareImage(viewport: Viewport, frame: Frame, size: OutputSize,
   visualPayload?: Uint8Array | null) {
   const rails = visualPayload && shareRails(visualPayload, size)
   const x = rails?.vertical ? rails.inset : 0

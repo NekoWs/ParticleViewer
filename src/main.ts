@@ -27,7 +27,7 @@ import { playerControls } from './ui/player-controls.ts'
 import { commandCopy } from './ui/command-copy.ts'
 import { sharePreview } from './ui/share-preview.ts'
 import { readShareImage } from './ui/share-image.ts'
-import { readOriginalShareImage } from './ui/share-clipboard.ts'
+import { clipboardShareImage, isImageFile } from './ui/share-clipboard.ts'
 import type { ShareState } from './ui/share-payload.ts'
 import { exportPreview } from './ui/export-preview.ts'
 import { textureLibrary } from './ui/textures.ts'
@@ -361,7 +361,6 @@ get('clear').addEventListener('click', event => editor.replace('', !touchActivat
 const commandFile = get<HTMLInputElement>('command-file')
 const commandDrop = get('command-drop')
 let latestCommandImport = 0
-const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)
 async function importCommand(file: File, image = isImageFile(file)) {
   const request = ++latestCommandImport
   try {
@@ -416,9 +415,7 @@ if (!locationOptions.only) {
   document.addEventListener('paste', event => {
     const clipboard = event.clipboardData
     if (!clipboard) return
-    const image = readOriginalShareImage(clipboard)
-      ?? Array.from(clipboard.files).find(isImageFile)
-      ?? Array.from(clipboard.items).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+    const image = clipboardShareImage(clipboard)
     if (!image) return
     event.preventDefault()
     event.stopPropagation()

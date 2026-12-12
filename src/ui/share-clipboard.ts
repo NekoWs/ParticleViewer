@@ -6,6 +6,14 @@ const htmlType = 'text/html'
 const marker = 'data-particle-viewer-share'
 const dataPrefix = 'data:image/png;base64,'
 
+export const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)
+
+export function clipboardShareImage(clipboard: DataTransfer) {
+  return readOriginalShareImage(clipboard)
+    ?? Array.from(clipboard.files).find(isImageFile)
+    ?? Array.from(clipboard.items).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+}
+
 function originalImageHtml(blob: Blob): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()

@@ -5,9 +5,9 @@ import { bindOutputSize } from './output-size.ts'
 import { shareImageSize } from './share-visual-code.ts'
 import { previewIframe, previewLink } from './preview-location.ts'
 import { closeDialog, openDialog } from './dialog-motion.ts'
-import { captureShareImage, downloadBlob, encodeSharePng } from './share-image.ts'
+import { captureSharePng, downloadBlob } from './share-image.ts'
 import { writeShareImageToClipboard } from './share-clipboard.ts'
-import { encodeSharePayload, prepareVisualSharePayload, type ShareState } from './share-payload.ts'
+import type { ShareState } from './share-payload.ts'
 
 export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogElement, state: () => ShareState,
   scene: () => { viewport: Viewport; frame: Frame } | undefined) {
@@ -105,18 +105,15 @@ export function sharePreview(trigger: HTMLButtonElement, dialog: HTMLDialogEleme
         showImage('share.imageUnavailable')
         return
       }
-      if (!live.viewport.supportsCaptureSize(size)) {
+      const captured = await captureSharePng(live, state(), size, visualCode.checked)
+      if (!current()) return
+      if (!captured) {
         showImage('outputSize.unsupported')
         return
       }
-      const snapshot = state()
-      const payload = encodeSharePayload(snapshot)
-      const visual = visualCode.checked ? prepareVisualSharePayload(snapshot) : undefined
-      const { canvas, omittedVisualCode } = captureShareImage(live.viewport, live.frame, size, visual)
-      const blob = await encodeSharePng(canvas, payload)
-      if (!current()) return
+      const { blob, omittedVisualCode, width, height } = captured
       image = { blob, url: URL.createObjectURL(blob), omittedVisualCode }
-      dimensions.textContent = t('outputSize.actual', { width: canvas.width, height: canvas.height })
+      dimensions.textContent = t('outputSize.actual', { width, height })
       dimensions.hidden = false
       preview.src = image.url
       preview.hidden = false

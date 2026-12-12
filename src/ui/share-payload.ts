@@ -111,7 +111,7 @@ function inflateJson(bytes: Uint8Array, dictionary?: Uint8Array) {
   return chunks.join('')
 }
 
-function isCamera(value: unknown): value is ShareCamera {
+export function isShareCamera(value: unknown): value is ShareCamera {
   if (!Array.isArray(value) || value.length !== 7 || !value.every(Number.isFinite)) return false
   const [x, y, z, tx, ty, tz, fov] = value
   const distance = Math.hypot(x - tx, y - ty, z - tz)
@@ -120,7 +120,7 @@ function isCamera(value: unknown): value is ShareCamera {
 
 function readShareState(source: unknown, camera: unknown, tick: unknown): ShareState | null {
   if (typeof source !== 'string') return null
-  if (camera !== undefined && !isCamera(camera)) return null
+  if (camera !== undefined && !isShareCamera(camera)) return null
   if (tick !== undefined && (typeof tick !== 'number' || !Number.isFinite(tick) || tick < 0)) return null
   return { source, ...(camera === undefined ? {} : { camera }), ...(tick === undefined ? {} : { tick }) }
 }
