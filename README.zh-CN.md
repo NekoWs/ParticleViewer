@@ -59,6 +59,8 @@ pdraw draw helix at ~ ~1 ~ radius 1.9 height 4.3 turns 3 count 100 \
 
 ### 粒子颜色和透明度
 
+用 `look color aqua emission 1.6 bloom custom` 控制泛光强度。预览环境没有光影包，`auto` 和 `custom` 都使用自带泛光。`native` 只显示粒子本体，游戏中的光晕取决于光影包。
+
 两种预览渲染器默认按相机深度从后往前绘制半透明粒子。`glow normal` 和 `glow none` 使用标准 Over 混合，`glow additive` 在对应深度做加法混合。不透明表面和半透明图层也会遮挡或衰减后方写入泛光缓冲的光。WebGL 仅剔除有效 Alpha 小于或等于 0.001 的半透明片元。在支持的设备上，可在预览地址加 `?transparency=oit` 启用加权 OIT。
 
 公式里的 `rgb()` 和 `look color` 的十六进制颜色都采用显示 RGB。没有贴图、世界雾和泛光时，全亮灰色 `rgb(0.1, 0.1, 0.1)` 的出屏值约为 26/255。

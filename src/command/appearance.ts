@@ -7,6 +7,7 @@ export type { RGBA } from './colors.ts'
 export type Curve = { tick: number; value: number; ease: string }[]
 export type Style = 'soft_dot' | 'square' | 'line'
 export type TrailProfile = { closed: boolean; points: [number, number][] }
+export const bloomModes = ['auto', 'native', 'custom'] as const
 export const glowModes = ['additive', 'normal', 'none'] as const
 type GlowMode = typeof glowModes[number]
 export type Look = {
@@ -15,7 +16,8 @@ export type Look = {
   texture?: string; model?: string; additive?: boolean; glow?: boolean; billboard?: boolean
   spin?: Vec3; spin_space?: string; uv?: number[]; uv_grid?: Vec3; align_velocity?: boolean; stretch?: number
   depth_fade?: number; distortion?: number; dispersion?: number; refraction_tint?: number
-  emission?: number; alpha_curve?: Curve; size_curve?: Curve; red_curve?: Curve; green_curve?: Curve; blue_curve?: Curve
+  emission?: number; bloom?: typeof bloomModes[number]
+  alpha_curve?: Curve; size_curve?: Curve; red_curve?: Curve; green_curve?: Curve; blue_curve?: Curve
   trail?: number; trail_width?: number[]; trail_color?: [RGBA | null, RGBA | null]
   trail_linger?: number; trail_sides?: number; trail_profile?: TrailProfile
   trail_twist?: number; trail_length?: number; trail_head?: boolean
@@ -127,7 +129,9 @@ const sceneMaterial = {
 } as const
 export const isSceneMaterialField = (key: string) => Object.hasOwn(sceneMaterial, key)
 export const hasSceneMaterial = (look: Look) => Boolean(look.depth_fade || look.distortion || look.emission)
-export const blockLookWords = ['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow',
+// The viewer has no shader pack. Keep the authored intensity for edits and disable only the native halo.
+export const previewEmission = (look: Look | undefined) => look?.bloom === 'native' ? 0 : look?.emission ?? 0
+export const blockLookWords = ['let', 'color', 'alpha', 'scale', 'texture', 'style', 'size', 'glow', 'bloom',
   ...Object.keys(sceneMaterial)] as const
 const numeric = {
   scale: [0, Infinity], stretch: [0, 10], ...sceneMaterial,
@@ -137,13 +141,13 @@ const worldNumeric: Record<string, [number, number]> = {
   light: [0, 15], light_intensity: [0, Infinity], light_range: [0, Infinity], soft: [0, 4],
 }
 const otherLookFields = [
-  'color', 'gradient', 'style', 'texture', 'model', 'size', 'size_world', 'size_relative', 'uv', 'spin', 'spin_space',
+  'color', 'gradient', 'style', 'texture', 'model', 'bloom', 'size', 'size_world', 'size_relative', 'uv', 'spin', 'spin_space',
   'trail_width', 'trail_color', 'trail_profile', 'trail_twist', 'trail_length', 'spot', 'light_dir', 'light_falloff', 'light_curve',
 ]
 const fields = new Set([...flags, ...curves, ...Object.keys(numeric), ...Object.keys(worldNumeric), ...otherLookFields, ...Object.keys(alias)])
 const emitterFields = new Set([...fields, 'uv_grid'])
 const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 'through_blocks',
-  ...curves, 'light_curve', ...Object.keys(sceneMaterial)])
+  ...curves, 'light_curve', 'bloom', ...Object.keys(sceneMaterial)])
 export const drawingVariables = new Set(['i', 'n', 'u', 'sample'])
 
 export function readLook(input: CommandInput, warnings: Set<string>, context: 'draw' | 'beam' | 'emitter' = 'draw',
@@ -230,6 +234,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
         case 'uv': look.uv = [0, 0, 0, 0].map(() => input.number(key)); break
         case 'uv_grid': look.uv_grid = [input.integer(key, 1, 16), input.integer(key, 1, 16), input.integer(key, 1, 16)]; break
         case 'spin': look.spin = input.vector(key); break
+        case 'bloom': look.bloom = input.choice(bloomModes); break
         case 'spin_space': look.spin_space = input.choice(['world', 'local']); break
         case 'trail_width': look.trail_width = [input.number(key, 0, 8), input.number(key, 0, 8)]; break
         case 'trail_color': {

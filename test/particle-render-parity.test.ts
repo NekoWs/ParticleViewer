@@ -70,6 +70,31 @@ test('scene pixels preserve display RGB, ordered emission, soft alpha, ribbon jo
         return { mode: document.querySelector('main')!.dataset.renderer, gray, shell, fog, seam,
           before, sibling, recovered, diagnostics, cube: [almostOpaqueCube, halfCube, rgb(0, 3.5)] }
       }, source)
+      await page.reload()
+      const bloom = await page.evaluate(async () => {
+        // Symmetric pairs share the same background brightness.
+        const xs = [-3, 3, -9, 9]
+        const src = ['pdraw camera look 0 128 14 0 128 0 45 0']
+        for (const [i, suffix] of ['', ' emission 1.6 bloom native', ' emission 1.6 bloom auto', ' emission 1.6 bloom custom'].entries()) {
+          src.push('pdraw particle draw dot at ' + xs[i] + ' 128 0 look color aqua size 0.65' + suffix + ' life 200')
+        }
+        await window.particleRender.prepare(src.join('\n'), false)
+        const image = new Image()
+        image.src = window.particleRender.image(.1)
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = 640
+        canvas.height = 360
+        const context = canvas.getContext('2d', { willReadFrequently: true })!
+        context.drawImage(image, 0, 0)
+        const samples = xs.map(x => Math.floor(320 + x * 180 / Math.tan(Math.PI / 8) / 14))
+        return samples.map(x => [0, 13].map(y => context.getImageData(x, 180 + y, 1, 1).data[1]))
+      })
+      t.diagnostic(JSON.stringify({ bloom }))
+      assert.ok(bloom.every(sample => sample[0] > 100))
+      assert.ok(Math.abs(bloom[0][1] - bloom[1][1]) <= 2)
+      assert.ok(Math.abs(bloom[2][1] - bloom[3][1]) <= 6)
+      assert.ok(bloom[2][1] > bloom[1][1] + 30 && bloom[3][1] > bloom[1][1] + 30)
       t.diagnostic(JSON.stringify(result))
       assert.deepEqual(errors, [])
       assert.equal(result.mode, mode === 'cpu' ? 'cpu' : 'webgl')

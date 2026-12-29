@@ -1,6 +1,6 @@
 import { Euler, Matrix3, Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts'
-import { clamp01, hidesTrailHead, mix, mixColor, type Look } from '../command/appearance.ts'
+import { clamp01, hidesTrailHead, mix, mixColor, previewEmission, type Look } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
 import { CanvasBloom } from './canvas-bloom.ts'
 import { CanvasRibbons, type RibbonCorners } from './canvas-ribbon.ts'
@@ -22,7 +22,7 @@ type Appearance = { age: number; life: number; texture: TextureSample }
 
 const center = (a: Pixel, b: Pixel): Pixel => ({ x: (a.x + b.x) * .5, y: (a.y + b.y) * .5 })
 const startingLook = (item: ProjectedItem) => 'point' in item ? item.point.look : item.segment.from.look
-const emission = (point: Point) => point.look.emission ?? 0
+const emission = (point: Point) => previewEmission(point.look)
 const gain = (point: Point, exposure: number) => exposure ? emission(point) / exposure : point.look.glow ? 1 : .92
 const rotateZ = new Vector3(0, 0, 1)
 const degrees = Math.PI / 180

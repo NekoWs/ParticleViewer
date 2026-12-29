@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { commandCompletion, formulaDraftCompletion } from '../src/command/completion.ts'
+import { completionHint } from '../src/command/hints.ts'
+import { previewEmission } from '../src/command/appearance.ts'
 import { parseCommand } from '../src/command/parse.ts'
 import { createPreview } from '../src/preview/create-preview.ts'
 import { diagnosticText } from '../src/i18n/diagnostics.ts'
@@ -105,5 +107,48 @@ test('emitter edits resolve implied glow blending against explicit overrides', (
     const source = `${base}${initial}\npdraw particle emitter edit edited ${edit}\npdraw particle burst edited instanced`
     const { look } = preview(source).frame(0).points[0]
     assert.deepEqual([look.glow, look.additive], [glow, additive], source)
+  }
+})
+
+test('bloom policy is independent of the authored intensity and glow flag', () => {
+  const dot = 'pdraw particle draw dot at 0 0 0 look color aqua'
+  for (const mode of ['auto', 'native', 'custom']) {
+    const raw = 'pdraw particle draw dot as aqua_check at 2.5 82.5 7.5 look color aqua emission 1.6 bloom ' + mode + ' life 100'
+    const { points } = preview(raw).frame(0)
+    assert.equal(points.length, 1)
+    assert.deepEqual(points[0].position, [2.5, 82.5, 7.5])
+    assert.deepEqual(points[0].color, [0, 1, 1, 1])
+    assert.equal(points[0].life, 100)
+    assert.equal(points[0].scale, 1)
+    assert.equal(points[0].look.light ?? 0, 0)
+    assert.ok(!points[0].look.glow)
+    for (const source of [
+      raw, dot + ' emission 1.6 bloom ' + mode,
+      'pdraw particle draw beam from -1 0 0 to 1 0 0 look emission 1.6 bloom ' + mode,
+      'pdraw particle emitter halo at 0 0 0 sample count 1 look bloom ' + mode + ' emission 1.6 rate all burst',
+      'pdraw particle emitter halo at 0 0 0 { emit burst count 1; look { emission 1.6; bloom ' + mode + '; } }',
+      'pdraw particle compose halo at 0 0 0 { look { emission 1.6; bloom ' + mode + '; } draw dot render points samples 1; }',
+    ]) {
+      const { look } = preview(source).frame(0).points[0]
+      assert.equal(look.bloom, mode, source)
+      assert.equal(look.emission, 1.6, source)
+      assert.equal(previewEmission(look), mode === 'native' ? 0 : 1.6, source)
+      assert.ok(!look.glow)
+    }
+  }
+  const zero = preview(dot + ' bloom native').frame(0).points[0]
+  assert.equal(previewEmission(zero.look), 0)
+  assert.equal(previewEmission(preview(dot + ' emission 1.6').frame(0).points[0].look), 1.6)
+  for (const invalid of ['bloom', 'bloom bad', 'bloom auto bloom native', 'bloom native emission 9']) {
+    assert.ok(parseCommand(dot + ' ' + invalid).issue, invalid)
+  }
+  for (const prefix of [dot + ' bloom ', 'pdraw particle compose halo at 0 0 0 { look { bloom ',
+    'pdraw particle emitter halo at 0 0 0 { look { bloom ']) {
+    const items = commandCompletion(prefix, prefix.length)?.options
+    for (const mode of ['auto', 'native', 'custom']) {
+      const item = items?.find(option => option.label === mode)
+      assert.ok(item, prefix + mode)
+      assert.ok(completionHint(item)?.messages['zh-CN'], prefix + mode)
+    }
   }
 })

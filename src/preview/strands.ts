@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { ParticleAssets, TextureSample } from '../assets/particle-assets.ts'
+import { previewEmission } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
 import { MIN_PARTICLE_ALPHA, type Point, type Segment, type Trail } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
@@ -194,8 +195,8 @@ export class Strands {
       }
       const { image } = texture, additive = Boolean(look.additive), through = Boolean(look.through_blocks)
       const edge = 'edge' in segment ? segment.edge : undefined
-      const emission = (look.emission ?? 0) > 0 || (segment.to.look.emission ?? 0) > 0 ||
-        (edge?.[0].look.emission ?? 0) > 0 || (edge?.[1].look.emission ?? 0) > 0
+      const emission = previewEmission(look) > 0 || previewEmission(segment.to.look) > 0 ||
+        previewEmission(edge?.[0].look) > 0 || previewEmission(edge?.[1].look) > 0
       const sceneMaterial = !through && ((look.depth_fade ?? 0) > 0 || (segment.to.look.depth_fade ?? 0) > 0 ||
         (edge?.[0].look.depth_fade ?? 0) > 0 || (edge?.[1].look.depth_fade ?? 0) > 0)
       const opaque = !trailTexture && !through && !additive && !sceneMaterial &&
@@ -354,7 +355,7 @@ export class Strands {
       values[tint + 1] = point.color[1]
       values[tint + 2] = point.color[2]
       values[tint + 3] = point.color[3]
-      values[effects] = point.look.emission ?? 0
+      values[effects] = previewEmission(point.look)
       values[effects + 1] = point.look.depth_fade ?? 0
       values[effects + 2] = point.look.glow ? 1 : .92
     }
@@ -367,7 +368,7 @@ export class Strands {
       if ('point' in sample) {
         const { point } = sample
         const [width, height] = particleDimensions(point, texture.sizeFactor, this.dimensions)
-        batch.emission ||= (point.look.emission ?? 0) > 0
+        batch.emission ||= previewEmission(point.look) > 0
         position(at, point.position)
         appearance(point, at + 15, at + 23)
         appearance(point, at + 19, at + 26)
@@ -486,7 +487,7 @@ function writeEdges(samples: QuadSample[], start: number, end: number, batch: St
     batch.tint!.setXYZW(i, ...color)
     batch.uv!.setXY(i, u, v)
     batch.surface?.setXY(i, slot, Number(additive))
-    batch.effects!.setXYZ(i++, point.look.emission ?? 0, point.look.depth_fade ?? 0, light)
+    batch.effects!.setXYZ(i++, previewEmission(point.look), point.look.depth_fade ?? 0, light)
   }
 
   for (let index = start; index < end; index++) {

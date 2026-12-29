@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { ParticleAssets, type TextureSample } from '../assets/particle-assets.ts'
-import { hidesTrailHead, type Look } from '../command/appearance.ts'
+import { hidesTrailHead, previewEmission, type Look } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
 import { MIN_PARTICLE_ALPHA, type Point } from './model.ts'
 import { ParticleOrder } from './particle-order.ts'
@@ -321,7 +321,7 @@ export class Sprites {
         const model = look.model === 'particledrawing:builtin/cube' ? cube :
           look.model === 'particledrawing:builtin/octahedron' ? octahedron : plane
         const through = Boolean(look.through_blocks)
-        const emission = (look.emission ?? 0) > 0
+        const emission = previewEmission(look) > 0
         appearance = { texture, age, life, model, additive: Boolean(look.additive), through, emission,
           sceneMaterial: !through && (look.depth_fade ?? 0) > 0, grid: model === cube ? look.uv_grid : undefined }
         appearances.set(look, appearance)
@@ -419,7 +419,7 @@ export class Sprites {
     if (sharedAppearance) {
       const { point, texture } = samples[start]
       const { look, color } = point
-      current.emission = (look.emission ?? 0) > 0
+      current.emission = previewEmission(look) > 0
       for (let i = 0; i < count; i++) {
         const { position } = samples[start + i].point
         current.center.setXYZ(i, floatOffset(position[0] - base[0]), floatOffset(position[1] - base[1]), floatOffset(position[2] - base[2]))
@@ -429,14 +429,14 @@ export class Sprites {
       setSharedAttribute(current.tint, color)
       setSharedAttribute(current.crop, texture.uv)
       setSharedAttribute(current.rotation, IDENTITY_ROTATION)
-      setSharedAttribute(current.effects, [1, look.glow ? 1 : .92, look.emission ?? 0, look.depth_fade ?? 0])
+      setSharedAttribute(current.effects, [1, look.glow ? 1 : .92, previewEmission(look), look.depth_fade ?? 0])
       return
     }
     for (let i = 0; i < count; i++) {
       const sample = samples[start + i]
       const { point, texture } = sample
       const { look, position, color } = point
-      current.emission ||= (look.emission ?? 0) > 0
+      current.emission ||= previewEmission(look) > 0
       const dimensions = sample.dimensions ?? particleDimensions(point, texture.sizeFactor, this.dimensions)
       const billboard = settings.model === plane && look.billboard !== false && point.yaw === undefined && point.pitch === undefined
       const orientation = sample.rotation ?? this.orient(point, billboard, camera)
@@ -450,7 +450,7 @@ export class Sprites {
         current.uvGrid.setXYZW(i, grid?.[0] ?? 0, grid?.[1] ?? 0, grid?.[2] ?? 0, point.uvGridIndex ?? 0)
       }
       current.rotation.setXYZW(i, orientation.x, orientation.y, orientation.z, orientation.w)
-      current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, look.emission ?? 0, look.depth_fade ?? 0)
+      current.effects.setXYZW(i, Number(billboard), look.glow ? 1 : .92, previewEmission(look), look.depth_fade ?? 0)
     }
     for (const attribute of current.attributes) upload(attribute, count)
   }

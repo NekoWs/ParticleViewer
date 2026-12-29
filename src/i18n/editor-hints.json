@@ -428,8 +428,8 @@
     "zh-CN": "设置粒子颜色对折射场景的染色比例。"
   },
   "keyword.emission": {
-    "en": "Set the particle’s bloom intensity. A value of 0 disables bloom.",
-    "zh-CN": "设置粒子的泛光强度。0 关闭泛光。"
+    "en": "Set PD bloom intensity from 0 to 8. Use bloom custom to keep this intensity with a shader pack.",
+    "zh-CN": "设置 PD 泛光强度（0–8）。用 bloom custom 让光影包开启时仍使用该强度。"
   },
   "keyword.uv": {
     "en": "Select a rectangle of the sprite using its U and V origin, width, and height.",

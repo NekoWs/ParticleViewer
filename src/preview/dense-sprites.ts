@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { ParticleAssets } from '../assets/particle-assets.ts'
+import { previewEmission } from '../command/appearance.ts'
 import { MIN_PARTICLE_ALPHA, type DensePoints, type Frame, type Point } from './model.ts'
 import { floatOffset, particleDimensions, particleMaterials, particlePassMaterial, QUAD_TEXTURE_COUNT,
   type ParticlePass, type SceneDepthUniforms } from './sprites.ts'
@@ -81,7 +82,7 @@ export class DenseSprites {
         firstRegularGlow = -Infinity
         continue
       }
-      if ((from.look.emission ?? 0) <= 0 && (to.look.emission ?? 0) <= 0) continue
+      if (previewEmission(from.look) <= 0 && previewEmission(to.look) <= 0) continue
       const texture = this.assets.sample(from.look.texture, from.look.style, from.age ?? 0, from.life ?? -1, from.look.uv)
       const radius = Math.max(particleDimensions(from, texture.sizeFactor, this.dimensions)[1],
         particleDimensions(to, texture.sizeFactor, this.dimensions)[1]) * .5
@@ -91,7 +92,7 @@ export class DenseSprites {
       const { look, color, age, life } = point
       if (look.light_only || color[3] <= MIN_PARTICLE_ALPHA) continue
       if (look.through_blocks || look.depth_fade) return false
-      if (look.additive && (look.emission ?? 0) <= 0) continue
+      if (look.additive && previewEmission(look) <= 0) continue
       const texture = this.assets.sample(look.texture, look.style, age ?? 0, life ?? -1, look.uv)
       const [width, height] = particleDimensions(point, texture.sizeFactor, this.dimensions)
       let extent = 0
@@ -102,7 +103,7 @@ export class DenseSprites {
       const depth = depthAt(point.position)
       if (look.additive) firstRegularGlow = Math.min(firstRegularGlow, depth - extent)
       else {
-        overEmits ||= (look.emission ?? 0) > 0
+        overEmits ||= previewEmission(look) > 0
         lastOver = Math.max(lastOver, depth + extent)
       }
     }
@@ -130,7 +131,7 @@ export class DenseSprites {
     for (const { values, count: points, look, age, life, origin: anchor } of groups) {
       const texture = this.assets.sample(look.texture, look.style, age, life, look.uv)
       const image = texture.image.texture
-      const emission = look.emission ?? 0
+      const emission = previewEmission(look)
       this.point.look = look
       const dx = anchor[0] - origin.x, dy = anchor[1] - origin.y, dz = anchor[2] - origin.z
       for (let i = 0; i < points * 8; i += 8) {

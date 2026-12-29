@@ -59,6 +59,8 @@ In `pdraw draw` and `pdraw particle draw`, a figure with no `at` uses the comman
 
 ### Particle color and transparency
 
+Add `look color aqua emission 1.6 bloom custom` to control bloom intensity. With no shader pack in the viewer, `auto` and `custom` use the built-in bloom. `native` leaves the particle visible without an extra halo. Its in-game glow depends on the shader pack.
+
 Both preview renderers sort translucent particles from back to front. `glow normal` and `glow none` use source-over blending, and `glow additive` adds light at its sorted depth. Opaque coverage and translucent layers also affect the light that reaches the bloom buffer. The WebGL renderer discards translucent fragments at an effective alpha of 0.001 or below. Add `?transparency=oit` to the viewer URL to enable the optional weighted WebGL path on supported hardware.
 
 `rgb()` in a formula and a hexadecimal color in `look color` both use display RGB values. An untextured, full-bright gray of `rgb(0.1, 0.1, 0.1)` displays near 26/255 before world fog or bloom.
