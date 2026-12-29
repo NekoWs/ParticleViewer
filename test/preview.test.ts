@@ -17,6 +17,23 @@ function preview(source: string) {
   return createPreview(parsed.command)
 }
 
+test('a one-tick instanced start keeps its full batch moving after the window closes', () => {
+  const source = 'pdraw particle emitter wave at 0.0 3 0.0 sample count 65537 ' +
+    'spawn set pos.x "sample.ordinal" move set velocity.y "0.125" ' +
+    'life -1 rate all max all window 0 until 1 start instanced'
+  const model = preview(source)
+  assert.ok(model.duration > 8)
+  assert.ok(!model.warnings.includes('warning.emitterCapacity'))
+  const frame = model.frame(2)
+  assert.equal(frame.count, 65_537)
+  assert.deepEqual(frame.points.at(-1)?.position, [65_536, 3.25, 0])
+  for (const capped of [source.replace('instanced', 'standard'), source.replace('until 1', 'until 3')]) {
+    const limited = preview(capped)
+    assert.ok(limited.warnings.includes('warning.emitterCapacity'))
+    assert.equal(limited.frame(0).count, 65_536)
+  }
+})
+
 test('cube UV cells follow the original emitter sample after filtering and across emission cycles', () => {
   const source = 'pdraw particle emitter uv_test sample count 5 filter "mod(i, 2) == 0" ' +
     'look model particledrawing:builtin/cube uv_grid 1 2 2 life 12 rate all max 20 start instanced'

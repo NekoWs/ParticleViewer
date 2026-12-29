@@ -123,10 +123,11 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const breakInvisibleStrand = strand && !command.edgePairs && !look.additive
   const trail = look.trail ?? 0
   // The whole candidate set has one birth tick even when most candidates fail the filter.
-  const fullInstancedBurst = command.action === 'burst' && command.mode === 'instanced' && !curve && !trail && !subemit &&
-    rate >= seeds.count && maximum >= seeds.count
-  const fullBurst = command.compose || command.phased && command.action === 'burst' || fullInstancedBurst
-  const capacity = fullBurst ? seeds.count : trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
+  const singlePass = command.action === 'burst' ? rate >= seeds.count
+    : command.until === command.from + 1 && rate === seeds.count
+  const fullInstances = singlePass && command.mode === 'instanced' && !curve && !trail && !subemit && maximum >= seeds.count
+  const fullBatch = command.compose || command.phased && command.action === 'burst' || fullInstances
+  const capacity = fullBatch ? seeds.count : trail || subemit ? MAX_PARTICLES : MAX_EMITTED_PARTICLES
   const limit = Math.min(maximum, capacity)
   const attempts = Math.min(curve ? seeds.count : rate, capacity)
   if (command.replacement && (curve || command.simulationRange || command.from !== 0 || command.until !== 1 ||
@@ -148,7 +149,9 @@ export function emission(command: EmitterCommand, resolve?: PointResolver, field
   const theoreticalBirths = Math.ceil(seeds.count / attempts) * command.interval
   const lastEmission = command.action === 'burst' && limit >= peak
     ? Math.min(command.until, command.from + theoreticalBirths) : command.until
-  const finish = (curve ? curve.duration : lastEmission + Math.max(0, command.life)) + Math.max(childLife + childLinger, linger)
+  // Closing the emission window stops births. Existing particles can continue to move indefinitely.
+  const end = curve ? curve.duration : command.life < 0 ? Infinity : lastEmission + command.life
+  const finish = end + Math.max(childLife + childLinger, linger)
   const duration = Math.max(1, Math.min(finish, command.from + MAX_SIMULATION_TICKS))
   const simulationWarnings: string[] = []
   if (operations.length) simulationWarnings.push('warning.scriptEdits')
