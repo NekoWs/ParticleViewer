@@ -21,6 +21,8 @@ export interface ParticleEditor {
   /** Replaces the document as a separate undo step without calling onChange. */
   setSource(source: string): void
   focus(): void
+  /** Focus a field at document offsets [from, to). Ignore ranges outside the current draft. */
+  selectField(from: number, to: number): void
   format(): void
   toggleLineWrapping(): void
   destroy(): void
@@ -80,6 +82,7 @@ export function mountParticleEditor(parent: HTMLElement, options: ParticleEditor
     },
     setLanguage: editor.setLanguage,
     focus: editor.focus,
+    selectField: editor.selectField,
     format: editor.format,
     toggleLineWrapping: editor.toggleLineWrapping,
     destroy() {

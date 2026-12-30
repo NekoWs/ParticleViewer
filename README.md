@@ -100,7 +100,7 @@ const editor = mountParticleEditor(document.querySelector<HTMLElement>('#editor'
 })
 ```
 
-The editor handles highlighting, completion, argument hints, and parsing in the browser. Read `editor.source` for the current code and `editor.diagnostics` for its parser issue and warnings. `editor.setSource(source)` loads a draft as one undo step and skips the change callback. User edits, formatting, undo, and redo call `onChange`. Call `editor.format()` or `editor.toggleLineWrapping()` from your toolbar, and call `editor.destroy()` when removing it.
+The editor handles highlighting, completion, argument hints, and parsing in the browser. Read `editor.source` for the current code and `editor.diagnostics` for its parser issue and warnings. `editor.setSource(source)` loads a draft as one undo step and skips the change callback. Use `editor.selectField(from, to)` to focus a diagnostic range in the current draft. The end offset is exclusive. User edits, formatting, undo, and redo call `onChange`. Call `editor.format()` or `editor.toggleLineWrapping()` from your toolbar, and call `editor.destroy()` when removing it.
 
 ## Compose editable effects
 

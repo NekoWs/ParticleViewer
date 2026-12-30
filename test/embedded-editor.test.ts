@@ -55,6 +55,10 @@ test('standalone editor owns completion, diagnostics, history, and cleanup', asy
     return [editor.diagnostics.issue?.kind, edits.length - count]
   }, invalid), ['error', 0])
   await page.locator('#editor .syntax-error').waitFor()
+  await api.evaluate(({ editor }) => editor.selectField(11, 19))
+  assert.equal(await page.evaluate(() => window.getSelection()?.toString()), 'nonsense')
+  await api.evaluate(({ editor }) => editor.selectField(0, editor.source.length + 1))
+  assert.equal(await page.evaluate(() => window.getSelection()?.toString()), 'nonsense')
   await page.keyboard.press(mod + '+a')
   const selection = await page.evaluate(() => window.getSelection()?.toString())
   assert.equal(selection, invalid)

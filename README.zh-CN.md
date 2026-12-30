@@ -100,7 +100,7 @@ const editor = mountParticleEditor(document.querySelector<HTMLElement>('#editor'
 })
 ```
 
-编辑器在浏览器中处理语法高亮、补全、参数提示和解析。通过 `editor.source` 读取当前代码，通过 `editor.diagnostics` 读取解析问题和警告。`editor.setSource(source)` 将草稿载入为单独的撤销步骤，跳过变更回调。用户编辑、格式化、撤销和重做都会调用 `onChange`。工具栏可以调用 `editor.format()` 或 `editor.toggleLineWrapping()`。移除编辑器时调用 `editor.destroy()`。
+编辑器在浏览器中处理语法高亮、补全、参数提示和解析。通过 `editor.source` 读取当前代码，通过 `editor.diagnostics` 读取解析问题和警告。`editor.setSource(source)` 将草稿载入为单独的撤销步骤，跳过变更回调。通过 `editor.selectField(from, to)` 聚焦并选中提示对应的字段，选区不含结束位置。用户编辑、格式化、撤销和重做都会调用 `onChange`。工具栏可以调用 `editor.format()` 或 `editor.toggleLineWrapping()`。移除编辑器时调用 `editor.destroy()`。
 
 ## 组合绘制
 
