@@ -1,8 +1,8 @@
 import { hasSceneMaterial, mergeLook, readLook, removeLookField, type Look } from './appearance.ts'
 import type { Figure } from './draw.ts'
 import { readAssignmentBlock, readFormula, reservedFormulaConstant, validFormulaIdentifier,
-  type Formula, type FormulaInspection } from './formula.ts'
-import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_RECIPE_SEEDS, MAX_TICK, type Vec3 } from './input.ts'
+  validateParticleColor, type Formula, type FormulaInspection } from './formula.ts'
+import { CommandInput, CommandIssue, MAX_EMISSION_RATE, MAX_RECIPE_SEEDS, MAX_TICK, type SourceRange, type Vec3 } from './input.ts'
 import { readPointTarget, type PointTarget } from './morph.ts'
 import { parsePhasedEmitter, type PhasedEmitter } from './emitter-block.ts'
 
@@ -20,6 +20,7 @@ export interface EmitterCommand {
   parent?: string
   compose?: true
   phased?: PhasedEmitter
+  fields?: Map<string, SourceRange>
   life: number; rate: number; interval: number; maximum: number; from: number; until: number
   action?: 'start' | 'burst'; mode: string; follow: boolean; strand: number; edgePairs: boolean
   replacement?: EmitterReplacement; simulationRange?: number
@@ -31,7 +32,7 @@ export interface EmitterCommand {
 
 type ParticleSelection = {
   op: 'apply' | 'remove_selected' | 'motion'; group: boolean; name: string
-  rules?: Map<string, Formula>; where?: Formula
+  rules?: Map<string, Formula>; where?: Formula; location?: SourceRange; fields?: Map<string, SourceRange>
 }
 
 type EmitterReplacement = ParticleSelection & { where: Formula }
@@ -100,6 +101,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     lets: new Map(base.lets), variables: new Map(base.variables), updates: new Map(base.updates),
     birth: new Map(base.birth), motion: new Map(base.motion), state: new Map(base.state),
     groups: new Set(base.groups), change: new Map(base.change) } : defaults(name)
+  const fields = command.fields = new Map(base?.fields)
   const seen = new Set<string>()
   const once = (key: string) => {
     if (seen.has(key)) input.fail('issue.duplicate', { label: key })
@@ -111,6 +113,7 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     const field = input.choice(sections)
     if (!repeatable.includes(field)) once(field)
     const offset = input.last
+    fields.set(field, input.range(field))
     const firstFormula = input.formulas.length
     switch (field) {
       case 'at': {
@@ -164,16 +167,21 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
       case 'move':
       case 'both': {
         if (readAssignmentBlock(input, 'arg.output', [...outputFields, ...command.state.keys()], formulaNames(),
-          (key, formula) => setOutput(field, key, formula))) break
+          (key, formula, from) => setOutput(field, key, formula, from))) break
         if (input.peek() !== 'set') setOutput(field, field === 'move' ? 'velocity' : 'pos', readParticleFormula())
-        while (input.take('set')) setOutput(field, input.value('arg.output'), readParticleFormula())
+        while (input.take('set')) {
+          const from = input.skip()
+          setOutput(field, input.value('arg.output'), readParticleFormula(), from)
+        }
         break
       }
       case 'filter':
       case 'kill':
       case 'orbit': command[field] = readParticleFormula(); break
       case 'look': {
-        const look = readLook(input, warnings, 'emitter', undefined, formulaNames())
+        const look = readLook(input, warnings, 'emitter', undefined, formulaNames(),
+          (key, raw) => fields.set('look.' + key, input.range(raw)))
+        if (look.colorFormula) validateParticleColor(look.colorFormula)
         if (look.color || look.colorFormula) {
           delete command.look.color
           delete command.look.colorFormula
@@ -234,13 +242,16 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
           once(kind)
           command.select = readParticleFormula()
         } else if (kind === 'change') {
-          const add = (key: string, formula: Formula) => {
+          const add = (key: string, formula: Formula, from: number) => {
             const field = outputName(key)
+            fields.set('change.' + field, input.range(key, from))
             once('change.' + field)
+            if (field === 'color') validateParticleColor(formula)
             command.change.set(field, formula)
           }
           if (!readAssignmentBlock(input, 'arg.output', [...outputFields, ...command.state.keys()], formulaNames(), add)) {
-            add(input.value('arg.output'), readParticleFormula())
+            const from = input.skip()
+            add(input.value('arg.output'), readParticleFormula(), from)
           }
         } else input.fail('issue.worldCommand', { token: 'with ' + kind }, offset, 'unsupported')
         break
@@ -337,19 +348,21 @@ export function parseEmitter(input: CommandInput, warnings: Set<string>, base?: 
     return readFormula(input, 'arg.formula', undefined, names)
   }
 
-  function setOutput(phase: 'spawn' | 'move' | 'both', raw: string, formula: Formula) {
+  function setOutput(phase: 'spawn' | 'move' | 'both', raw: string, formula: Formula, from?: number) {
     const field = outputName(raw)
+    if (field === 'color') validateParticleColor(formula)
     const phases = phase === 'spawn' ? [command.birth] : phase === 'move' ? [command.motion] : [command.birth, command.motion]
     for (const set of phases) {
       const stage = set === command.birth ? 'spawn' : 'move'
       const key = stage + '.' + field
-      if ([...seen].some(other => other === key || other.startsWith(key + '.') || key.startsWith(other + '.') && other.startsWith(stage + '.'))) {
+      if (from !== undefined) fields.set(key, input.range(raw, from))
+      const overlaps = (a: string, b: string) => a !== 'color.a' && b !== 'color.a' &&
+        (a.startsWith(b + '.') || b.startsWith(a + '.'))
+      if (seen.has(key) || [...set.keys()].some(old => seen.has(stage + '.' + old) && overlaps(field, old))) {
         input.fail('issue.duplicate', { label: field })
       }
       seen.add(key)
-      for (const old of set.keys()) {
-        if (old !== field && (old.startsWith(field + '.') || field.startsWith(old + '.'))) set.delete(old)
-      }
+      for (const old of set.keys()) if (overlaps(field, old)) set.delete(old)
       set.set(field, formula)
     }
   }
@@ -384,6 +397,7 @@ function outputName(raw: string) {
 }
 
 export function readParticleOperation(input: CommandInput, op: ParticleOperation['op']): ParticleOperation {
+  const location = input.range(op)
   const group = input.take('group')
   const name = input.name(op === 'impulse' ? group ? 'emitterGroup' : 'emitter' : undefined)
   if (op === 'impulse') {
@@ -408,23 +422,27 @@ export function readParticleOperation(input: CommandInput, op: ParticleOperation
     return { op, group, name, start, end, outer, inner, speed, jitter, radial }
   }
   let rules: Map<string, Formula> | undefined
+  const fields = new Map<string, SourceRange>()
   const names = new Set(particleInputs)
   if (op === 'motion' && !input.take('reset')) {
     rules = new Map()
     const selected = rules
-    const add = (key: string, formula: Formula) => {
+    const add = (key: string, formula: Formula, from: number) => {
       const field = outputName(key)
+      fields.set(field, input.range(key, from))
       if (selected.has(field)) input.fail('issue.duplicate', { label: field })
+      if (field === 'color') validateParticleColor(formula)
       selected.set(field, formula)
     }
     if (!input.take('none') && !readAssignmentBlock(input, 'arg.output', outputFields, names, add)) {
       do {
         input.expect('set')
-        add(input.value('arg.output'), readFormula(input, 'arg.formula', undefined, names))
+        const from = input.skip()
+        add(input.value('arg.output'), readFormula(input, 'arg.formula', undefined, names), from)
       } while (input.peek() === 'set')
     }
   }
-  return { op, name, group, rules, where: input.take('where') ? readFormula(input, 'arg.formula', undefined, names) : undefined }
+  return { op, name, group, location, fields, rules, where: input.take('where') ? readFormula(input, 'arg.formula', undefined, names) : undefined }
 }
 
 export function validateUvGridMode(command: EmitterCommand, offset: number) {

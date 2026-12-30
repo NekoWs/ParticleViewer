@@ -26,7 +26,7 @@ export function parseCommand(source: string): ParseResult {
   const commands: CommandEntry[] = []
   const templateParameters = new Map<string, ProgramTemplate['parameters']>()
   for (const chunk of chunks) {
-    const parsed = parseSingle(chunk.source, undefined, templateParameters)
+    const parsed = parseSingle(chunk.source, undefined, templateParameters, undefined, undefined, chunk.start)
     for (const span of parsed.spans) spans.push({ ...span, from: span.from + chunk.start, to: span.to + chunk.start })
     for (const formula of parsed.formulas) formulas.push({ ...formula, from: formula.from + chunk.start, to: formula.to + chunk.start })
     parsed.warnings.forEach(warning => warnings.add(warning))
@@ -146,8 +146,9 @@ const particleRoots = ['draw', 'emitter', 'compose', ...localVerbs, 'help', 'bin
 
 export function parseSingle(source: string, completions?: CompletionSink,
   templateParameters?: ReadonlyMap<string, ProgramTemplate['parameters']>,
-  blockBreaks?: CommandInput['blockBreaks'], reportArgument?: ArgumentSink): Omit<ParseResult, 'command'> & { command?: Command } {
+  blockBreaks?: CommandInput['blockBreaks'], reportArgument?: ArgumentSink, documentOffset = 0): Omit<ParseResult, 'command'> & { command?: Command } {
   const input = new CommandInput(source, {}, completions, blockBreaks, reportArgument)
+  input.documentOffset = documentOffset
   const warnings = new Set<string>()
   try {
     input.suggest(['/pdraw', 'pdraw'])

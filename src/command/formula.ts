@@ -932,6 +932,81 @@ export function formulaReturnsNumber(formula: Formula, numeric: ReadonlySet<stri
   return tree !== undefined && nodeReturnsNumber(tree, numeric)
 }
 
+/** Only a proven interval can be counted without running the particle simulation. */
+export function selectedInterval(formula: Formula | undefined, size: number): [number, number] | undefined {
+  if (!formula) return [0, size]
+  const tree = formulaTrees.get(formula)
+  return tree && interval(tree)
+
+  function interval(node: FormulaNode): [number, number] | undefined {
+    if (node.kind === 'literal' && typeof node.value === 'boolean') return [0, node.value ? size : 0]
+    if (node.kind !== 'binary') return
+    const first = node.steps[0]
+    const left = first.operator === '&&' ? interval(node.left) : comparison(node.left, first)
+    if (!left) return
+    for (const step of node.steps.slice(first.operator === '&&' ? 0 : 1)) {
+      if (step.operator !== '&&') return
+      const right = interval(step.right)
+      if (!right) return
+      left[0] = Math.max(left[0], right[0])
+      left[1] = Math.min(left[1], right[1])
+    }
+    return left
+  }
+
+  function comparison(left: FormulaNode, { operator, right }: BinaryStep): [number, number] | undefined {
+    if (left.kind !== 'variable' || left.name !== 'i') return
+    const value = right.kind === 'unary' && right.operator === '-' && right.operand.kind === 'literal' &&
+      typeof right.operand.value === 'number' ? -right.operand.value : right.kind === 'literal' ? right.value : undefined
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) return
+    switch (operator) {
+      case '<': return [0, Math.min(value, size)]
+      case '<=': return [0, Math.min(value + 1, size)]
+      case '>': return [Math.max(0, value + 1), size]
+      case '>=': return [Math.max(0, value), size]
+      case '==': return [Math.max(0, value), Math.min(size, value + 1)]
+    }
+  }
+}
+
+export function readsOwnOutput(formula: Formula, field: string) {
+  const node = formulaTrees.get(formula)
+  if (node?.kind === 'variable') return node.name === field
+  return node?.kind === 'member' && node.base.kind === 'variable' && node.base.name + '.' + node.name === field
+}
+
+/** An RGB expression never writes alpha. A four-channel constructor can have a constant alpha even for moving colors. */
+/** Match the literal checks in RecipeExpressions before a particle color reaches evaluation. */
+export function validateParticleColor(formula: Formula) {
+  const node = formulaTrees.get(formula)
+  if (!node) return
+  const invalid = () => { throw new CommandIssue('issue.particleColor', formula.offset ?? 0) }
+  if (node.kind === 'literal' || node.kind === 'vector') invalid()
+  if (node.kind !== 'call') return
+  if (node.fn === functions.vec2) invalid()
+  const width = node.fn === functions.vec4 || node.fn === functions.color ? 4
+    : node.fn === functions.vec3 || node.fn === functions.rgb ? 3 : undefined
+  if (width && (node.args.length !== width ||
+    node.args.some(arg => arg.kind === 'literal' && typeof arg.value === 'number' && (arg.value < 0 || arg.value > 1)))) {
+    invalid()
+  }
+}
+
+export function writesAlpha(formula: Formula) {
+  const node = formulaTrees.get(formula)
+  return node?.kind === 'call' && node.fn === functions.color || formulaVectorWidth(formula) === 4
+}
+
+export function formulaAlpha(formula: Formula): number | undefined {
+  const node = formulaTrees.get(formula)
+  if (!node) return
+  if (node.kind === 'call' && node.fn === functions.color && node.args.length === 3) return 1
+  const alpha = node.kind === 'call' && (node.fn === functions.color || node.fn === functions.vec4)
+    ? node.args[3] : node.kind === 'vector' ? node.items[3] : undefined
+  if (alpha?.kind === 'literal' && typeof alpha.value === 'number') return alpha.value
+  if (formulaVectorWidth(formula) === 3) return 1
+}
+
 export function formulaVectorWidth(formula: Formula) {
   const node = formulaTrees.get(formula)
   const width = node?.kind === 'vector' ? node.items.length : node && knownArgumentShape(node)

@@ -151,7 +151,7 @@ const beamFields = new Set(['color', 'gradient', 'texture', 'additive', 'glow', 
 export const drawingVariables = new Set(['i', 'n', 'u', 'sample'])
 
 export function readLook(input: CommandInput, warnings: Set<string>, context: 'draw' | 'beam' | 'emitter' = 'draw',
-  names?: ReadonlySet<string>, completionNames?: ReadonlySet<string>): Look {
+  names?: ReadonlySet<string>, completionNames?: ReadonlySet<string>, mark?: (key: string, raw: string) => void): Look {
   const look: Look = {}
   const seen = new Set<string>()
   let glowMode: GlowMode | undefined
@@ -165,6 +165,7 @@ export function readLook(input: CommandInput, warnings: Set<string>, context: 'd
     const raw = input.peek()
     input.expect(raw)
     const key = Object.hasOwn(alias, raw) ? alias[raw] : raw
+    mark?.(key, raw)
     if (context === 'beam' && !beamFields.has(key) || context === 'emitter' && key === 'gradient') {
       input.fail('issue.option', { label: key })
     }

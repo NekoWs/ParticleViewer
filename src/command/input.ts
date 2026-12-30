@@ -4,7 +4,8 @@ export type MessageArgs = Record<string, string | number>
 export type IssueKind = 'error' | 'incomplete' | 'unsupported'
 export type SyntaxKind = 'keyword' | 'value' | 'color' | 'number' | 'string' | 'function' | 'variable' | 'operator' | 'error'
 export type HintContext = 'compose' | 'phased' | 'draw'
-export interface Span { from: number; to: number; kind: SyntaxKind; hintContext?: HintContext }
+export interface SourceRange { from: number; to: number }
+export interface Span extends SourceRange { kind: SyntaxKind; hintContext?: HintContext }
 export type Vec3 = [number, number, number]
 export type CompletionKind = 'keyword' | 'value' | 'number' | 'texture' | 'formula'
 export type NameCatalog = 'pointset' | 'emitter' | 'emitterGroup' | 'group' | 'template' | 'program'
@@ -51,6 +52,13 @@ export class CommandInput {
   readonly blockBreaks: { from: number; to: number; text: string }[]
   cursor = 0
   last = 0
+  // Parsed fragments keep their position in the editor document.
+  documentOffset = 0
+
+  range(word: string, start = this.last): SourceRange {
+    const from = this.documentOffset + start
+    return { from, to: from + word.length }
+  }
   readonly source: string
   substitutions: Readonly<Record<string, string>>
   hintContext?: HintContext
@@ -72,6 +80,7 @@ export class CommandInput {
 
   fork(substitutions: Readonly<Record<string, string>>, end = this.source.length) {
     const input = new CommandInput(this.source.slice(0, end), substitutions, this.completions, this.blockBreaks, this.arguments)
+    input.documentOffset = this.documentOffset
     input.cursor = this.cursor
     input.hintContext = this.hintContext
     return input

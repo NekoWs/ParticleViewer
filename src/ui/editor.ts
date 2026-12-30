@@ -153,6 +153,11 @@ export function makeEditor(parent: HTMLElement, document: string, changed: (sour
     get source() { return editor.state.doc.toString() },
     get lineWrapping() { return wrapLines },
     focus() { editor.focus() },
+    selectField(from: number, to: number) {
+      if (from < 0 || from >= to || to > editor.state.doc.length) return
+      editor.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
+      editor.focus()
+    },
     destroy() {
       editor.destroy()
       tooltipHost.destroy()

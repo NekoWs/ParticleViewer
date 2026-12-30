@@ -10,6 +10,7 @@ import { pointAssets } from './assets/point-assets.ts'
 import { compileFormulaDraft, formulaAt, parseCommand } from './command/parse.ts'
 import { formulaDraftCompletion } from './command/completion.ts'
 import { language, localize, t } from './i18n/locale.ts'
+import { routeNavigator } from './ui/particle-routes.ts'
 import { locatedDiagnosticText } from './i18n/diagnostics.ts'
 import { createPreview } from './preview/create-preview.ts'
 import { composePlayback } from './preview/compose-playback.ts'
@@ -56,7 +57,9 @@ const panel = get('preview-panel')
 const bar = get('timeline')
 const docking = locationOptions.only ? undefined : dockWorkspace(get('workspace'))
 bar.hidden = !locationOptions.timeline
-const diagnostic = get('diagnostic-content')
+const showDiagnostics = routeNavigator(get('diagnostic-content'), ({ from, to }) => {
+  if (!pendingCommand) editor.selectField(from, to)
+})
 const outputStatus = get<HTMLDetailsElement>('particle-output-status')
 const outputFields = get('particle-output-fields')
 const playButton = get<HTMLButtonElement>('play')
@@ -224,8 +227,7 @@ function refreshCommand(source: string, reset = false, typing = false) {
 
 function refreshReadouts() {
   const description = issue && !quietIssue && issue.key !== 'issue.empty' ? locatedDiagnosticText(issue, editor.source) : ''
-  if (diagnostic.textContent !== description) diagnostic.textContent = description
-  diagnostic.parentElement!.dataset.open = String(Boolean(description))
+  showDiagnostics(description, issue || pendingCommand ? undefined : preview?.routeHints)
   sampleLibrary.select(selected)
   get<HTMLButtonElement>('copy').disabled = !editor.source
   get<HTMLButtonElement>('clear').disabled = !editor.source

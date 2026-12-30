@@ -22,7 +22,13 @@ const MAX_SYNCED_SOURCES = 8192
 type Group = { command: DrawCommand; preview?: Preview; draft?: MorphOptions; offset: number }
 type Instance = { command: EmitterCommand; operations: ParticleOperation[]; stopped?: boolean }
 type EmitterEntry = { declaration: EmitterCommand; instances: Instance[]; offset: number }
-type EmitterTemplate = { template: ProgramTemplate; base?: EmitterCommand }
+type EmitterTemplate = { template: ProgramTemplate; base?: EmitterCommand; bodyOffset?: number }
+
+function fragment(source: string, offset = 0, parameters?: Record<string, string>) {
+  const input = new CommandInput(source, parameters)
+  input.documentOffset = offset
+  return input
+}
 
 export function scenario(entries: CommandEntry[], external?: PointResolver): Preview {
   const named = new Map<string, Group>()
@@ -106,6 +112,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
     bounds: [...previewPoints, ...previews.flatMap(model => model.bounds)],
     warnings: [...new Set([...warnings, ...previews.flatMap(model => model.warnings)])],
     textures: [...new Set(previews.flatMap(model => model.textures ?? []))],
+    routeHints: previews.flatMap(model => model.routeHints ?? []),
     notes: notes.slice(-5), queryStorage: storage.records, camera, reloadTextures,
     prepareFrame(tick, deadline) {
       return previews.every(preview => preview.prepareFrame?.(tick, deadline) !== false)
@@ -265,18 +272,18 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
         else if (command.op === 'define') {
           const base = command.emitter ? requireName(emitters, command.emitter).declaration : undefined
           if (!base) parseEmitter(new CommandInput(command.template.body, command.template.parameters), warnings, undefined, command.name)
-          if (!command.dryrun) templates.set(command.name, { template: command.template, base })
+          if (!command.dryrun) templates.set(command.name, { template: command.template, base, bodyOffset: command.bodyOffset })
           notify('notice.named', { name: command.name })
         }
         break
       case 'use': {
-        const { base, template } = requireName(templates, command.template)
+        const { base, template, bodyOffset } = requireName(templates, command.template)
         for (const key of Object.keys(command.args)) if (!Object.hasOwn(template.parameters, key)) {
           throw new CommandIssue('issue.localName', command.offset, { name: key })
         }
         const parameters = { ...template.parameters, ...command.args }
-        const declaration = base ?? parseEmitter(new CommandInput(template.body, parameters), warnings, undefined, command.name)
-        installEmitter(parseEmitter(new CommandInput(command.overrides, parameters), warnings, declaration, command.name))
+        const declaration = base ?? parseEmitter(fragment(template.body, bodyOffset, parameters), warnings, undefined, command.name)
+        installEmitter(parseEmitter(fragment(command.overrides, command.overridesOffset, parameters), warnings, declaration, command.name))
         break
       }
       case 'emitterControl':
@@ -285,7 +292,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
           const name = command.name!
           const entry = requireName(emitters, name)
           if (command.op === 'edit') {
-            const update = parseEmitter(new CommandInput(command.overrides ?? ''), warnings, entry.declaration, name)
+            const update = parseEmitter(fragment(command.overrides ?? '', command.overridesOffset), warnings, entry.declaration, name)
             resolveAnchor(update, new Set([name]))
             for (const instance of entry.instances) validateUvGridMode({ ...update, mode: instance.command.mode }, command.offset)
             if (!update.dryrun) {
@@ -311,6 +318,7 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
           if (!command.dryrun) instance.operations.push(operation.op === 'impulse' ? operation : {
             ...operation, where: operation.where ?? entry.declaration.select,
             rules: operation.op === 'apply' ? entry.declaration.change : operation.rules,
+            fields: operation.op === 'apply' ? entry.declaration.fields : operation.fields,
           })
         }
         notify('notice.named', { name: operation.name })
@@ -388,7 +396,9 @@ export function scenario(entries: CommandEntry[], external?: PointResolver): Pre
       if (op === 'start' && emitter.instances.some(({ command, stopped }) => command.action === 'start' && !stopped)) {
         throw new CommandIssue('issue.localExists', command.offset, { name })
       }
-      const instance = { ...emitter.declaration, action: op, mode: command.mode ?? 'standard', replacement: command.replacement }
+      const fields = new Map(emitter.declaration.fields)
+      fields.set(op, { from: offset + command.offset, to: offset + command.offset + op.length })
+      const instance = { ...emitter.declaration, action: op, mode: command.mode ?? 'standard', replacement: command.replacement, fields }
       validateUvGridMode(instance, command.offset)
       if (instance.mode === 'synced') validateSyncedSources()
       const replacement = prepareReplacement({ ...instance, origin: resolveAnchor(instance, new Set([name])) })

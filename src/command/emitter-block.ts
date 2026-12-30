@@ -2,7 +2,7 @@ import { blockLookWords, glowModes } from './appearance.ts'
 import { BlockInput, setOnce } from './block.ts'
 import { validateEmitterName, type EmitterCommand } from './emitter.ts'
 import type { Formula, FormulaInspection } from './formula.ts'
-import { MAX_EMISSION_RATE, MAX_TICK, type CommandInput, type Vec3 } from './input.ts'
+import { MAX_EMISSION_RATE, MAX_TICK, type CommandInput, type SourceRange, type Vec3 } from './input.ts'
 
 export type Phase = {
   lets: Map<string, Formula>
@@ -25,6 +25,7 @@ const inputs = ['i', 'n', 'u', 't', 'dt', 'age', 'life', 'progress', 'pos', 'ini
 export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, command: EmitterCommand, origin: Vec3): EmitterCommand {
   input.hintContext = 'phased'
   const block = new BlockInput(input)
+  const fields = command.fields = new Map<string, SourceRange>()
   const makePhase = (): Phase => ({ lets: new Map(), writes: new Map() })
   const phased: PhasedEmitter = {
     init: makePhase(), state: new Map(), tick: makePhase(), frame: makePhase(), paint: makePhase(),
@@ -40,6 +41,7 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
     block.breaks()
     if (block.accept('}')) break
     const key = block.choice(phases)
+    fields.set(key, input.range(key))
     setOnce(input, seen, key)
     switch (key) {
       case 'emit': {
@@ -97,6 +99,9 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
         addLet(phase, names)
       } else {
         const key = block.word('arg.output', 'variable')
+        if (phase === phased.init || phase === phased.frame) {
+          fields.set((phase === phased.init ? 'spawn.' : 'frame.') + key, input.range(key))
+        }
         if (declarations) {
           declarationName('state', key)
           if (init.includes(key)) input.fail('issue.duplicate', { label: key })
@@ -136,6 +141,7 @@ export function parsePhasedEmitter(input: CommandInput, warnings: Set<string>, c
       block.breaks()
       if (block.accept('}')) return
       const key = block.choice(blockLookWords)
+      fields.set('look.' + key, input.range(key))
       if (key === 'let') {
         input.cursor = input.last
         addLet(phased.paint, names)

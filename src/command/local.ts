@@ -38,10 +38,10 @@ export type LocalCommand =
   | ({ kind: 'group' } & GroupOp)
   | ({ kind: 'program' } & ProgramOp)
   | { kind: 'control'; op: 'start' | 'burst' | 'stop' | 'clear' | 'delete'; mode?: ActionMode; target: 'emitter' | 'group' | 'template'; name: string; replacement?: EmitterCommand['replacement'] }
-  | { kind: 'template'; op: 'define'; name: string; template: ProgramTemplate; emitter?: string }
+  | { kind: 'template'; op: 'define'; name: string; template: ProgramTemplate; emitter?: string; bodyOffset?: number }
   | { kind: 'template'; op: 'list' | 'inspect' | 'delete'; name?: string }
-  | { kind: 'use'; template: string; name: string; args: Record<string, string>; overrides: string }
-  | { kind: 'emitterControl'; op: 'list' | 'inspect' | 'edit'; name?: string; overrides?: string }
+  | { kind: 'use'; template: string; name: string; args: Record<string, string>; overrides: string; overridesOffset?: number }
+  | { kind: 'emitterControl'; op: 'list' | 'inspect' | 'edit'; name?: string; overrides?: string; overridesOffset?: number }
   | { kind: 'particleOperation'; operation: ParticleOperation }
   | { kind: 'camera'; shot?: CameraShot }
   | { kind: 'textureReload' | 'help' }
@@ -69,10 +69,11 @@ export function parseLocal(input: CommandInput, verb: LocalVerb, warnings: Set<s
       input.expect('as')
       const name = input.name()
       const args = readParams(input, 'arg')
-      const overrides = input.source.slice(input.skip())
+      const overridesOffset = input.documentOffset + input.skip()
+      const overrides = input.source.slice(input.cursor)
       if (overrides) annotateEmitterOverrides(input, name, { ...templateParameters?.get(template), ...args })
       input.cursor = input.source.length
-      command = { kind: 'use', template, name, args, overrides }
+      command = { kind: 'use', template, name, args, overrides, overridesOffset }
       break
     }
     default: {
@@ -99,10 +100,11 @@ export function parseEmitterControl(input: CommandInput): LocalOperation {
     return { kind: 'particleOperation', operation, offset, dryrun: input.finish(op !== 'impulse') }
   }
   const name = op === 'list' ? undefined : input.name('emitter')
-  const overrides = op === 'edit' ? input.source.slice(input.skip()) : undefined
+  const overridesOffset = op === 'edit' ? input.documentOffset + input.skip() : undefined
+  const overrides = op === 'edit' ? input.source.slice(input.cursor) : undefined
   if (op === 'edit' && name) annotateEmitterOverrides(input, name, {})
   if (op === 'edit') input.cursor = input.source.length
-  return { kind: 'emitterControl', op, offset, name, overrides, dryrun: input.finish() }
+  return { kind: 'emitterControl', op, offset, name, overrides, overridesOffset, dryrun: input.finish() }
 }
 
 export const emitterControls = ['list', 'inspect', 'edit', 'apply', 'remove_selected', 'motion', 'impulse'] as const
@@ -265,7 +267,7 @@ function readTemplate(input: CommandInput, warnings: Set<string>): LocalCommand 
     input.formulas.push(...declaration.formulas)
   }
   input.cursor = end
-  return { kind: 'template', op: 'define', name, template: { parameters, body } }
+  return { kind: 'template', op: 'define', name, template: { parameters, body }, bodyOffset: input.documentOffset + from }
 }
 
 function readParams(input: CommandInput, keyword: string) {

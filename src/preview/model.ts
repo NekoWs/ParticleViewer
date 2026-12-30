@@ -1,5 +1,6 @@
 import type { Look, RGBA } from '../command/appearance.ts'
 import type { Vec3 } from '../command/input.ts'
+import type { RouteHint } from '../command/particle-routes.ts'
 import type { MessageArgs } from '../command/input.ts'
 import type { CameraShot } from '../command/local.ts'
 import type { QueryStorageCompound } from './query-storage.ts'
@@ -27,6 +28,7 @@ export interface Preview {
   anchor: Vec3
   bounds: Vec3[]
   warnings: string[]
+  routeHints?: RouteHint[]
   textures?: string[]
   notes?: { key: string; args: MessageArgs }[]
   queryStorage?: ReadonlyMap<string, QueryStorageCompound>

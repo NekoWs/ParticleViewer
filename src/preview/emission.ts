@@ -1,3 +1,4 @@
+import { particleRoutes } from '../command/particle-routes.ts'
 import { clamp01, curveAt, mix, type RGBA } from '../command/appearance.ts'
 import { COMPOSE_SAMPLE_STRIDE, composeSampleCache, composeScratchSampleProgram, composeSamplesAreStatic, composeSelectedSamples,
   writeComposeSamples } from '../command/compose.ts'
@@ -99,6 +100,14 @@ function bindEmitterFormulas(command: EmitterCommand, operations: ParticleOperat
 
 export function emission(command: EmitterCommand, resolve?: PointResolver, fieldQuery?: ForceQuery,
   operations: ParticleOperation[] = [], rewindBudget = REWIND_PARTICLE_BUDGET): Preview {
+  const preview = simulateEmitter(command, resolve, fieldQuery, operations, rewindBudget)
+  const hints = particleRoutes(command, operations)
+  if (hints.length) preview.routeHints = hints
+  return preview
+}
+
+function simulateEmitter(command: EmitterCommand, resolve: PointResolver | undefined, fieldQuery: ForceQuery | undefined,
+  operations: ParticleOperation[], rewindBudget: number): Preview {
   const empty = (warnings: string[] = []): Preview => ({
     anchor: command.origin, duration: 1, bounds: [command.origin], frame: () => EMPTY_FRAME, warnings,
   })
@@ -913,7 +922,7 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
     const vars = particleVars(command, state, p, 0, fieldQuery)
     const initVars = phaseValues(command, init, vars)
     p.constants = Object.fromEntries([...init.lets.keys()].map(key => [key, initVars[key]]))
-    applyWrites(p, init.writes, initVars, true)
+    applyWrites(p, init.writes, initVars)
     p.values = Object.fromEntries([...initialState.keys()].map(key => [key, 0]))
     p.values = evaluateState(initialState, particleVars(command, state, p, 0, fieldQuery))
   }
@@ -923,11 +932,11 @@ function birth(command: EmitterCommand, state: State, seed: Seed, anchor: Vec3, 
   else if (command.look.colorFormula || command.birth.size || command.lets.size) {
     const vars = particleVars(command, state, p, 0, fieldQuery)
     if (command.look.colorFormula) {
-      const rgb = evaluateFormula(command.look.colorFormula, vars, 'vector')
+      const rgb = evaluateFormula(command.look.colorFormula, vars, 'rgba')
       if (rgb.some(n => Number.isFinite(n) && (n < 0 || n > 1))) {
         throw new CommandIssue('issue.formulaColor', command.look.colorFormula.offset ?? 0)
       }
-      p.color = [...rgb, p.color[3]]
+      p.color = [rgb[0], rgb[1], rgb[2], rgb[3] ?? p.color[3]]
     }
     applyWrites(p, command.birth, vars)
   }
@@ -956,8 +965,8 @@ function display(command: EmitterCommand, state: State, particle: Particle, tick
   if (!paint.writes.size && !frame.writes.size && !command.lets.size) return particle
   const vars = particleVars(command, state, particle, state.tick - particle.born, fieldQuery, 'display', tick)
   const point = { ...particle }
-  if (paint.writes.size) applyWrites(point, paint.writes, phaseValues(command, paint, vars), true)
-  if (frame.writes.size) applyWrites(point, frame.writes, phaseValues(command, frame, vars), true)
+  if (paint.writes.size) applyWrites(point, paint.writes, phaseValues(command, paint, vars))
+  if (frame.writes.size) applyWrites(point, frame.writes, phaseValues(command, frame, vars))
   return point
 }
 
@@ -1067,7 +1076,7 @@ function particleVars(command: EmitterCommand, state: State, p: Particle, age: n
   return withLets(command, scope)
 }
 
-function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Variables, extendedColor = false) {
+function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Variables) {
   for (const [field, formula] of rules) {
     if (Object.hasOwn(particle.values, field)) {
       particle.values = { ...particle.values, [field]: evaluateFormula(formula, vars, 'scalar') }
@@ -1076,7 +1085,7 @@ function applyWrites(particle: Particle, rules: Map<string, Formula>, vars: Vari
     if (field === 'scale' || field === 'glow' || field === 'light') {
       particle[field] = evaluateFormula(formula, vars, 'scalar')
     } else if (field === 'color') {
-      const rgba = extendedColor ? evaluateFormula(formula, vars, 'rgba') : evaluateFormula(formula, vars, 'vector')
+      const rgba = evaluateFormula(formula, vars, 'rgba')
       const alpha = rgba.length === 4 && !rules.has('color.a') ? storedColor(rgba[3]) : particle.color[3]
       particle.color = [storedColor(rgba[0]), storedColor(rgba[1]), storedColor(rgba[2]), alpha]
     } else {
